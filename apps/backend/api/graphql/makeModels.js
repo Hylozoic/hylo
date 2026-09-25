@@ -1306,6 +1306,12 @@ export default function makeModels (userId, isAdmin) {
       getters: {
         // jsonb may come back as a JSON string after save; [String] cannot serialize that.
         acceptedPostTypes: g => parseAcceptedPostTypes(g.get('accepted_post_types')),
+        // Editor HTML is sanitized on read. Plain text and markdown are left as stored.
+        description: g => {
+          const description = g.get('description')
+          if (!description || !/<\/?[a-z][\s\S]*>/i.test(description)) return description
+          return RichText.sanitizeHTML(description)
+        },
         eventCalendarUrl: g => g.eventCalendarUrl(),
         taskEvents: async (g, { sinceDaysAgo = 1 }) => {
           if (!userId || !(await GroupMembership.hasActiveMembership(userId, g))) return []
