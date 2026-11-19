@@ -694,7 +694,7 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
               </button>
             ))}
           </div>
-          <div ref={listRef} className='flex-1 min-h-0 overflow-y-auto p-3'>
+          <div ref={listRef} className={cn('flex-1 min-h-0', panel === 'chat' && chat ? 'overflow-hidden' : 'overflow-y-auto p-3')}>
             {panel === 'transcript' && (transcriptLines.length > 0
               ? transcriptLines.map(line => (
                 <div key={line.id} className='mb-3' data-testid='room-transcript-line'>

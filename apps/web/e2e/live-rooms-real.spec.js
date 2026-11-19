@@ -109,6 +109,11 @@ test.describe('live rooms, real provider', () => {
     await expect(page.getByTestId('live-room')).toContainText('Nobody else is here yet')
     const roomUrl = page.url()
 
+    // Earlier comments on the post, enough to need scrolling
+    const postId = roomUrl.split('/post/')[1].split(/[/?]/)[0]
+    sql(`INSERT INTO comments (user_id, post_id, text, active, created_at)
+         SELECT (SELECT user_id FROM posts WHERE id = ${postId}), ${postId}, '<p>Earlier comment ' || n || '</p>', true, now() - (40 - n) * interval '1 minute' FROM generate_series(1, 8) n`)
+
     const second = await browser.newContext({ storageState: './e2e/.auth/session.json', ...media })
     const other = await second.newPage()
 
@@ -175,16 +180,34 @@ test.describe('live rooms, real provider', () => {
     expect(Math.round(box.y)).toBe(Math.round(column.y))
     expect(Math.round(box.height)).toBe(Math.round(column.height))
 
-    // Chat is the post's comments: written beside the room, it reaches the other person's post as a comment
-    const chat = page.getByTestId('room-side-panel')
+    // Chat is the post's comments. The second person, who arrived after the earlier comments, opens it
+    await other.getByTestId('room-expand').click()
+    const chat = other.getByTestId('room-side-panel')
+    // The chat opens at its newest comment, with the comment box at the bottom of the panel
+    const list = chat.getByTestId('comments-chat-list')
+    await expect(list).toContainText('Earlier comment 8', uiTimeout)
+    const fromNewest = () => list.evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)
+    await expect.poll(fromNewest, uiTimeout).toBeLessThan(3)
+    expect(await list.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+    const panelBox = await chat.boundingBox()
+    const formBox = await chat.locator('.CommentFormWrapper').boundingBox()
+    expect(Math.abs((formBox.y + formBox.height) - (panelBox.y + panelBox.height))).toBeLessThan(3)
     await chat.locator('[contenteditable=true]').first().click()
-    await page.keyboard.type('Hello from the first browser')
-    await page.keyboard.press('Alt+Enter')
+    await other.keyboard.type('Hello from the first browser')
+    await other.keyboard.press('Alt+Enter')
     await expect(chat).toContainText('Hello from the first browser', uiTimeout)
+    // The new comment is the lowest one, right above the box, and the chat is still at its newest
+    await expect.poll(fromNewest, uiTimeout).toBeLessThan(3)
+    const newest = await chat.getByText('Hello from the first browser').boundingBox()
+    const earlier = await chat.getByText('Earlier comment 8').boundingBox()
+    expect(newest.y).toBeGreaterThan(earlier.y)
+    expect(newest.y + newest.height).toBeLessThanOrEqual((await chat.locator('.CommentFormWrapper').boundingBox()).y + 1)
     // It is saved as a comment on the post. (Hylo pushes new comments to others viewing a post over its
-    // websocket, which this test setup does not sign in to, so the other browser gets it on reload.)
+    // websocket, which this test setup does not sign in to, so another browser gets it on reload.)
     expect(sql("SELECT count(*) FROM comments WHERE text LIKE '%Hello from the first browser%'")).toBe('1')
-    await page.screenshot({ path: 'e2e-screenshots/live-room-expanded.png' })
+    await other.screenshot({ path: 'e2e-screenshots/live-room-expanded.png' })
+    await other.getByTestId('room-expand').click()
+    await expect(other.getByTestId('live-room-expanded')).toHaveCount(0)
     // Back in the post, it is the same room: nothing in it started over
     await page.getByTestId('room-expand').click()
     await expect(page.getByTestId('live-room-expanded')).toHaveCount(0)

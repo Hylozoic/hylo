@@ -91,7 +91,7 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
               compact={!expanded}
               expanded={expanded}
               onToggleExpand={() => setExpanded(now => !now)}
-              chat={expanded ? <Suspense fallback={<Loading />}><Comments post={post} slug={groupSlug} /></Suspense> : null}
+              chat={expanded ? <Suspense fallback={<Loading />}><Comments post={post} slug={groupSlug} layout='chat' /></Suspense> : null}
             />
           </Suspense>,
           host
