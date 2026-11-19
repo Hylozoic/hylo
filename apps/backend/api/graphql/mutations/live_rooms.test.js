@@ -3,7 +3,7 @@
 import factories from '../../../test/setup/factories'
 import createPost from '../../models/post/createPost'
 import updatePost from '../../models/post/updatePost'
-import { endLiveRoom, groupLiveRooms, joinLiveRoom, liveRoomForPost, liveRoomStatus, setLiveCountSource, updateLiveRoomSettings } from './live_rooms'
+import { endLiveRoom, groupLiveRooms, joinLiveRoom, liveRoomForPost, liveRoomStatus, saveLiveRoomStill, setLiveCountSource, updateLiveRoomSettings } from './live_rooms'
 import { addProviderParticipant, createProviderMeeting, providerRoleDefinition, providerRoleName } from '../../../lib/liveRoomProvider'
 
 describe('live rooms', () => {
@@ -192,6 +192,39 @@ describe('live rooms', () => {
     expect(ended.status).to.equal('ended')
     expect(ended.endedAt).to.be.a('string')
     await expect(joinLiveRoom({ userId: steward.id, roomId: room.id }, deps())).to.be.rejectedWith(/has ended/)
+  })
+
+  it('keeps a picture of a video room from a host, as a private file, and tells people it is kept', async () => {
+    const jpeg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]).toString('base64')
+    const seen = {}
+    const store = { uploadFile: async (key, body, options) => { Object.assign(seen, { key, size: body.length, options }) } }
+    const { post, room } = await open()
+    expect(room.stillUrl).to.be.null
+
+    // Everyone coming into a video room is told; a host's browser is the one that takes the picture
+    expect(await joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.include({ stillKept: true, takesStill: false })
+    expect(await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps())).to.include({ stillKept: true, takesStill: true })
+
+    await expect(saveLiveRoomStill({ userId: member.id, roomId: room.id, image: jpeg }, store)).to.be.rejectedWith(/Only the hosts/)
+    await expect(saveLiveRoomStill({ userId: outsider.id, roomId: room.id, image: jpeg }, store)).to.be.rejectedWith(/Room not found/)
+    await expect(saveLiveRoomStill({ userId: steward.id, roomId: room.id, image: 'data:image/png;base64,AAAA' }, store)).to.be.rejectedWith(/has to be a JPEG/)
+    // Something that says it is a JPEG and is not
+    await expect(saveLiveRoomStill({ userId: steward.id, roomId: room.id, image: 'data:image/jpeg;base64,' + Buffer.from('<svg onload=1>').toString('base64') }, store)).to.be.rejectedWith(/has to be a JPEG/)
+    expect(seen.key).to.be.undefined
+
+    expect(await saveLiveRoomStill({ userId: steward.id, roomId: room.id, image: jpeg }, store)).to.deep.equal({ saved: true })
+    expect(seen).to.deep.equal({ key: `live-room-stills/${room.id}.jpg`, size: 8, options: { contentType: 'image/jpeg' } })
+    // One moments later is not kept
+    expect(await saveLiveRoomStill({ userId: steward.id, roomId: room.id, image: jpeg }, store)).to.deep.equal({ saved: false })
+
+    // The post gives a link that lasts an hour, never the file's own address
+    const shown = await liveRoomForPost(await Post.find(post.id), { signUrl: async (key, options) => `signed:${key}:${options.seconds}` })
+    expect(shown.stillUrl).to.equal(`signed:live-room-stills/${room.id}.jpg:3600`)
+
+    // An audio room has no picture
+    const audio = await open({ liveRoomMode: 'audio' })
+    expect(await joinLiveRoom({ userId: steward.id, roomId: audio.room.id }, deps())).to.include({ stillKept: false, takesStill: false })
+    await expect(saveLiveRoomStill({ userId: steward.id, roomId: audio.room.id, image: jpeg }, store)).to.be.rejectedWith(/Only a video room/)
   })
 
   it('gives an audio room a stage: hosts speak, everyone else comes in as a listener', async () => {

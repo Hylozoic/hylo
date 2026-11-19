@@ -2,6 +2,7 @@
 import { GraphQLError } from 'graphql'
 import { addProviderParticipant, createProviderMeeting, getProviderLiveCount, isLiveRoomProviderConfigured } from '../../../lib/liveRoomProvider'
 import { canUse, requireAllowance } from '../../../lib/metering'
+import { signedPrivateUrl, uploadPrivateStream } from '../../../lib/uploader/storage'
 
 /**
  * Live rooms (Hylo Pro): audio and video rooms. A live room is a post of type
@@ -19,6 +20,9 @@ import { canUse, requireAllowance } from '../../../lib/metering'
  *   any member may make one or only stewards (groups.settings.liveRooms).
  * - A room's hosts are whoever made the post and the stewards of its group.
  *   A host can end the room.
+ * - A video room's hosts' browsers send a picture of the room now and then, which
+ *   the post shows once the room is over. It is a photo of people, so it is a
+ *   private file, and everyone coming into the room is told it is kept.
  * - A join token is asked for on each join, for the person joining. The
  *   browser never sees the provider's API token.
  */
@@ -27,6 +31,10 @@ export const HYLO_PRO_REQUIRED_FOR_ROOMS = 'Live rooms are part of Hylo Pro. Thi
 export const LIVE_ROOM_POST_TYPE = 'live_room'
 export const LIVE_ROOM_MODES = ['video', 'audio']
 const MAX_NAME_LENGTH = 80
+// The room's picture: a JPEG a host's browser sends, no more often than this and no larger
+const STILL_EVERY_SECONDS = 30
+const MAX_STILL_BYTES = 600 * 1024
+const STILL_LINK_SECONDS = 3600
 
 const METER_FOR_MODE = { video: 'room_video_seconds', audio: 'room_audio_seconds' }
 
@@ -147,12 +155,54 @@ const statusOf = async (row, post) => {
  * What a live room post says about its room, for anyone who can see the post:
  * { id, mode, speakers, status, liveCount, endedAt }, or null for any other post.
  */
-export async function liveRoomForPost (post) {
+export async function liveRoomForPost (post, deps = {}) {
   if (!post || post.get('type') !== LIVE_ROOM_POST_TYPE) return null
   const row = await roomOfPost(post.id)
   if (!row) return null
   const { id, mode, speakers, endedAt } = presentRoom(row)
-  return { id, mode, speakers, endedAt, ...(await statusOf(row, post)) }
+  return { id, mode, speakers, endedAt, stillUrl: await stillUrlFor(row, deps), ...(await statusOf(row, post)) }
+}
+
+// A link to the room's picture that works for an hour, for someone who can see the post
+async function stillUrlFor (row, deps = {}) {
+  if (!row.still_key) return null
+  try {
+    return await (deps.signUrl || signedPrivateUrl)(row.still_key, { seconds: STILL_LINK_SECONDS })
+  } catch (err) {
+    // A post is still worth showing without its picture
+    sails.log.error(`Link to the picture of room ${row.id} failed: ${err.message}`)
+    return null
+  }
+}
+
+/**
+ * Keeps a picture of a video room, sent by a host's browser while the room is live:
+ * `image` is a JPEG as a data URL. One picture is kept for a room, each new one in place
+ * of the last, as a private file. Returns { saved }, false when one was kept moments ago.
+ */
+export async function saveLiveRoomStill ({ userId, roomId, image }, deps = {}) {
+  const found = await roomForViewer(userId, roomId)
+  const { row } = found
+  if (!(await hostsRoom(userId, found))) throw new GraphQLError('Only the hosts of a room can keep its picture')
+  if (row.mode !== 'video') throw new GraphQLError('Only a video room has a picture')
+  if (row.ended_at) throw new GraphQLError('This room has ended')
+  const match = typeof image === 'string' ? image.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/) : null
+  if (!match) throw new GraphQLError('The picture has to be a JPEG')
+  const bytes = Buffer.from(match[1], 'base64')
+  // What says it is a JPEG has to be one
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) throw new GraphQLError('The picture has to be a JPEG')
+  if (bytes.length > MAX_STILL_BYTES) throw new GraphQLError('The picture is too large')
+  if (row.still_at && Date.now() - new Date(row.still_at).getTime() < STILL_EVERY_SECONDS * 1000) return { saved: false }
+
+  const key = `live-room-stills/${row.id}.jpg`
+  try {
+    await (deps.uploadFile || uploadPrivateStream)(key, bytes, { contentType: 'image/jpeg' })
+  } catch (err) {
+    sails.log.error(`Keeping the picture of room ${row.id} failed: ${err.message}`)
+    throw new GraphQLError('The picture could not be kept')
+  }
+  await bookshelf.knex('live_rooms').where('id', row.id).update({ still_key: key, still_at: new Date(), updated_at: new Date() })
+  return { saved: true }
 }
 
 // The room's options as they arrive with a post: liveRoomMode and liveRoomSpeakers.
@@ -391,6 +441,9 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
     transcriptKept: captions && liveRoomSettings(group).keepTranscripts,
     // Whether this person is offered the record button: recording is for stewards. The server checks again when they press it
     canRecord: steward && liveRoomSettings(group).recording,
+    // A video room's picture is kept for its post: everyone coming in is told, and a host's browser takes it
+    stillKept: mode === 'video',
+    takesStill: mode === 'video' && hosts,
     me: { id: String(userId), name: user?.name || '' }
   }
 }

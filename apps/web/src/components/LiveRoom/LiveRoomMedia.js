@@ -20,7 +20,8 @@ const Comments = React.lazy(() => import('routes/PostDetail/Comments/Comments'))
  * plays here, and its expand button makes it fill the whole view, header
  * included, with the post's comments beside it as the room's chat.
  *
- * `post.liveRoom` is { id, mode, speakers, status, liveCount } from the server.
+ * `post.liveRoom` is { id, mode, speakers, status, liveCount, stillUrl } from the server.
+ * stillUrl is a picture of the room taken while it was live, shown when nobody is in it.
  */
 export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOpen, className }) {
   const { t } = useTranslation()
@@ -108,7 +109,8 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
       data-status={status}
       data-variant={variant}
     >
-      <div className='absolute inset-0 bg-gradient-to-br from-events/35 to-transparent pointer-events-none' />
+      {room.stillUrl && status !== 'live' && <img src={room.stillUrl} alt='' className='absolute inset-0 w-full h-full object-cover' data-testid='live-room-still' />}
+      <div className={cn('absolute inset-0 pointer-events-none', room.stillUrl && status !== 'live' ? 'bg-neutral-900/50' : 'bg-gradient-to-br from-events/35 to-transparent')} />
       <div className='absolute top-3 left-3 flex items-center gap-2'>
         {status === 'live'
           ? (

@@ -185,6 +185,22 @@ export function endLiveRoom (roomId) {
   }
 }
 
+export const SAVE_LIVE_ROOM_STILL = 'SAVE_LIVE_ROOM_STILL'
+
+/** Sends a picture of a video room (a JPEG data URL) for its post to show later. For the room's hosts. */
+export function saveLiveRoomStill (roomId, image) {
+  return {
+    type: SAVE_LIVE_ROOM_STILL,
+    graphql: {
+      query: `mutation SaveLiveRoomStill ($roomId: ID!, $image: String!) {
+        saveLiveRoomStill(roomId: $roomId, image: $image)
+      }`,
+      variables: { roomId, image }
+    },
+    meta: { roomId }
+  }
+}
+
 /**
  * Asks to be let into a room.
  * payload.data.joinLiveRoom: { room, authToken, role, me }. The token is used once, to join, and is not kept.

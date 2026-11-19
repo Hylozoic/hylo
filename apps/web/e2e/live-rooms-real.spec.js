@@ -102,7 +102,9 @@ test.describe('live rooms, real provider', () => {
 
   test('two people in a video room see, hear and message each other', async ({ page, browser }) => {
     await openRoom(page, 'Main Studio', 'video')
-    await expect(page.getByTestId('live-room')).toContainText('You joined muted')
+    // Everyone coming into a video room is told its picture is kept, and it stays said
+    await expect(page.getByTestId('live-room')).toContainText('A picture of this room is kept for its post')
+    await expect(page.getByTestId('room-picture-kept')).toBeVisible()
     await expect(page.getByTestId('room-tile')).toHaveCount(1)
     await expect(page.getByTestId('live-room')).toContainText('Nobody else is here yet')
     const roomUrl = page.url()
@@ -116,6 +118,7 @@ test.describe('live rooms, real provider', () => {
     await expect(other.getByTestId('room-tile')).toHaveCount(2, uiTimeout)
 
     // Camera: the first person's picture arrives in the second browser
+    const still = page.waitForResponse(res => (res.request().postData() || '').includes('SaveLiveRoomStill'), { timeout: 90000 })
     await page.getByTestId('room-camera').click()
     await expect(page.getByTestId('room-camera')).toHaveAttribute('aria-pressed', 'true', uiTimeout)
     await expect.poll(
@@ -127,6 +130,11 @@ test.describe('live rooms, real provider', () => {
     await page.getByTestId('room-mic').click()
     await expect(page.getByTestId('room-mic')).toHaveAttribute('aria-pressed', 'true', uiTimeout)
     await expect(other.locator('[data-room-audio] audio')).toHaveCount(1, uiTimeout)
+
+    // A host's browser sends a picture of the room, which is kept as a private file
+    // (Both browsers here are hosts, and the server keeps one picture every half minute, so either may be the one kept)
+    expect((await (await still).json()).errors).toBeUndefined()
+    expect(sql("SELECT still_key FROM live_rooms WHERE name = 'Main Studio'")).toMatch(/^live-room-stills\/\d+\.jpg$/)
 
     // Inside the post the room has no side panel. Its expand button makes it fill the view, header and all
     await expect(page.getByTestId('room-side-panel')).toHaveCount(0)
@@ -182,6 +190,13 @@ test.describe('live rooms, real provider', () => {
     await page.getByTestId('room-end').click()
     await expectBackAtPost(page)
     await expect(inPost(page)).toHaveAttribute('data-status', 'ended', uiTimeout)
+    // The past room shows the picture taken while it was live, through a link that really serves it
+    const picture = inPost(page).getByTestId('live-room-still')
+    await expect(picture).toBeVisible(uiTimeout)
+    await expect.poll(() => picture.evaluate(image => image.naturalWidth), uiTimeout).toBeGreaterThan(0)
+    const address = await picture.getAttribute('src')
+    expect((await page.request.get(address.split('?')[0])).status()).toBe(403)
+    await page.screenshot({ path: 'e2e-screenshots/live-room-ended-with-picture.png' })
     await expect(other.getByTestId('live-room')).toHaveCount(0, uiTimeout)
     await second.close()
   })

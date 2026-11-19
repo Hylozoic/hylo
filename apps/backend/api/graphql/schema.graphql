@@ -2561,7 +2561,8 @@ type Post {
   # Object with geocoded location deatils
   locationObject: Location
   # For a 'live_room' post, its room: { id, mode: 'video' | 'audio', speakers: 'open' | 'stage',
-  # status: 'upcoming' | 'open' | 'live' | 'ended', liveCount, endedAt }. null for any other post.
+  # status: 'upcoming' | 'open' | 'live' | 'ended', liveCount, endedAt, stillUrl }. stillUrl is a link, good for
+  # an hour, to a picture of the room taken while it was live. null for any other post.
   liveRoom: JSON
   # Video call link for online or hybrid events (Zoom, Meet, Jitsi, etc.)
   meetingLink: String
@@ -3596,6 +3597,9 @@ type Mutation {
   # liveRoom.id. Anyone who can see the post can join. A host (whoever made the post, or a steward of
   # the room's group) can end it, after which nobody can come in.
   endLiveRoom(roomId: ID!): JSON
+  # Keeps a picture of a video room for its post: image is a JPEG as a data URL, sent by a host's browser
+  # while the room is live. Kept as a private file. Returns { saved }.
+  saveLiveRoomStill(roomId: ID!, image: String!): JSON
   # Saves a group's room settings: { enabled, starters: 'stewards' | 'members' }. Stewards only.
   # Returns the same shape as the groupLiveRooms query.
   updateLiveRoomSettings(groupId: ID!, settings: JSON!): JSON

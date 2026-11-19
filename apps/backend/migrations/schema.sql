@@ -7980,7 +7980,9 @@ CREATE TABLE public.live_rooms (
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     speakers character varying(16) DEFAULT 'open'::character varying NOT NULL,
     post_id bigint,
-    ended_at timestamp with time zone
+    ended_at timestamp with time zone,
+    still_key character varying(255),
+    still_at timestamp with time zone
 );
 
 CREATE SEQUENCE public.live_rooms_id_seq

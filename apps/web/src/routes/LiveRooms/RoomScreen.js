@@ -2,11 +2,12 @@
 import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
-import { ArrowDownToLine, Captions, Circle, Hand, Maximize2, Mic, MicOff, Minimize2, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
+import { ArrowDownToLine, Camera, Captions, Circle, Hand, Maximize2, Mic, MicOff, Minimize2, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
 import Loading from 'components/Loading'
 import { endLiveRoom, joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
 import useAloneTimeout from './useAloneTimeout'
+import useRoomStill from './useRoomStill'
 
 /**
  * One live room: a video grid or an audio stage, the controls, and a side
@@ -278,7 +279,7 @@ function useLiveCaptions (meeting, enabled) {
   return { lines, current }
 }
 
-function Room ({ meeting, room, role, captionsAvailable, transcriptKept, canRecord, onLeave, compact, expanded, onToggleExpand, chat }) {
+function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKept, takesStill, canRecord, onLeave, compact, expanded, onToggleExpand, chat }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   useMeetingUpdates(meeting)
@@ -294,7 +295,8 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, canReco
   const transcriptLines = speaking ? [...transcript, speaking] : transcript
   const [draft, setDraft] = useState('')
   // Someone coming into a room whose words are kept is told so first
-  const [notice, setNotice] = useState(transcriptKept ? t('What is said here is kept as a transcript') : t('You joined muted'))
+  const [notice, setNotice] = useState(transcriptKept ? t('What is said here is kept as a transcript') : stillKept ? t('A picture of this room is kept for its post') : t('You joined muted'))
+  useRoomStill(room.id, takesStill)
   const [soundBlocked, setSoundBlocked] = useState(false)
   const [busy, setBusy] = useState(false)
   const listRef = useRef(null)
@@ -451,7 +453,16 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, canReco
               <Captions className='w-3.5 h-3.5' />{transcriptKept ? t('Captions on, transcript kept') : t('Captions on')}
             </span>
           )}
-          <span className={cn(!isRecording && !captionsAvailable && 'ml-auto', 'inline-flex items-center gap-1.5 shrink-0')}>
+          {stillKept && (
+            <span
+              className={cn(!isRecording && !captionsAvailable && 'ml-auto', 'hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-foreground/20 bg-card text-xs font-semibold text-foreground/75 shrink-0')}
+              title={t('A picture of this room is kept for its post')}
+              data-testid='room-picture-kept'
+            >
+              <Camera className='w-3.5 h-3.5' />{t('Picture kept')}
+            </span>
+          )}
+          <span className={cn(!isRecording && !captionsAvailable && !stillKept && 'ml-auto', 'inline-flex items-center gap-1.5 shrink-0', !isRecording && !captionsAvailable && stillKept && 'max-sm:ml-auto')}>
             {isHost && (
               <button type='button' onClick={endRoom} className='h-7 px-2.5 rounded-md border border-accent/60 text-xs font-bold text-accent hover:bg-accent/10' data-testid='room-end'>
                 {t('End room')}
@@ -750,6 +761,7 @@ export default function RoomScreen ({ roomId, onLeft, compact, expanded, onToggl
   const [captionsAvailable, setCaptionsAvailable] = useState(false)
   const [canRecord, setCanRecord] = useState(false)
   const [transcriptKept, setTranscriptKept] = useState(false)
+  const [still, setStill] = useState({ kept: false, takes: false })
   const [role, setRole] = useState('participant')
   const [status, setStatus] = useState({ state: 'joining' })
   const [attempt, setAttempt] = useState(0)
@@ -784,6 +796,7 @@ export default function RoomScreen ({ roomId, onLeft, compact, expanded, onToggl
       setCaptionsAvailable(!!joined.captions)
       setCanRecord(!!joined.canRecord)
       setTranscriptKept(!!joined.transcriptKept)
+      setStill({ kept: !!joined.stillKept, takes: !!joined.takesStill })
       setRole(joined.role)
       setMeeting(client)
       setStatus({ state: 'joined' })
@@ -811,7 +824,7 @@ export default function RoomScreen ({ roomId, onLeft, compact, expanded, onToggl
     if (onLeft) onLeft(reason)
   }, [meeting, onLeft])
 
-  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} role={role} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} canRecord={canRecord} onLeave={leave} compact={compact} expanded={expanded} onToggleExpand={onToggleExpand} chat={chat} />
+  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} role={role} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} stillKept={still.kept} takesStill={still.takes} canRecord={canRecord} onLeave={leave} compact={compact} expanded={expanded} onToggleExpand={onToggleExpand} chat={chat} />
 
   const leftMessage = {
     kicked: t('You were removed from the room.'),
