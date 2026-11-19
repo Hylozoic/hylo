@@ -32,11 +32,11 @@ function useMeetingUpdates (meeting) {
   }, [meeting])
 }
 
-function Avatar ({ name, picture, size = 56, ring }) {
+function Avatar ({ name, picture, size = 56, ring, onDark }) {
   const initials = (name || '?').split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()
   return (
     <span
-      className={cn('inline-grid place-items-center rounded-full bg-foreground/15 text-foreground font-bold overflow-hidden shrink-0', ring && 'ring-2 ring-selected ring-offset-2 ring-offset-background')}
+      className={cn('inline-grid place-items-center rounded-full font-bold overflow-hidden shrink-0', onDark ? 'bg-neutral-700 text-white' : 'bg-foreground/15 text-foreground', ring && 'ring-2 ring-selected ring-offset-2 ring-offset-background')}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
     >
       {picture ? <img src={picture} alt='' className='w-full h-full object-cover' /> : initials}
@@ -87,13 +87,13 @@ function RemoteAudio ({ track, onBlocked }) {
 function VideoTile ({ person, isSelf, speaking, label }) {
   return (
     <div
-      className={cn('relative rounded-xl overflow-hidden bg-black/80 aspect-video', speaking ? 'ring-2 ring-selected' : 'ring-1 ring-foreground/10')}
+      className={cn('relative rounded-xl overflow-hidden bg-neutral-900 aspect-video', speaking ? 'ring-2 ring-selected' : 'ring-1 ring-foreground/10')}
       data-testid='room-tile'
     >
       <CameraVideo person={person} mirrored={isSelf} />
       {!person.videoEnabled && (
         <div className='absolute inset-0 grid place-items-center'>
-          <Avatar name={person.name} picture={person.picture} size={64} />
+          <Avatar name={person.name} picture={person.picture} size={72} onDark />
         </div>
       )}
       <div className='absolute left-2 right-2 bottom-2 flex items-center gap-1.5 text-white text-xs font-semibold'>
@@ -206,7 +206,9 @@ function Room ({ meeting, room, group, onLeave }) {
   const sharer = self.screenShareEnabled ? self : others.find(person => person.screenShareEnabled)
   const shownOthers = others.slice(0, MAX_TILES)
   const hidden = others.length - shownOthers.length
-  const columns = shownOthers.length >= 4 ? 'grid-cols-2 lg:grid-cols-4' : shownOthers.length >= 1 ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
+  // Tiles are as large as the number of people allows
+  const tiles = shownOthers.length + 1 + (hidden > 0 ? 1 : 0)
+  const columns = tiles === 1 ? 'grid-cols-1 max-w-2xl mx-auto' : tiles <= 4 ? 'grid-cols-1 sm:grid-cols-2' : tiles <= 9 ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-2 lg:grid-cols-4'
   const speakers = [...(self.audioEnabled ? [self] : []), ...others.filter(person => person.audioEnabled)]
   const listeners = [...(self.audioEnabled ? [] : [self]), ...others.filter(person => !person.audioEnabled)]
   const nameOf = person => person === self ? t('You') : person.name
