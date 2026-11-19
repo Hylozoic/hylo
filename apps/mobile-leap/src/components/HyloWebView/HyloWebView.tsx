@@ -209,6 +209,14 @@ const HyloWebView = forwardRef<WebView, HyloWebViewProps>(function HyloWebView (
       injectedJavaScript={injectedJavaScript}
       {...forwardedProps}
       geolocationEnabled
+      // Live rooms: the page may use the camera and microphone. iOS has already asked the
+      // person for Hylo itself, so Hylo's own pages are not asked a second time; any other
+      // site shown here still is.
+      mediaCapturePermissionGrantType='grantIfSameHostElsePrompt'
+      // Video in a room plays in the page, not in the full-screen player, and other people's
+      // sound starts without a tap
+      allowsInlineMediaPlayback
+      mediaPlaybackRequiresUserAction={false}
       onMessage={handleMessage}
       nestedScrollEnabled
       hideKeyboardAccessoryView

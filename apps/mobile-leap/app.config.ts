@@ -57,7 +57,7 @@ function buildPlugins (): NonNullable<ExpoConfig['plugins']> {
       'expo-image-picker',
       {
         photosPermission: 'Allow Hylo to access your photos for profile pictures.',
-        cameraPermission: 'Allow Hylo to use your camera for profile pictures.'
+        cameraPermission: 'Allow Hylo to use your camera for profile pictures and for video in live rooms.'
       }
     ],
     [
@@ -136,6 +136,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     infoPlist: {
       // Same as legacy apps/mobile — only HTTPS via OS APIs; skip export compliance prompt on upload
       ITSAppUsesNonExemptEncryption: false,
+      // Live rooms run in the web view and ask for the microphone there
+      NSMicrophoneUsageDescription: 'Allow Hylo to use your microphone so people can hear you in live rooms.',
       ...(ONESIGNAL_APP_ID ? { UIBackgroundModes: ['remote-notification'] } : {})
     },
     entitlements: {
@@ -176,7 +178,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     permissions: [
       'ACCESS_COARSE_LOCATION',
       'ACCESS_FINE_LOCATION',
-      'CAMERA'
+      'CAMERA',
+      // Live rooms in the web view: the microphone, and switching between earpiece and speaker
+      'RECORD_AUDIO',
+      'MODIFY_AUDIO_SETTINGS'
     ]
   },
   plugins: buildPlugins(),
