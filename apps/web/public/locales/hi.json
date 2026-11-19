@@ -3941,5 +3941,18 @@
   "{{name}} raised their hand": "{{name}} ने हाथ उठाया",
   "Live · {{count}}": "लाइव · {{count}}",
   "Delete recording": "रिकॉर्डिंग हटाएँ",
-  "Delete this recording? It cannot be brought back.": "यह रिकॉर्डिंग हटाएँ? इसे वापस नहीं लाया जा सकता।"
+  "Delete this recording? It cannot be brought back.": "यह रिकॉर्डिंग हटाएँ? इसे वापस नहीं लाया जा सकता।",
+  "Transcripts": "ट्रांसक्रिप्ट",
+  "Search what was said": "जो कहा गया उसमें खोजें",
+  "Nothing found for “{{words}}”.": "“{{words}}” के लिए कुछ नहीं मिला।",
+  "No transcripts yet. One is kept each time a room with captions ends.": "अभी कोई ट्रांसक्रिप्ट नहीं है। कैप्शन वाला रूम खत्म होने पर हर बार एक रखी जाती है।",
+  "Delete this transcript? It cannot be brought back.": "यह ट्रांसक्रिप्ट हटाएँ? इसे वापस नहीं लाया जा सकता।",
+  "Delete transcript": "ट्रांसक्रिप्ट हटाएँ",
+  "Written by automatic captions, so some words will be wrong.": "स्वचालित कैप्शन द्वारा लिखा गया, इसलिए कुछ शब्द गलत होंगे।",
+  "Find in this transcript": "इस ट्रांसक्रिप्ट में खोजें",
+  "Keep transcripts": "ट्रांसक्रिप्ट रखें",
+  "When a room ends, what the captions heard is kept for members of this group to read and search. Everyone in the room is told. Only rooms that start after you turn this on are kept.": "जब रूम खत्म होता है, तो कैप्शन ने जो सुना वह इस समूह के सदस्यों के पढ़ने और खोजने के लिए रखा जाता है। रूम में मौजूद सभी को बताया जाता है। केवल वे रूम रखे जाते हैं जो इसे चालू करने के बाद शुरू होते हैं।",
+  "What is said here is kept as a transcript": "यहाँ जो कहा जाता है वह ट्रांसक्रिप्ट के रूप में रखा जाता है",
+  "Captions on, transcript kept": "कैप्शन चालू, ट्रांसक्रिप्ट रखी जा रही है",
+  "The transcript starts when someone speaks. It is kept for members of this group to read afterwards.": "जब कोई बोलता है तब ट्रांसक्रिप्ट शुरू होती है। इसे इस समूह के सदस्यों के बाद में पढ़ने के लिए रखा जाता है।"
 }

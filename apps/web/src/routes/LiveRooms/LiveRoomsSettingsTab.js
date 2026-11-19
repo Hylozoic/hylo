@@ -125,6 +125,16 @@ export default function LiveRoomsSettingsTab ({ group }) {
           </label>
         )}
 
+        {settings.enabled && settings.captions && (
+          <label className='flex items-center justify-between gap-4 rounded-lg border-2 border-foreground/15 bg-card p-3'>
+            <span className='min-w-0'>
+              <span className='block text-sm font-semibold text-foreground'>{t('Keep transcripts')}</span>
+              <span className='block text-xs text-foreground/60'>{t('When a room ends, what the captions heard is kept for members of this group to read and search. Everyone in the room is told. Only rooms that start after you turn this on are kept.')}</span>
+            </span>
+            <Switch checked={!!settings.keepTranscripts} onCheckedChange={keepTranscripts => save({ keepTranscripts })} disabled={saving} data-testid='live-rooms-keep-transcripts' aria-label={t('Keep transcripts')} />
+          </label>
+        )}
+
         {settings.enabled && (
           <label className='flex items-center justify-between gap-4 rounded-lg border-2 border-foreground/15 bg-card p-3'>
             <span className='min-w-0'>

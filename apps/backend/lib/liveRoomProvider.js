@@ -208,6 +208,54 @@ export async function ensureProviderRoles (deps) {
   return result
 }
 
+const MAX_TRANSCRIPT_BYTES = 5 * 1024 * 1024
+
+/**
+ * The rows of the provider's transcript file. It has no header, and each row is
+ * six quoted cells: the time said (seconds since 1970), the provider's ids for
+ * the connection and the person, the Hylo user id given when they were let
+ * in, their name, and what they said. A quote inside a cell is doubled.
+ */
+export function parseProviderTranscript (csv) {
+  const lines = []
+  const row = /^"((?:[^"]|"")*)","((?:[^"]|"")*)","((?:[^"]|"")*)","((?:[^"]|"")*)","((?:[^"]|"")*)","((?:[^"]|"")*)"\s*$/
+  // What was said may itself hold a line break, so rows are split only where a new row can begin
+  for (const raw of String(csv || '').split(/\r?\n(?="\d)/)) {
+    const cells = raw.match(row)
+    if (!cells) continue
+    const [seconds, , , hyloUserId, name, text] = cells.slice(1).map(cell => cell.replace(/""/g, '"'))
+    const said = text.trim()
+    if (!said || !/^\d+$/.test(seconds)) continue
+    lines.push({
+      at: new Date(Number(seconds) * 1000).toISOString(),
+      userId: /^[1-9][0-9]*$/.test(hyloUserId) ? hyloUserId : null,
+      name: name.trim().slice(0, 120),
+      text: said.slice(0, 2000)
+    })
+  }
+  return lines.sort((a, b) => a.at.localeCompare(b.at))
+}
+
+/**
+ * What was said in a session, as the provider's captions recorded it:
+ * [{ at, userId, name, text }], oldest first. Empty when it has nothing.
+ */
+export async function getProviderTranscript ({ sessionId }, deps = {}) {
+  let data
+  try {
+    data = await request('GET', `/sessions/${encodeURIComponent(sessionId)}/transcript`, null, deps)
+  } catch (err) {
+    if (/not found|no transcript/i.test(err.message)) return []
+    throw err
+  }
+  if (!data?.transcript_download_url) return []
+  const response = await (deps.fetchImpl || fetch)(data.transcript_download_url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+  if (!response.ok) throw new Error(`The transcript could not be fetched (HTTP ${response.status})`)
+  const csv = await response.text()
+  if (csv.length > MAX_TRANSCRIPT_BYTES) throw new Error('The transcript is too large to keep')
+  return parseProviderTranscript(csv)
+}
+
 /** How many people are in a meeting right now; 0 when nobody is. */
 export async function getProviderLiveCount ({ meetingId }, deps) {
   try {

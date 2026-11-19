@@ -8054,3 +8054,46 @@ ALTER TABLE ONLY public.live_room_recordings
 
 ALTER TABLE ONLY public.live_room_recordings
     ADD CONSTRAINT live_room_recordings_started_by_id_foreign FOREIGN KEY (started_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: live_room_transcripts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.live_room_transcripts (
+    id bigint NOT NULL,
+    room_id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    provider_session_id character varying(128) NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    ended_at timestamp with time zone,
+    lines jsonb DEFAULT '[]'::jsonb NOT NULL,
+    line_count integer DEFAULT 0 NOT NULL,
+    text text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.live_room_transcripts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.live_room_transcripts_id_seq OWNED BY public.live_room_transcripts.id;
+
+ALTER TABLE ONLY public.live_room_transcripts ALTER COLUMN id SET DEFAULT nextval('public.live_room_transcripts_id_seq'::regclass);
+
+ALTER TABLE ONLY public.live_room_transcripts
+    ADD CONSTRAINT live_room_transcripts_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.live_room_transcripts
+    ADD CONSTRAINT live_room_transcripts_provider_session_id_unique UNIQUE (provider_session_id);
+
+CREATE INDEX live_room_transcripts_group_id_started_at_index ON public.live_room_transcripts USING btree (group_id, started_at);
+
+ALTER TABLE ONLY public.live_room_transcripts
+    ADD CONSTRAINT live_room_transcripts_room_id_foreign FOREIGN KEY (room_id) REFERENCES public.live_rooms(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.live_room_transcripts
+    ADD CONSTRAINT live_room_transcripts_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;

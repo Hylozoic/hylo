@@ -3941,5 +3941,18 @@
   "{{name}} raised their hand": "{{name}} levantou a mão",
   "Live · {{count}}": "Ao vivo · {{count}}",
   "Delete recording": "Excluir gravação",
-  "Delete this recording? It cannot be brought back.": "Excluir esta gravação? Ela não poderá ser recuperada."
+  "Delete this recording? It cannot be brought back.": "Excluir esta gravação? Ela não poderá ser recuperada.",
+  "Transcripts": "Transcrições",
+  "Search what was said": "Buscar o que foi dito",
+  "Nothing found for “{{words}}”.": "Nada encontrado para “{{words}}”.",
+  "No transcripts yet. One is kept each time a room with captions ends.": "Ainda não há transcrições. Uma é guardada cada vez que uma sala com legendas termina.",
+  "Delete this transcript? It cannot be brought back.": "Excluir esta transcrição? Ela não poderá ser recuperada.",
+  "Delete transcript": "Excluir transcrição",
+  "Written by automatic captions, so some words will be wrong.": "Escrita por legendas automáticas, então algumas palavras estarão erradas.",
+  "Find in this transcript": "Buscar nesta transcrição",
+  "Keep transcripts": "Guardar transcrições",
+  "When a room ends, what the captions heard is kept for members of this group to read and search. Everyone in the room is told. Only rooms that start after you turn this on are kept.": "Quando uma sala termina, o que as legendas ouviram é guardado para os membros deste grupo lerem e pesquisarem. Todas as pessoas na sala são avisadas. Só são guardadas as salas que começam depois de você ativar isto.",
+  "What is said here is kept as a transcript": "O que é dito aqui é guardado como transcrição",
+  "Captions on, transcript kept": "Legendas ativadas, transcrição guardada",
+  "The transcript starts when someone speaks. It is kept for members of this group to read afterwards.": "A transcrição começa quando alguém fala. Ela é guardada para os membros deste grupo lerem depois."
 }

@@ -3941,5 +3941,18 @@
   "{{name}} raised their hand": "{{name}} hat die Hand gehoben",
   "Live · {{count}}": "Live · {{count}}",
   "Delete recording": "Aufzeichnung löschen",
-  "Delete this recording? It cannot be brought back.": "Diese Aufzeichnung löschen? Sie kann nicht wiederhergestellt werden."
+  "Delete this recording? It cannot be brought back.": "Diese Aufzeichnung löschen? Sie kann nicht wiederhergestellt werden.",
+  "Transcripts": "Transkripte",
+  "Search what was said": "Durchsuchen, was gesagt wurde",
+  "Nothing found for “{{words}}”.": "Nichts gefunden für „{{words}}“.",
+  "No transcripts yet. One is kept each time a room with captions ends.": "Noch keine Transkripte. Jedes Mal, wenn ein Raum mit Untertiteln endet, wird eines aufbewahrt.",
+  "Delete this transcript? It cannot be brought back.": "Dieses Transkript löschen? Es kann nicht wiederhergestellt werden.",
+  "Delete transcript": "Transkript löschen",
+  "Written by automatic captions, so some words will be wrong.": "Von automatischen Untertiteln geschrieben, daher sind manche Wörter falsch.",
+  "Find in this transcript": "In diesem Transkript suchen",
+  "Keep transcripts": "Transkripte aufbewahren",
+  "When a room ends, what the captions heard is kept for members of this group to read and search. Everyone in the room is told. Only rooms that start after you turn this on are kept.": "Wenn ein Raum endet, wird das, was die Untertitel gehört haben, aufbewahrt, damit Mitglieder dieser Gruppe es lesen und durchsuchen können. Alle im Raum werden informiert. Nur Räume, die beginnen, nachdem du dies eingeschaltet hast, werden aufbewahrt.",
+  "What is said here is kept as a transcript": "Was hier gesagt wird, wird als Transkript aufbewahrt",
+  "Captions on, transcript kept": "Untertitel an, Transkript wird aufbewahrt",
+  "The transcript starts when someone speaks. It is kept for members of this group to read afterwards.": "Das Transkript beginnt, sobald jemand spricht. Es wird aufbewahrt, damit Mitglieder dieser Gruppe es später lesen können."
 }

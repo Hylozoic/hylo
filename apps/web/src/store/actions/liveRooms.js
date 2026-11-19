@@ -75,6 +75,56 @@ export function fetchGroupLiveRoomRecordings (groupId) {
   }
 }
 
+export const FETCH_GROUP_LIVE_ROOM_TRANSCRIPTS = 'FETCH_GROUP_LIVE_ROOM_TRANSCRIPTS'
+export const FETCH_LIVE_ROOM_TRANSCRIPT = 'FETCH_LIVE_ROOM_TRANSCRIPT'
+export const DELETE_LIVE_ROOM_TRANSCRIPT = 'DELETE_LIVE_ROOM_TRANSCRIPT'
+
+/**
+ * A group's saved transcripts; with `search`, only those where the words were said.
+ * payload.data.groupLiveRoomTranscripts: { canManage, kept,
+ *   transcripts: [{ id, roomId, roomName, startedAt, endedAt, lineCount, snippet: { name, text } }] }
+ */
+export function fetchGroupLiveRoomTranscripts (groupId, search) {
+  return {
+    type: FETCH_GROUP_LIVE_ROOM_TRANSCRIPTS,
+    graphql: {
+      query: `query GroupLiveRoomTranscripts ($groupId: ID!, $search: String) {
+        groupLiveRoomTranscripts(groupId: $groupId, search: $search)
+      }`,
+      variables: { groupId, search: search || null }
+    },
+    meta: { groupId }
+  }
+}
+
+/** One saved transcript. payload.data.liveRoomTranscript: { id, roomName, startedAt, canManage, lines: [{ at, userId, name, text }] } */
+export function fetchLiveRoomTranscript (transcriptId) {
+  return {
+    type: FETCH_LIVE_ROOM_TRANSCRIPT,
+    graphql: {
+      query: `query LiveRoomTranscript ($transcriptId: ID!) {
+        liveRoomTranscript(transcriptId: $transcriptId)
+      }`,
+      variables: { transcriptId }
+    },
+    meta: { transcriptId }
+  }
+}
+
+/** Deletes a saved transcript for good (stewards). */
+export function deleteLiveRoomTranscript (transcriptId) {
+  return {
+    type: DELETE_LIVE_ROOM_TRANSCRIPT,
+    graphql: {
+      query: `mutation DeleteLiveRoomTranscript ($transcriptId: ID!) {
+        deleteLiveRoomTranscript(transcriptId: $transcriptId)
+      }`,
+      variables: { transcriptId }
+    },
+    meta: { transcriptId }
+  }
+}
+
 export const DELETE_LIVE_ROOM_RECORDING = 'DELETE_LIVE_ROOM_RECORDING'
 
 /** Deletes a finished recording and its file for good (stewards). */

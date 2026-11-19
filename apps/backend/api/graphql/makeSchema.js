@@ -12,6 +12,7 @@ import { readActivityCounts } from '../../lib/analytics/dailyCounts'
 import { createGroupScope } from '../../lib/scopes'
 import { groupUsage } from '../../lib/metering'
 import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom, updateLiveRoomSettings } from './mutations/live_rooms'
+import { deleteLiveRoomTranscript, groupLiveRoomTranscripts, liveRoomTranscript } from './mutations/live_room_transcripts'
 import { deleteLiveRoomRecording, groupLiveRoomRecordings, liveRoomRecordingUrl, startLiveRoomRecording, stopLiveRoomRecording } from './mutations/live_room_recordings'
 import {
   saveDraft,
@@ -534,6 +535,8 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
     groupLiveRooms: (root, { groupId }, context) => groupLiveRooms({ userId: context.currentUserId, groupId }),
     groupLiveRoomRecordings: (root, { groupId }, context) => groupLiveRoomRecordings({ userId: context.currentUserId, groupId }),
     liveRoomRecordingUrl: (root, { recordingId }, context) => liveRoomRecordingUrl({ userId: context.currentUserId, recordingId }),
+    groupLiveRoomTranscripts: (root, { groupId, search }, context) => groupLiveRoomTranscripts({ userId: context.currentUserId, groupId, search }),
+    liveRoomTranscript: (root, { transcriptId }, context) => liveRoomTranscript({ userId: context.currentUserId, transcriptId }),
     checkInvitation: (root, { invitationToken, accessCode }) =>
       InvitationService.check(invitationToken, accessCode),
     comment: (root, { id }) => fetchOne('Comment', id),
@@ -784,6 +787,7 @@ export function makeMutations ({ fetchOne }) {
     startLiveRoomRecording: (root, { roomId }, context) => startLiveRoomRecording({ userId: context.currentUserId, roomId }),
     stopLiveRoomRecording: (root, { roomId }, context) => stopLiveRoomRecording({ userId: context.currentUserId, roomId }),
     deleteLiveRoomRecording: (root, { recordingId }, context) => deleteLiveRoomRecording({ userId: context.currentUserId, recordingId }),
+    deleteLiveRoomTranscript: (root, { transcriptId }, context) => deleteLiveRoomTranscript({ userId: context.currentUserId, transcriptId }),
     updateGroupAssistantSettings: (root, { groupId, settings }, context) =>
       updateGroupAssistantSettings({ userId: context.currentUserId, groupId, settings }),
     updateGroupAssistantVoice: (root, { groupId, text }, context) => updateGroupAssistantVoice({ userId: context.currentUserId, groupId, text }),

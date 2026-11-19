@@ -3938,5 +3938,18 @@
   "{{name}} raised their hand": "{{name}} raised their hand",
   "Live · {{count}}": "Live · {{count}}",
   "Delete recording": "Delete recording",
-  "Delete this recording? It cannot be brought back.": "Delete this recording? It cannot be brought back."
+  "Delete this recording? It cannot be brought back.": "Delete this recording? It cannot be brought back.",
+  "Transcripts": "Transcripts",
+  "Search what was said": "Search what was said",
+  "Nothing found for “{{words}}”.": "Nothing found for “{{words}}”.",
+  "No transcripts yet. One is kept each time a room with captions ends.": "No transcripts yet. One is kept each time a room with captions ends.",
+  "Delete this transcript? It cannot be brought back.": "Delete this transcript? It cannot be brought back.",
+  "Delete transcript": "Delete transcript",
+  "Written by automatic captions, so some words will be wrong.": "Written by automatic captions, so some words will be wrong.",
+  "Find in this transcript": "Find in this transcript",
+  "Keep transcripts": "Keep transcripts",
+  "When a room ends, what the captions heard is kept for members of this group to read and search. Everyone in the room is told. Only rooms that start after you turn this on are kept.": "When a room ends, what the captions heard is kept for members of this group to read and search. Everyone in the room is told. Only rooms that start after you turn this on are kept.",
+  "What is said here is kept as a transcript": "What is said here is kept as a transcript",
+  "Captions on, transcript kept": "Captions on, transcript kept",
+  "The transcript starts when someone speaks. It is kept for members of this group to read afterwards.": "The transcript starts when someone speaks. It is kept for members of this group to read afterwards."
 }

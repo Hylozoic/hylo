@@ -47,7 +47,10 @@ export const LIVE_ROOM_STARTERS = ['stewards', 'members']
 //   on: the provider charges caption time for every minute a person is connected, speaking or
 //   not, which is several times the cost of the room itself.
 // recording: stewards may record a room (everyone in it is told); off until a steward turns it on
-export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: false, recording: false }
+// keepTranscripts: what the captions heard is kept for the group's members to read and search
+//   afterwards. Needs captions. keepTranscriptsSince is when it was last turned on: only rooms
+//   that began after that are kept, so nobody's words are kept from a room where they were not told.
+export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null }
 
 /** A group's room settings with every field present and valid; anything else falls back to its default. */
 export function liveRoomSettings (group) {
@@ -57,7 +60,9 @@ export function liveRoomSettings (group) {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : LIVE_ROOM_DEFAULTS.enabled,
     starters: LIVE_ROOM_STARTERS.includes(input.starters) ? input.starters : LIVE_ROOM_DEFAULTS.starters,
     captions: typeof input.captions === 'boolean' ? input.captions : LIVE_ROOM_DEFAULTS.captions,
-    recording: typeof input.recording === 'boolean' ? input.recording : LIVE_ROOM_DEFAULTS.recording
+    recording: typeof input.recording === 'boolean' ? input.recording : LIVE_ROOM_DEFAULTS.recording,
+    keepTranscripts: typeof input.keepTranscripts === 'boolean' ? input.keepTranscripts : LIVE_ROOM_DEFAULTS.keepTranscripts,
+    keepTranscriptsSince: typeof input.keepTranscriptsSince === 'string' && !Number.isNaN(Date.parse(input.keepTranscriptsSince)) ? input.keepTranscriptsSince : null
   }
 }
 
@@ -149,10 +154,18 @@ export async function updateLiveRoomSettings ({ userId, groupId, settings }) {
   if (input.captions !== undefined && typeof input.captions !== 'boolean') throw new GraphQLError('Invalid room settings: captions must be true or false')
   if (input.recording !== undefined && typeof input.recording !== 'boolean') throw new GraphQLError('Invalid room settings: recording must be true or false')
 
-  const next = { ...liveRoomSettings(group) }
-  for (const key of ['enabled', 'starters', 'captions', 'recording']) {
+  if (input.keepTranscripts !== undefined && typeof input.keepTranscripts !== 'boolean') throw new GraphQLError('Invalid room settings: keepTranscripts must be true or false')
+
+  const before = liveRoomSettings(group)
+  const next = { ...before }
+  for (const key of ['enabled', 'starters', 'captions', 'recording', 'keepTranscripts']) {
     if (input[key] !== undefined) next[key] = input[key]
   }
+  // There is nothing to keep without captions
+  if (!next.captions) next.keepTranscripts = false
+  // The moment it was turned on is set here, never taken from the browser
+  if (next.keepTranscripts && !before.keepTranscripts) next.keepTranscriptsSince = new Date().toISOString()
+  if (!next.keepTranscripts) next.keepTranscriptsSince = null
   // Only this key, in one statement, so a concurrent change to another setting is not overwritten
   await bookshelf.knex('groups').where('id', group.id).update({
     settings: bookshelf.knex.raw("jsonb_set(COALESCE(settings, '{}'::jsonb), '{liveRooms}', ?::jsonb)", [JSON.stringify(next)]),
@@ -251,6 +264,8 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
     authToken: participant.token,
     role,
     captions,
+    // Whether what is said will be kept afterwards, so the room can say so to everyone in it
+    transcriptKept: captions && liveRoomSettings(group).keepTranscripts,
     // Whether this person is offered the record button; the server checks again when they press it
     canRecord: role === 'host' && liveRoomSettings(group).recording,
     me: { id: String(userId), name: user?.name || '' }

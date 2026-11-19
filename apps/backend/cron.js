@@ -14,6 +14,7 @@ const { computeDailyCounts } = require('./lib/analytics/dailyCounts')
 const { utcDay } = require('./lib/analytics/periods')
 const { syncLiveRoomUsageSafely } = require('./lib/liveRoomUsage')
 const { refreshLiveRoomRecordingsSafely } = require('./api/graphql/mutations/live_room_recordings')
+const { syncLiveRoomTranscriptsSafely } = require('./api/graphql/mutations/live_room_transcripts')
 
 const sendAndLogDigests = type =>
   digest2.sendAllDigests(type)
@@ -107,7 +108,9 @@ const every10minutes = now => {
     // Room time from the media provider into each group's usage; logs and carries on if it fails
     syncLiveRoomUsageSafely(),
     // Finished room recordings are fetched from the provider into Hylo's storage
-    refreshLiveRoomRecordingsSafely()
+    refreshLiveRoomRecordingsSafely(),
+    // Transcripts of finished rooms are kept for the groups that chose to keep them
+    syncLiveRoomTranscriptsSafely()
   ]
 }
 

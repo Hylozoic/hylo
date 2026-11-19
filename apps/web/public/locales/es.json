@@ -3949,5 +3949,18 @@
   "{{name}} raised their hand": "{{name}} levantó la mano",
   "Live · {{count}}": "En vivo · {{count}}",
   "Delete recording": "Eliminar grabación",
-  "Delete this recording? It cannot be brought back.": "¿Eliminar esta grabación? No se puede recuperar."
+  "Delete this recording? It cannot be brought back.": "¿Eliminar esta grabación? No se puede recuperar.",
+  "Transcripts": "Transcripciones",
+  "Search what was said": "Buscar lo que se dijo",
+  "Nothing found for “{{words}}”.": "No se encontró nada para «{{words}}».",
+  "No transcripts yet. One is kept each time a room with captions ends.": "Todavía no hay transcripciones. Se guarda una cada vez que termina una sala con subtítulos.",
+  "Delete this transcript? It cannot be brought back.": "¿Eliminar esta transcripción? No se puede recuperar.",
+  "Delete transcript": "Eliminar transcripción",
+  "Written by automatic captions, so some words will be wrong.": "Escrita por subtítulos automáticos, así que algunas palabras estarán mal.",
+  "Find in this transcript": "Buscar en esta transcripción",
+  "Keep transcripts": "Guardar transcripciones",
+  "When a room ends, what the captions heard is kept for members of this group to read and search. Everyone in the room is told. Only rooms that start after you turn this on are kept.": "Cuando termina una sala, lo que oyeron los subtítulos se guarda para que los miembros de este grupo lo lean y lo busquen. Se avisa a todas las personas de la sala. Solo se guardan las salas que empiezan después de activar esto.",
+  "What is said here is kept as a transcript": "Lo que se dice aquí se guarda como transcripción",
+  "Captions on, transcript kept": "Subtítulos activados, transcripción guardada",
+  "The transcript starts when someone speaks. It is kept for members of this group to read afterwards.": "La transcripción empieza cuando alguien habla. Se guarda para que los miembros de este grupo la lean después."
 }

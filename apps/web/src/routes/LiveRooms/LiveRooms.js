@@ -13,6 +13,7 @@ import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import getMe from 'store/selectors/getMe'
 import { cn } from 'util/index'
 import RoomScreen from './RoomScreen'
+import TranscriptView, { TranscriptsList } from './Transcripts'
 
 /**
  * Live rooms (Hylo Pro): the rooms of a group that its members can drop into,
@@ -247,6 +248,7 @@ function RoomsList ({ group }) {
 
       {state.configured && state.canOpen && <OpenRoomForm groupId={groupId} onOpened={load} />}
       {state.hasPro && <Recordings group={group} />}
+      {state.hasPro && <TranscriptsList group={group} />}
       {error && <p className='m-0 text-sm text-accent' role='alert'>{error}</p>}
     </div>
   )
@@ -272,6 +274,7 @@ export default function LiveRooms () {
 
   return (
     <Routes>
+      <Route path='transcripts/:transcriptId' element={<TranscriptView group={group} />} />
       <Route path=':roomId' element={<OneRoom group={group} />} />
       <Route path='*' element={<RoomsList group={group} />} />
     </Routes>

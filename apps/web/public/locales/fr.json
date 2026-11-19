@@ -3942,5 +3942,18 @@
   "{{name}} raised their hand": "{{name}} a levé la main",
   "Live · {{count}}": "En direct · {{count}}",
   "Delete recording": "Supprimer l'enregistrement",
-  "Delete this recording? It cannot be brought back.": "Supprimer cet enregistrement ? Il ne pourra pas être récupéré."
+  "Delete this recording? It cannot be brought back.": "Supprimer cet enregistrement ? Il ne pourra pas être récupéré.",
+  "Transcripts": "Transcriptions",
+  "Search what was said": "Rechercher ce qui a été dit",
+  "Nothing found for “{{words}}”.": "Rien trouvé pour « {{words}} ».",
+  "No transcripts yet. One is kept each time a room with captions ends.": "Pas encore de transcriptions. Une transcription est conservée chaque fois qu'un salon avec sous-titres se termine.",
+  "Delete this transcript? It cannot be brought back.": "Supprimer cette transcription ? Elle ne pourra pas être récupérée.",
+  "Delete transcript": "Supprimer la transcription",
+  "Written by automatic captions, so some words will be wrong.": "Rédigée par des sous-titres automatiques, certains mots seront donc erronés.",
+  "Find in this transcript": "Rechercher dans cette transcription",
+  "Keep transcripts": "Conserver les transcriptions",
+  "When a room ends, what the captions heard is kept for members of this group to read and search. Everyone in the room is told. Only rooms that start after you turn this on are kept.": "Quand un salon se termine, ce que les sous-titres ont entendu est conservé pour que les membres de ce groupe puissent le lire et y rechercher. Toutes les personnes présentes sont prévenues. Seuls les salons commencés après l'activation sont conservés.",
+  "What is said here is kept as a transcript": "Ce qui est dit ici est conservé sous forme de transcription",
+  "Captions on, transcript kept": "Sous-titres activés, transcription conservée",
+  "The transcript starts when someone speaks. It is kept for members of this group to read afterwards.": "La transcription commence quand quelqu'un parle. Elle est conservée pour que les membres de ce groupe puissent la lire ensuite."
 }

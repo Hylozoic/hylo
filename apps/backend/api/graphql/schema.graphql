@@ -122,6 +122,14 @@ type Query {
   # A link to one recording, for a member of its group: { url, expiresInSeconds }. The file is private; the link works for an hour.
   liveRoomRecordingUrl(recordingId: ID!): JSON
 
+  # A group's saved room transcripts, newest first, for its members: { canManage, kept,
+  # transcripts: [{ id, roomId, roomName, startedAt, endedAt, lineCount, snippet: { name, text } }] }.
+  # With search, only those where the words were said, each with the first place they were.
+  groupLiveRoomTranscripts(groupId: ID!, search: String): JSON
+
+  # One saved transcript, for a member of its group: the same fields plus canManage and lines: [{ at, userId, name, text }].
+  liveRoomTranscript(transcriptId: ID!): JSON
+
   # Check if a user has access to content
   checkContentAccess(
     userId: ID!,
@@ -3596,6 +3604,8 @@ type Mutation {
   stopLiveRoomRecording(roomId: ID!): JSON
   # Deletes a finished recording and its file for good. Stewards only.
   deleteLiveRoomRecording(recordingId: ID!): JSON
+  # Deletes a saved transcript for good. Stewards only.
+  deleteLiveRoomTranscript(transcriptId: ID!): JSON
   # Saves the assistant's settings: { enabled, followUps, shareLoad, summarize, answerMembers, readMembers, readableGroupIds }.
   # Fields left out keep their value. Returns the same shape as the groupAssistant query.
   updateGroupAssistantSettings(groupId: ID!, settings: JSON!): JSON

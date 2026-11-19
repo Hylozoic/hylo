@@ -215,7 +215,7 @@ function useLiveCaptions (meeting, enabled) {
   return { lines, current }
 }
 
-function Room ({ meeting, room, group, captionsAvailable, canRecord, onLeave }) {
+function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRecord, onLeave }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   useMeetingUpdates(meeting)
@@ -230,7 +230,8 @@ function Room ({ meeting, room, group, captionsAvailable, canRecord, onLeave }) 
   const caption = speaking || transcript[transcript.length - 1]
   const transcriptLines = speaking ? [...transcript, speaking] : transcript
   const [draft, setDraft] = useState('')
-  const [notice, setNotice] = useState(t('You joined muted'))
+  // Someone coming into a room whose words are kept is told so first
+  const [notice, setNotice] = useState(transcriptKept ? t('What is said here is kept as a transcript') : t('You joined muted'))
   const [soundBlocked, setSoundBlocked] = useState(false)
   const [busy, setBusy] = useState(false)
   const listRef = useRef(null)
@@ -360,7 +361,7 @@ function Room ({ meeting, room, group, captionsAvailable, canRecord, onLeave }) 
           )}
           {captionsAvailable && (
             <span className={cn(!isRecording && 'ml-auto', 'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-foreground/20 bg-card text-xs font-semibold text-foreground/75 shrink-0')} data-testid='room-captions-on'>
-              <Captions className='w-3.5 h-3.5' />{t('Captions on')}
+              <Captions className='w-3.5 h-3.5' />{transcriptKept ? t('Captions on, transcript kept') : t('Captions on')}
             </span>
           )}
         </div>
@@ -529,7 +530,7 @@ function Room ({ meeting, room, group, captionsAvailable, canRecord, onLeave }) 
                 <p className={cn('m-0 text-sm break-words', line === speaking ? 'text-foreground/55' : 'text-foreground/80')}>{line.text}</p>
               </div>
             ))
-            : <p className='m-0 text-sm text-foreground/55'>{t('The transcript starts when someone speaks. It is shown while you are in the room and is not saved.')}</p>)}
+            : <p className='m-0 text-sm text-foreground/55'>{transcriptKept ? t('The transcript starts when someone speaks. It is kept for members of this group to read afterwards.') : t('The transcript starts when someone speaks. It is shown while you are in the room and is not saved.')}</p>)}
           {panel === 'chat' && (messages.length > 0
             ? messages.map(message => (
               <div key={message.id} className='mb-3' data-testid='room-message'>
@@ -586,6 +587,7 @@ export default function RoomScreen ({ group, roomId }) {
   const [room, setRoom] = useState(null)
   const [captionsAvailable, setCaptionsAvailable] = useState(false)
   const [canRecord, setCanRecord] = useState(false)
+  const [transcriptKept, setTranscriptKept] = useState(false)
   const [status, setStatus] = useState({ state: 'joining' })
   const [attempt, setAttempt] = useState(0)
   const roomsUrl = groupUrl(group.slug, 'rooms')
@@ -619,6 +621,7 @@ export default function RoomScreen ({ group, roomId }) {
       setRoom(joined.room)
       setCaptionsAvailable(!!joined.captions)
       setCanRecord(!!joined.canRecord)
+      setTranscriptKept(!!joined.transcriptKept)
       setMeeting(client)
       setStatus({ state: 'joined' })
     })().catch(err => {
@@ -639,7 +642,7 @@ export default function RoomScreen ({ group, roomId }) {
     navigate(roomsUrl)
   }, [meeting, navigate, roomsUrl])
 
-  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} group={group} captionsAvailable={captionsAvailable} canRecord={canRecord} onLeave={leave} />
+  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} group={group} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} canRecord={canRecord} onLeave={leave} />
 
   const leftMessage = {
     kicked: t('You were removed from the room.'),

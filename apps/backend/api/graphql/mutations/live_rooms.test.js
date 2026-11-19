@@ -124,7 +124,7 @@ describe('live rooms', () => {
     expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.false
 
     const opened = await change({ starters: 'members' })
-    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members', captions: false, recording: false })
+    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null })
     expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.true
     const mine = await createLiveRoom({ userId: member.id, groupId: group.id, name: 'Member room' }, deps())
     // Whoever opened a room can close it
@@ -132,7 +132,7 @@ describe('live rooms', () => {
 
     const room = await open()
     const off = await change({ enabled: false })
-    expect(off.settings).to.deep.equal({ enabled: false, starters: 'members', captions: false, recording: false })
+    expect(off.settings).to.deep.equal({ enabled: false, starters: 'members', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null })
     expect(off.rooms).to.deep.equal([])
     await expect(open()).to.be.rejectedWith(/turned off/)
     await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/turned off/)
