@@ -3943,5 +3943,11 @@
   "caption minutes": "minutos de subtítulos",
   "storage": "almacenamiento",
   "your allowance": "tu cupo",
-  "<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings.": "<strong>{{groupName}}</strong> ha usado el {{percent}}% de lo que tiene para esto. Agrega más en la Configuración del grupo."
+  "<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings.": "<strong>{{groupName}}</strong> ha usado el {{percent}}% de lo que tiene para esto. Agrega más en la Configuración del grupo.",
+  "Raise hand": "Levantar la mano",
+  "Lower hand": "Bajar la mano",
+  "{{name}} raised their hand": "{{name}} levantó la mano",
+  "Live · {{count}}": "En vivo · {{count}}",
+  "Delete recording": "Eliminar grabación",
+  "Delete this recording? It cannot be brought back.": "¿Eliminar esta grabación? No se puede recuperar."
 }

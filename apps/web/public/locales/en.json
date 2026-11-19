@@ -3932,5 +3932,11 @@
   "caption minutes": "caption minutes",
   "storage": "storage",
   "your allowance": "your allowance",
-  "<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings.": "<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings."
+  "<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings.": "<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings.",
+  "Raise hand": "Raise hand",
+  "Lower hand": "Lower hand",
+  "{{name}} raised their hand": "{{name}} raised their hand",
+  "Live · {{count}}": "Live · {{count}}",
+  "Delete recording": "Delete recording",
+  "Delete this recording? It cannot be brought back.": "Delete this recording? It cannot be brought back."
 }

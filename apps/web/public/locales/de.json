@@ -3935,5 +3935,11 @@
   "caption minutes": "Untertitel-Minuten",
   "storage": "Speicher",
   "your allowance": "euer Kontingent",
-  "<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings.": "<strong>{{groupName}}</strong> hat {{percent}}% des dafür verfügbaren Kontingents verbraucht. Füge in den Gruppeneinstellungen mehr hinzu."
+  "<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings.": "<strong>{{groupName}}</strong> hat {{percent}}% des dafür verfügbaren Kontingents verbraucht. Füge in den Gruppeneinstellungen mehr hinzu.",
+  "Raise hand": "Hand heben",
+  "Lower hand": "Hand senken",
+  "{{name}} raised their hand": "{{name}} hat die Hand gehoben",
+  "Live · {{count}}": "Live · {{count}}",
+  "Delete recording": "Aufzeichnung löschen",
+  "Delete this recording? It cannot be brought back.": "Diese Aufzeichnung löschen? Sie kann nicht wiederhergestellt werden."
 }

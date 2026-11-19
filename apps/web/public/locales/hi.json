@@ -3935,5 +3935,11 @@
   "caption minutes": "कैप्शन मिनट",
   "storage": "स्टोरेज",
   "your allowance": "आपकी सीमा",
-  "<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings.": "<strong>{{groupName}}</strong> ने इसके लिए उपलब्ध हिस्से का {{percent}}% इस्तेमाल कर लिया है। समूह सेटिंग्स में और जोड़ें।"
+  "<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings.": "<strong>{{groupName}}</strong> ने इसके लिए उपलब्ध हिस्से का {{percent}}% इस्तेमाल कर लिया है। समूह सेटिंग्स में और जोड़ें।",
+  "Raise hand": "हाथ उठाएँ",
+  "Lower hand": "हाथ नीचे करें",
+  "{{name}} raised their hand": "{{name}} ने हाथ उठाया",
+  "Live · {{count}}": "लाइव · {{count}}",
+  "Delete recording": "रिकॉर्डिंग हटाएँ",
+  "Delete this recording? It cannot be brought back.": "यह रिकॉर्डिंग हटाएँ? इसे वापस नहीं लाया जा सकता।"
 }

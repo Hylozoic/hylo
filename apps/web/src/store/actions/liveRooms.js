@@ -75,6 +75,22 @@ export function fetchGroupLiveRoomRecordings (groupId) {
   }
 }
 
+export const DELETE_LIVE_ROOM_RECORDING = 'DELETE_LIVE_ROOM_RECORDING'
+
+/** Deletes a finished recording and its file for good (stewards). */
+export function deleteLiveRoomRecording (recordingId) {
+  return {
+    type: DELETE_LIVE_ROOM_RECORDING,
+    graphql: {
+      query: `mutation DeleteLiveRoomRecording ($recordingId: ID!) {
+        deleteLiveRoomRecording(recordingId: $recordingId)
+      }`,
+      variables: { recordingId }
+    },
+    meta: { recordingId }
+  }
+}
+
 /** A link to a recording that works for an hour. payload.data.liveRoomRecordingUrl: { url, expiresInSeconds } */
 export function fetchLiveRoomRecordingUrl (recordingId) {
   return {

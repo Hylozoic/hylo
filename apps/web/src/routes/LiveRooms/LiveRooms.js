@@ -2,12 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, Route, Routes, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Lock, Video, Volume2, X } from 'lucide-react'
+import { Lock, Trash2, Video, Volume2, X } from 'lucide-react'
 import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
 import { LIVE_ROOMS } from 'config/featureFlags'
 import { useViewHeader } from 'contexts/ViewHeaderContext'
-import { closeLiveRoom, createLiveRoom, fetchGroupLiveRoomRecordings, fetchGroupLiveRooms, fetchLiveRoomRecordingUrl } from 'store/actions/liveRooms'
+import { closeLiveRoom, createLiveRoom, deleteLiveRoomRecording, fetchGroupLiveRoomRecordings, fetchGroupLiveRooms, fetchLiveRoomRecordingUrl } from 'store/actions/liveRooms'
 import { hasFeature } from 'store/models/Me'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import getMe from 'store/selectors/getMe'
@@ -84,14 +84,26 @@ function Recordings ({ group }) {
   const dispatch = useDispatch()
   const { t } = useTranslation()
   const [recordings, setRecordings] = useState(null)
+  const [canManage, setCanManage] = useState(false)
   const [error, setError] = useState(null)
   const groupId = group.id
 
   const load = useCallback(async () => {
     const response = await dispatch(fetchGroupLiveRoomRecordings(groupId))
     const result = response?.payload?.data?.groupLiveRoomRecordings
-    if (!response?.error && result) setRecordings(result.recordings)
+    if (!response?.error && result) {
+      setRecordings(result.recordings)
+      setCanManage(!!result.canManage)
+    }
   }, [dispatch, groupId])
+
+  const remove = async recording => {
+    if (!window.confirm(t('Delete this recording? It cannot be brought back.'))) return
+    setError(null)
+    const response = await dispatch(deleteLiveRoomRecording(recording.id))
+    if (response?.error) return setError(response?.payload?.message || t('Something went wrong. Please try again.'))
+    load()
+  }
 
   useEffect(() => { load() }, [load])
 
@@ -131,6 +143,11 @@ function Recordings ({ group }) {
             {recording.status === 'ready'
               ? <button type='button' onClick={() => open(recording)} className='h-9 px-4 rounded-md border-2 border-foreground/20 text-sm font-bold text-foreground hover:border-foreground/50' data-testid='live-room-recording-open'>{t('Watch')}</button>
               : <span className='text-xs font-semibold text-foreground/60' data-testid='live-room-recording-pending'>{recording.status === 'recording' ? t('Recording now') : t('Getting it ready…')}</span>}
+            {canManage && recording.status === 'ready' && (
+              <button type='button' onClick={() => remove(recording)} title={t('Delete recording')} aria-label={t('Delete recording')} className='grid place-items-center w-8 h-8 rounded-md text-foreground/50 hover:text-accent hover:bg-foreground/10' data-testid='live-room-recording-delete'>
+                <Trash2 className='w-4 h-4' />
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -154,7 +171,12 @@ function RoomsList ({ group }) {
     else setState(result)
   }, [dispatch, groupId, t])
 
-  useEffect(() => { load() }, [load])
+  // Kept fresh while the list is open, so who is live now stays true
+  useEffect(() => {
+    load()
+    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') load() }, 20000)
+    return () => clearInterval(timer)
+  }, [load])
 
   const close = async room => {
     if (!window.confirm(t('Close this room? Nobody will be able to join it.'))) return
@@ -199,7 +221,15 @@ function RoomsList ({ group }) {
             {room.mode === 'audio' ? <Volume2 className='w-5 h-5' /> : <Video className='w-5 h-5' />}
           </span>
           <span className='min-w-0 flex-1'>
-            <span className='block text-sm font-bold text-foreground truncate'>{room.name}</span>
+            <span className='flex items-center gap-2 text-sm font-bold text-foreground'>
+              <span className='truncate'>{room.name}</span>
+              {room.liveCount > 0 && (
+                <span className='inline-flex items-center gap-1.5 text-xs font-bold text-accent whitespace-nowrap' data-testid='live-room-live'>
+                  <span className='w-2 h-2 rounded-full bg-accent animate-pulse' />
+                  {t('Live · {{count}}', { count: room.liveCount })}
+                </span>
+              )}
+            </span>
             <span className='block text-xs text-foreground/60 truncate'>{room.topic || (room.mode === 'audio' ? t('Audio room') : t('Video room'))}</span>
           </span>
           {state.configured && (

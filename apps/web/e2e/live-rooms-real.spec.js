@@ -111,13 +111,12 @@ test.describe('live rooms, real provider', () => {
     await page.getByTestId('room-chat-input').press('Enter')
     await expect(other.getByTestId('room-message').filter({ hasText: 'Hello from the first browser' })).toBeVisible(uiTimeout)
 
-    // Captions: what the first person says arrives as text in the second browser
-    if (hasSpeech) {
-      await expect(other.getByTestId('room-captions-on')).toBeVisible()
-      await other.getByRole('button', { name: 'Transcript' }).click()
-      await expect(other.getByTestId('room-transcript-line').first()).toBeVisible({ timeout: 90000 })
-      await expect(other.getByTestId('room-caption')).toBeVisible({ timeout: 30000 })
-    }
+    // Raise hand: the second person's hand shows in the first browser, and comes down again
+    await other.getByTestId('room-hand').click()
+    await expect(page.getByTestId('room-hand-up')).toHaveCount(1, uiTimeout)
+    await expect(other.getByTestId('room-hand-up')).toHaveCount(1)
+    await other.getByTestId('room-hand').click()
+    await expect(page.getByTestId('room-hand-up')).toHaveCount(0, uiTimeout)
 
     await other.screenshot({ path: 'e2e-screenshots/live-room-video.png' })
 
@@ -125,6 +124,12 @@ test.describe('live rooms, real provider', () => {
     await page.getByTestId('room-leave').click()
     await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
     await expect(other.getByTestId('room-tile')).toHaveCount(1, uiTimeout)
+    // The list and the group menu say someone is still in the room
+    await expect(page.getByTestId('live-room-row').filter({ hasText: 'Main Studio' }).getByTestId('live-room-live')).toBeVisible(uiTimeout)
+    await expect(page.getByTestId('menu-live-rooms-count')).toBeVisible(uiTimeout)
+    await page.screenshot({ path: 'e2e-screenshots/live-rooms-list-live.png' })
+    await other.getByTestId('room-leave').click()
+    await expect(other.getByTestId('live-rooms')).toBeVisible(uiTimeout)
     await second.close()
   })
 
@@ -164,6 +169,13 @@ test.describe('live rooms, real provider', () => {
     expect(served.headers()['content-type']).toContain('video')
     const unsigned = await page.request.get(url.split('?')[0])
     expect(unsigned.status()).toBe(403)
+
+    // A steward deletes it: it leaves the list, and the link stops working
+    page.once('dialog', dialog => dialog.accept())
+    await recording.getByTestId('live-room-recording-delete').click()
+    await expect(recording).toHaveCount(0, uiTimeout)
+    const gone = await page.request.get(url, { headers: { Range: 'bytes=0-1023' } })
+    expect(gone.status()).toBe(404)
   })
 
   test('an audio room shows who is speaking and who is listening', async ({ page }) => {
@@ -176,6 +188,21 @@ test.describe('live rooms, real provider', () => {
     await expect(page.getByTestId('room-listener')).toHaveCount(0)
     await page.screenshot({ path: 'e2e-screenshots/live-room-audio.png' })
     // Leave properly, so the provider's session ends and stops counting time
+    await page.getByTestId('room-leave').click()
+    await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
+  })
+
+  // Last, and on its own: captions depend on the provider's speech service, which has its own
+  // daily allowance, so a failure here says nothing about the rest of the room.
+  test('what someone says arrives as live captions', async ({ page }) => {
+    test.skip(!hasSpeech, 'needs the macOS `say` command to give the fake microphone something to say')
+    await openRoom(page, 'Captioned room', 'video')
+    await expect(page.getByTestId('room-captions-on')).toBeVisible()
+    await page.getByTestId('room-mic').click()
+    await page.getByRole('button', { name: 'Transcript' }).click()
+    await expect(page.getByTestId('room-transcript-line').first()).toBeVisible({ timeout: 90000 })
+    await expect(page.getByTestId('room-caption')).toBeVisible({ timeout: 30000 })
+    await page.screenshot({ path: 'e2e-screenshots/live-room-captions.png' })
     await page.getByTestId('room-leave').click()
     await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
   })

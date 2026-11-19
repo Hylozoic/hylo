@@ -29,6 +29,7 @@ import InviteMembersDialog from 'components/InviteMembersDialog/InviteMembersDia
 import MenuLink from './MenuLink'
 import { AxlAvatar } from 'routes/GroupAssistant'
 import { GROUP_ASSISTANT, LIVE_ROOMS } from 'config/featureFlags'
+import useLiveRoomCount from 'routes/LiveRooms/useLiveRoomCount'
 import { hasFeature } from 'store/models/Me'
 import ContextMenuResizer from './ContextMenuResizer'
 import GroupViewIcon from './GroupViewIcon'
@@ -968,15 +969,23 @@ export default function ContextMenu (props) {
 
   // Live rooms: shown to every member of a Hylo Pro group. The server decides
   // again, on each request, whether this person may list or join rooms.
-  const liveRoomsSection = !isEditing && isGroupContext && !showingSpaceMenu && hasFeature(LIVE_ROOMS) && group?.hasPro && group?.slug
+  const showLiveRooms = !!(!isEditing && isGroupContext && !showingSpaceMenu && hasFeature(LIVE_ROOMS) && group?.hasPro && group?.slug)
+  const liveRoomCount = useLiveRoomCount(group?.id, showLiveRooms)
+  const liveRoomsSection = showLiveRooms
     ? (
       <div className='px-1.5 pb-2 border-t border-foreground/10 pt-2' data-testid='menu-live-rooms'>
         <MenuLink
           to={groupUrl(group.slug, 'rooms')}
-          className='flex items-center gap-2 text-base font-medium text-foreground hover:text-foreground border-2 border-transparent hover:border-foreground/50 hover:bg-card rounded-md p-1 pl-2 w-full transition-all opacity-85 hover:opacity-100'
+          className='flex items-center gap-2 text-base font-medium text-foreground hover:text-foreground border-2 border-transparent hover:border-foreground/50 hover:bg-card rounded-md p-1 pl-2 pr-2 w-full transition-all opacity-85 hover:opacity-100'
         >
           <Video className='w-4 h-4 shrink-0' />
           <span>{t('Live rooms')}</span>
+          {liveRoomCount > 0 && (
+            <span className='ml-auto inline-flex items-center gap-1.5 text-xs font-bold text-accent' data-testid='menu-live-rooms-count'>
+              <span className='w-2 h-2 rounded-full bg-accent animate-pulse' />
+              {t('Live · {{count}}', { count: liveRoomCount })}
+            </span>
+          )}
         </MenuLink>
       </div>
       )

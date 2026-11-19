@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useReducer, useRef, useState } from 'rea
 import { useDispatch } from 'react-redux'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Captions, Circle, Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
+import { Captions, Circle, Hand, Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
 import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
 import { joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
@@ -84,7 +84,7 @@ function RemoteAudio ({ track, onBlocked }) {
   return <audio ref={ref} autoPlay />
 }
 
-function VideoTile ({ person, isSelf, speaking, label }) {
+function VideoTile ({ person, isSelf, speaking, label, hand }) {
   return (
     <div
       className={cn('relative rounded-xl overflow-hidden bg-neutral-900 aspect-video', speaking ? 'ring-2 ring-selected' : 'ring-1 ring-foreground/10')}
@@ -95,6 +95,11 @@ function VideoTile ({ person, isSelf, speaking, label }) {
         <div className='absolute inset-0 grid place-items-center'>
           <Avatar name={person.name} picture={person.picture} size={72} onDark />
         </div>
+      )}
+      {hand && (
+        <span className='absolute top-2 right-2 grid place-items-center w-7 h-7 rounded-full bg-selected text-white shadow' data-testid='room-hand-up'>
+          <Hand className='w-4 h-4' />
+        </span>
       )}
       <div className='absolute left-2 right-2 bottom-2 flex items-center gap-1.5 text-white text-xs font-semibold'>
         {!person.audioEnabled && <span className='grid place-items-center w-5 h-5 rounded-full bg-black/60'><MicOff className='w-3 h-3' /></span>}
@@ -125,6 +130,65 @@ function ControlButton ({ icon: Icon, label, onClick, active, danger, disabled, 
       <span className='text-[11px] font-semibold text-foreground/70 whitespace-nowrap'>{label}</span>
     </button>
   )
+}
+
+const HAND_MESSAGE = 'hylo:hand'
+
+// Raised hands. Each person tells the room when theirs goes up or down, with a
+// message the provider passes to everyone in it; nothing is kept on a server.
+// Returns the ids of the other people whose hands are up, whether mine is, and a way to change mine.
+function useRaisedHands (meeting, onRaised) {
+  const [hands, setHands] = useState(() => new Set())
+  const [mine, setMine] = useState(false)
+  const selfId = meeting.self.id
+
+  const tell = useCallback(raised => Promise.resolve(meeting.participants.broadcastMessage(HAND_MESSAGE, { peerId: selfId, raised })), [meeting, selfId])
+
+  useEffect(() => {
+    const onMessage = ({ type, payload }) => {
+      if (type !== HAND_MESSAGE || !payload?.peerId || payload.peerId === selfId) return
+      setHands(previous => {
+        const next = new Set(previous)
+        if (payload.raised) next.add(payload.peerId)
+        else next.delete(payload.peerId)
+        return next
+      })
+      if (payload.raised) onRaised(payload.peerId)
+    }
+    const onLeft = person => setHands(previous => {
+      if (!previous.has(person.id)) return previous
+      const next = new Set(previous)
+      next.delete(person.id)
+      return next
+    })
+    meeting.participants.on('broadcastedMessage', onMessage)
+    meeting.participants.joined.on('participantLeft', onLeft)
+    return () => {
+      meeting.participants.removeListener('broadcastedMessage', onMessage)
+      meeting.participants.joined.removeListener('participantLeft', onLeft)
+    }
+  }, [meeting, selfId, onRaised])
+
+  // Someone who comes in later is told about a hand that is already up
+  useEffect(() => {
+    if (!mine) return
+    const onJoined = () => { tell(true).catch(() => {}) }
+    meeting.participants.joined.on('participantJoined', onJoined)
+    return () => meeting.participants.joined.removeListener('participantJoined', onJoined)
+  }, [meeting, mine, tell])
+
+  const toggle = useCallback(async () => {
+    const raised = !mine
+    setMine(raised)
+    try {
+      await tell(raised)
+    } catch (err) {
+      setMine(!raised)
+      throw err
+    }
+  }, [mine, tell])
+
+  return { hands, mine, toggle }
 }
 
 const MAX_TRANSCRIPT_LINES = 200
@@ -252,6 +316,13 @@ function Room ({ meeting, room, group, captionsAvailable, canRecord, onLeave }) 
     if (response?.error) setNotice(response?.payload?.message || t('Something went wrong. Please try again.'))
   }
 
+  const onHandRaised = useCallback(peerId => {
+    const person = meeting.participants.joined.toArray().find(other => other.id === peerId)
+    if (person) setNotice(t('{{name}} raised their hand', { name: person.name }))
+  }, [meeting, t])
+  const { hands, mine: myHandUp, toggle: toggleHand } = useRaisedHands(meeting, onHandRaised)
+  const handUp = person => person === self ? myHandUp : hands.has(person.id)
+
   const onBlocked = useCallback(() => setSoundBlocked(true), [])
   const unblockSound = () => {
     document.querySelectorAll('[data-room-audio] audio').forEach(element => element.play().catch(() => {}))
@@ -320,7 +391,14 @@ function Room ({ meeting, room, group, captionsAvailable, canRecord, onLeave }) 
                 <div className='flex flex-wrap gap-4'>
                   {listeners.map(person => (
                     <div key={person.id} className='flex flex-col items-center gap-1.5 w-16' data-testid='room-listener'>
-                      <Avatar name={person.name} picture={person.picture} size={48} />
+                      <span className='relative'>
+                        <Avatar name={person.name} picture={person.picture} size={48} ring={handUp(person)} />
+                        {handUp(person) && (
+                          <span className='absolute -top-1 -right-1 grid place-items-center w-5 h-5 rounded-full bg-selected text-white' data-testid='room-hand-up'>
+                            <Hand className='w-3 h-3' />
+                          </span>
+                        )}
+                      </span>
                       <span className='text-[11px] text-foreground/70 text-center truncate w-full'>{nameOf(person)}</span>
                     </div>
                   ))}
@@ -330,9 +408,9 @@ function Room ({ meeting, room, group, captionsAvailable, canRecord, onLeave }) 
             : (
               <div className={cn('grid gap-3 content-start', columns)}>
                 {shownOthers.map(person => (
-                  <VideoTile key={person.id} person={person} speaking={speakerId === person.id} label={person.name} />
+                  <VideoTile key={person.id} person={person} speaking={speakerId === person.id} label={person.name} hand={handUp(person)} />
                 ))}
-                <VideoTile person={self} isSelf speaking={speakerId === self.id && self.audioEnabled} label={t('You')} />
+                <VideoTile person={self} isSelf speaking={speakerId === self.id && self.audioEnabled} label={t('You')} hand={myHandUp} />
                 {hidden > 0 && (
                   <div className='rounded-xl bg-foreground/10 aspect-video grid place-items-center text-sm font-semibold text-foreground/70'>
                     {t('{{count}} more in the room', { count: hidden })}
@@ -398,6 +476,13 @@ function Room ({ meeting, room, group, captionsAvailable, canRecord, onLeave }) 
               onClick={() => toggle(() => self.screenShareEnabled ? self.disableScreenShare() : self.enableScreenShare())}
             />
           )}
+          <ControlButton
+            icon={Hand}
+            label={myHandUp ? t('Lower hand') : t('Raise hand')}
+            active={myHandUp}
+            testId='room-hand'
+            onClick={() => toggle(toggleHand)}
+          />
           {captionsAvailable && (
             <ControlButton
               icon={Captions}
@@ -457,6 +542,7 @@ function Room ({ meeting, room, group, captionsAvailable, canRecord, onLeave }) 
             <div key={person.id} className='flex items-center gap-2.5 py-1.5'>
               <Avatar name={person.name} picture={person.picture} size={30} />
               <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{nameOf(person)}</span>
+              {handUp(person) && <Hand className='w-3.5 h-3.5 text-selected' />}
               {person.audioEnabled ? <Mic className='w-3.5 h-3.5 text-foreground/60' /> : <MicOff className='w-3.5 h-3.5 text-foreground/40' />}
             </div>
           ))}
