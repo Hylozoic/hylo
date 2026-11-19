@@ -780,7 +780,7 @@ export function makeMutations ({ fetchOne }) {
     setHomeView: (root, { viewId, groupId }, context) => setHomeView(context.currentUserId, viewId, groupId, context),
     suggestGroupViews: (root, { groupId }, context) => suggestGroupViews({ userId: context.currentUserId, groupId }),
     askGroupAssistant: (root, { groupId, text }, context) => askGroupAssistant({ userId: context.currentUserId, groupId, text }),
-    createLiveRoom: (root, { groupId, name, mode, topic }, context) => createLiveRoom({ userId: context.currentUserId, groupId, name, mode, topic }),
+    createLiveRoom: (root, { groupId, name, mode, topic, speakers }, context) => createLiveRoom({ userId: context.currentUserId, groupId, name, mode, topic, speakers: speakers || 'open' }),
     closeLiveRoom: (root, { roomId }, context) => closeLiveRoom({ userId: context.currentUserId, roomId }),
     updateLiveRoomSettings: (root, { groupId, settings }, context) => updateLiveRoomSettings({ userId: context.currentUserId, groupId, settings }),
     joinLiveRoom: (root, { roomId }, context) => joinLiveRoom({ userId: context.currentUserId, roomId }),

@@ -3955,5 +3955,15 @@
   "Are you still here?": "Are you still here?",
   "You are the only one in this room. You will leave it in {{seconds}} seconds.": "You are the only one in this room. You will leave it in {{seconds}} seconds.",
   "I’m still here": "I’m still here",
-  "You left the room because nobody else was there.": "You left the room because nobody else was there."
+  "You left the room because nobody else was there.": "You left the room because nobody else was there.",
+  "Ask to speak": "Ask to speak",
+  "Cancel request": "Cancel request",
+  "Leave the stage": "Leave the stage",
+  "{{name}} asked to speak": "{{name}} asked to speak",
+  "Let them speak": "Let them speak",
+  "Move to listeners": "Move to listeners",
+  "You can speak now": "You can speak now",
+  "A host did not let you up this time": "A host did not let you up this time",
+  "Listeners ask to speak": "Listeners ask to speak",
+  "For larger rooms. You and the stewards speak; everyone else listens until one of you lets them up.": "For larger rooms. You and the stewards speak; everyone else listens until one of you lets them up."
 }

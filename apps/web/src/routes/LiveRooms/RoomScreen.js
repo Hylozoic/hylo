@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useReducer, useRef, useState } from 'rea
 import { useDispatch } from 'react-redux'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Captions, Circle, Hand, Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
+import { ArrowDownToLine, Captions, Circle, Hand, Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
 import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
 import { joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
@@ -27,7 +27,7 @@ function useMeetingUpdates (meeting) {
   const [, bump] = useReducer(count => count + 1, 0)
   useEffect(() => {
     if (!meeting) return
-    const sources = [meeting.self, meeting.participants, meeting.participants?.joined, meeting.chat, meeting.meta, meeting.recording].filter(Boolean)
+    const sources = [meeting.self, meeting.participants, meeting.participants?.joined, meeting.chat, meeting.meta, meeting.recording, meeting.stage].filter(Boolean)
     sources.forEach(source => source.addListener('*', bump))
     return () => sources.forEach(source => source.removeListener('*', bump))
   }, [meeting])
@@ -192,6 +192,66 @@ function useRaisedHands (meeting, onRaised) {
   return { hands, mine, toggle }
 }
 
+const ON_STAGE = 'ON_STAGE'
+const ASKED = 'REQUESTED_TO_JOIN_STAGE'
+const LET_UP = 'ACCEPTED_TO_JOIN_STAGE'
+
+// An audio room with a stage: hosts speak, and everyone else listens until a
+// host lets them up. The provider keeps who is on the stage and who has asked;
+// this follows it. Returns where I am, the people who have asked (for a host),
+// and what I can do about either.
+function useStage (meeting, enabled, isHost, say, t) {
+  const stage = meeting.stage
+  const status = enabled ? stage?.status : ON_STAGE
+
+  // A host goes straight onto the stage; someone let up goes on as soon as they are
+  useEffect(() => {
+    if (!enabled || !stage) return
+    if ((isHost && status !== ON_STAGE) || status === LET_UP) {
+      Promise.resolve(stage.join()).then(() => { if (!isHost) say(t('You can speak now')) }).catch(() => {})
+    }
+  }, [enabled, stage, isHost, status, say, t])
+
+  useEffect(() => {
+    if (!enabled || !stage) return
+    const onRejected = () => say(t('A host did not let you up this time'))
+    stage.on('stageRequestRejected', onRejected)
+    return () => stage.removeListener('stageRequestRejected', onRejected)
+  }, [enabled, stage, say, t])
+
+  // Who has asked, for the hosts who can answer: read from each person's own place, on every
+  // render. The stage's own events only say that something changed.
+  const [, bump] = useReducer(count => count + 1, 0)
+  useEffect(() => {
+    if (!enabled || !stage || !isHost) return
+    stage.on('stageAccessRequestUpdate', bump)
+    stage.on('newStageRequest', bump)
+    return () => {
+      stage.removeListener('stageAccessRequestUpdate', bump)
+      stage.removeListener('newStageRequest', bump)
+    }
+  }, [enabled, stage, isHost])
+  const requests = enabled && isHost
+    ? meeting.participants.joined.toArray()
+      .filter(person => person.stageStatus === ASKED)
+      .map(person => ({ peerId: person.id, userId: person.userId, displayName: person.name }))
+    : []
+
+  return {
+    status,
+    onStage: status === ON_STAGE,
+    asked: status === ASKED,
+    requests,
+    ask: () => stage.requestAccess(),
+    cancel: () => stage.cancelRequestAccess(),
+    // Coming down turns the microphone off first
+    stepDown: async () => { await meeting.self.disableAudio(); await stage.leave() },
+    letUp: request => stage.grantAccess([request.userId]),
+    decline: request => stage.denyAccess([request.userId]),
+    moveDown: person => stage.kick([person.userId])
+  }
+}
+
 const MAX_TRANSCRIPT_LINES = 200
 
 // What is being said, as the provider turns it into text: the finished lines,
@@ -216,7 +276,7 @@ function useLiveCaptions (meeting, enabled) {
   return { lines, current }
 }
 
-function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRecord, onLeave }) {
+function Room ({ meeting, room, group, role, captionsAvailable, transcriptKept, canRecord, onLeave }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   useMeetingUpdates(meeting)
@@ -329,6 +389,10 @@ function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRec
   const { hands, mine: myHandUp, toggle: toggleHand } = useRaisedHands(meeting, onHandRaised)
   const handUp = person => person === self ? myHandUp : hands.has(person.id)
 
+  const hasStage = isAudioRoom && room.speakers === 'stage'
+  const isHost = role === 'host'
+  const stage = useStage(meeting, hasStage, isHost, setNotice, t)
+
   const onBlocked = useCallback(() => setSoundBlocked(true), [])
   const unblockSound = () => {
     document.querySelectorAll('[data-room-audio] audio').forEach(element => element.play().catch(() => {}))
@@ -341,8 +405,15 @@ function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRec
   // Tiles are as large as the number of people allows
   const tiles = shownOthers.length + 1 + (hidden > 0 ? 1 : 0)
   const columns = tiles === 1 ? 'grid-cols-1 max-w-2xl mx-auto' : tiles <= 4 ? 'grid-cols-1 sm:grid-cols-2' : tiles <= 9 ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-2 lg:grid-cols-4'
-  const speakers = [...(self.audioEnabled ? [self] : []), ...others.filter(person => person.audioEnabled)]
-  const listeners = [...(self.audioEnabled ? [] : [self]), ...others.filter(person => !person.audioEnabled)]
+  // With a stage, the people on it are the speakers whether or not they are talking;
+  // in an open room, whoever has their microphone on is
+  const speaks = person => hasStage
+    ? (person === self ? stage.onStage : person.stageStatus === ON_STAGE)
+    : person.audioEnabled
+  const speakers = [self, ...others].filter(speaks)
+  const listeners = [self, ...others].filter(person => !speaks(person))
+  const askedIds = new Set(stage.requests.map(request => request.peerId))
+  const wantsToSpeak = person => hasStage ? (person === self ? stage.asked : askedIds.has(person.id)) : handUp(person)
   const nameOf = person => person === self ? t('You') : person.name
 
   return (
@@ -355,7 +426,7 @@ function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRec
           <div className='min-w-0'>
             <h1 className='m-0 text-base font-bold truncate'>{room.name}</h1>
             <p className='m-0 text-xs text-foreground/60 truncate'>
-              {isAudioRoom ? t('{{count}} listening', { count: total }) : t('{{count}} here', { count: total })}
+              {t('{{count}} here', { count: total })}
               {room.topic ? ` · ${room.topic}` : ''}
             </p>
           </div>
@@ -390,6 +461,11 @@ function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRec
                     <div key={person.id} className='flex flex-col items-center gap-2 w-24' data-testid='room-speaker'>
                       <Avatar name={person.name} picture={person.picture} size={76} ring={speakerId === person.id} />
                       <span className='text-xs font-semibold text-center leading-tight'>{nameOf(person)}</span>
+                      {hasStage && isHost && person !== self && (
+                        <button type='button' onClick={() => toggle(() => stage.moveDown(person))} className='text-[11px] font-semibold text-foreground/60 underline hover:text-foreground' data-testid='room-move-down'>
+                          {t('Move to listeners')}
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -398,8 +474,8 @@ function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRec
                   {listeners.map(person => (
                     <div key={person.id} className='flex flex-col items-center gap-1.5 w-16' data-testid='room-listener'>
                       <span className='relative'>
-                        <Avatar name={person.name} picture={person.picture} size={48} ring={handUp(person)} />
-                        {handUp(person) && (
+                        <Avatar name={person.name} picture={person.picture} size={48} ring={wantsToSpeak(person)} />
+                        {wantsToSpeak(person) && (
                           <span className='absolute -top-1 -right-1 grid place-items-center w-5 h-5 rounded-full bg-selected text-white' data-testid='room-hand-up'>
                             <Hand className='w-3 h-3' />
                           </span>
@@ -466,15 +542,49 @@ function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRec
           </button>
         )}
 
+        {hasStage && isHost && stage.requests.length > 0 && (
+          <div className='mx-4 mb-2 flex flex-col gap-1.5' data-testid='room-stage-requests'>
+            {stage.requests.map(request => (
+              <div key={request.peerId} className='flex items-center gap-2 rounded-lg border-2 border-selected/50 bg-card px-3 py-2' data-testid='room-stage-request'>
+                <Hand className='w-4 h-4 text-selected shrink-0' />
+                <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{t('{{name}} asked to speak', { name: request.displayName })}</span>
+                <button type='button' onClick={() => toggle(() => stage.letUp(request))} className='h-8 px-3 rounded-md bg-selected text-white text-xs font-bold' data-testid='room-let-up'>{t('Let them speak')}</button>
+                <button type='button' onClick={() => toggle(() => stage.decline(request))} className='h-8 px-3 rounded-md border-2 border-foreground/20 text-xs font-bold text-foreground'>{t('Not now')}</button>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className='flex justify-center gap-1.5 px-4 pt-3 pb-4 border-t border-foreground/10'>
-          <ControlButton
-            icon={self.audioEnabled ? Mic : MicOff}
-            label={self.audioEnabled ? t('Mute') : t('Unmute')}
-            active={self.audioEnabled}
-            disabled={busy}
-            testId='room-mic'
-            onClick={() => toggle(() => self.audioEnabled ? self.disableAudio() : self.enableAudio())}
-          />
+          {stage.onStage && (
+            <ControlButton
+              icon={self.audioEnabled ? Mic : MicOff}
+              label={self.audioEnabled ? t('Mute') : t('Unmute')}
+              active={self.audioEnabled}
+              disabled={busy}
+              testId='room-mic'
+              onClick={() => toggle(() => self.audioEnabled ? self.disableAudio() : self.enableAudio())}
+            />
+          )}
+          {hasStage && !stage.onStage && (
+            <ControlButton
+              icon={Hand}
+              label={stage.asked ? t('Cancel request') : t('Ask to speak')}
+              active={stage.asked}
+              disabled={busy}
+              testId='room-ask-to-speak'
+              onClick={() => toggle(() => stage.asked ? stage.cancel() : stage.ask())}
+            />
+          )}
+          {hasStage && stage.onStage && !isHost && (
+            <ControlButton
+              icon={ArrowDownToLine}
+              label={t('Leave the stage')}
+              disabled={busy}
+              testId='room-step-down'
+              onClick={() => toggle(stage.stepDown)}
+            />
+          )}
           {!isAudioRoom && (
             <ControlButton
               icon={self.videoEnabled ? Video : VideoOff}
@@ -495,13 +605,15 @@ function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRec
               onClick={() => toggle(() => self.screenShareEnabled ? self.disableScreenShare() : self.enableScreenShare())}
             />
           )}
-          <ControlButton
-            icon={Hand}
-            label={myHandUp ? t('Lower hand') : t('Raise hand')}
-            active={myHandUp}
-            testId='room-hand'
-            onClick={() => toggle(toggleHand)}
-          />
+          {!hasStage && (
+            <ControlButton
+              icon={Hand}
+              label={myHandUp ? t('Lower hand') : t('Raise hand')}
+              active={myHandUp}
+              testId='room-hand'
+              onClick={() => toggle(toggleHand)}
+            />
+          )}
           {captionsAvailable && (
             <ControlButton
               icon={Captions}
@@ -606,6 +718,7 @@ export default function RoomScreen ({ group, roomId }) {
   const [captionsAvailable, setCaptionsAvailable] = useState(false)
   const [canRecord, setCanRecord] = useState(false)
   const [transcriptKept, setTranscriptKept] = useState(false)
+  const [role, setRole] = useState('participant')
   const [status, setStatus] = useState({ state: 'joining' })
   const [attempt, setAttempt] = useState(0)
   const roomsUrl = groupUrl(group.slug, 'rooms')
@@ -640,6 +753,7 @@ export default function RoomScreen ({ group, roomId }) {
       setCaptionsAvailable(!!joined.captions)
       setCanRecord(!!joined.canRecord)
       setTranscriptKept(!!joined.transcriptKept)
+      setRole(joined.role)
       setMeeting(client)
       setStatus({ state: 'joined' })
     })().catch(err => {
@@ -666,7 +780,7 @@ export default function RoomScreen ({ group, roomId }) {
     navigate(roomsUrl)
   }, [meeting, navigate, roomsUrl])
 
-  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} group={group} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} canRecord={canRecord} onLeave={leave} />
+  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} group={group} role={role} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} canRecord={canRecord} onLeave={leave} />
 
   const leftMessage = {
     kicked: t('You were removed from the room.'),

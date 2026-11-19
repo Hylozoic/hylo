@@ -3958,5 +3958,15 @@
   "Are you still here?": "क्या आप अभी भी यहाँ हैं?",
   "You are the only one in this room. You will leave it in {{seconds}} seconds.": "इस रूम में केवल आप हैं। आप {{seconds}} सेकंड में इससे बाहर हो जाएँगे।",
   "I’m still here": "मैं अभी यहाँ हूँ",
-  "You left the room because nobody else was there.": "आप रूम से बाहर हो गए क्योंकि वहाँ और कोई नहीं था।"
+  "You left the room because nobody else was there.": "आप रूम से बाहर हो गए क्योंकि वहाँ और कोई नहीं था।",
+  "Ask to speak": "बोलने के लिए कहें",
+  "Cancel request": "अनुरोध रद्द करें",
+  "Leave the stage": "मंच छोड़ें",
+  "{{name}} asked to speak": "{{name}} ने बोलने के लिए कहा",
+  "Let them speak": "बोलने दें",
+  "Move to listeners": "श्रोताओं में ले जाएँ",
+  "You can speak now": "अब आप बोल सकते हैं",
+  "A host did not let you up this time": "इस बार आपको बोलने नहीं दिया गया",
+  "Listeners ask to speak": "श्रोता बोलने के लिए कहते हैं",
+  "For larger rooms. You and the stewards speak; everyone else listens until one of you lets them up.": "बड़े रूम के लिए। आप और स्टीवर्ड्स बोलते हैं; बाकी सब तब तक सुनते हैं जब तक आप में से कोई उन्हें बोलने न दे।"
 }

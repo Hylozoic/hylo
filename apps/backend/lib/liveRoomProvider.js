@@ -19,12 +19,15 @@ const TIMEOUT_MS = 15000
  *            screen, and is what the provider charges its audio-only rate for;
  *   role     'host' (a steward: may mute, remove and record) or 'participant';
  *   captions whether what this person says is turned into live captions.
- * The eight combinations are made on the provider's app by ensureProviderRoles.
+ * An audio room can also have a stage: hosts speak, and everyone else comes in
+ * as a 'listener' who has to ask a host before they can. Those are four more.
+ * All twelve are made on the provider's app by ensureProviderRoles.
  */
-export const LIVE_ROOM_ROLES = ['host', 'participant']
+export const LIVE_ROOM_ROLES = ['host', 'participant', 'listener']
 
-export const providerRoleName = ({ mode, role, captions }) =>
-  `hylo_${mode === 'audio' ? 'audio' : 'video'}_${role === 'host' ? 'host' : 'member'}${captions ? '_cc' : ''}`
+export const providerRoleName = ({ mode, role, captions, stage }) => stage
+  ? `hylo_stage_${role === 'host' ? 'host' : 'listener'}${captions ? '_cc' : ''}`
+  : `hylo_${mode === 'audio' ? 'audio' : 'video'}_${role === 'host' ? 'host' : 'member'}${captions ? '_cc' : ''}`
 
 // Only its colors are used by the provider's own interface, which Hylo does not show
 const UNUSED_INTERFACE = {
@@ -47,12 +50,14 @@ const UNUSED_INTERFACE = {
 }
 
 /** What the provider is told one role may do. */
-export function providerRoleDefinition ({ mode, role, captions }) {
+export function providerRoleDefinition ({ mode, role, captions, stage = false }) {
   const host = role === 'host'
-  const audioOnly = mode === 'audio'
+  const audioOnly = stage || mode === 'audio'
   const seen = audioOnly ? 'NOT_ALLOWED' : 'ALLOWED'
+  // On a stage, a host may speak and a listener may ask to
+  const heard = stage && !host ? 'CAN_REQUEST' : 'ALLOWED'
   return {
-    name: providerRoleName({ mode, role, captions }),
+    name: providerRoleName({ mode, role, captions, stage }),
     config: {
       view_type: audioOnly ? 'AUDIO_ROOM' : 'GROUP_CALL',
       media: {
@@ -64,10 +69,11 @@ export function providerRoleDefinition ({ mode, role, captions }) {
     },
     permissions: {
       media: {
-        audio: { can_produce: 'ALLOWED' },
+        audio: { can_produce: heard },
         video: { can_produce: seen },
         screenshare: { can_produce: seen }
       },
+      ...(stage ? { stage_enabled: true, stage_access: heard, accept_stage_requests: host } : {}),
       transcription_enabled: !!captions,
       // What only a steward may do to other people in the room
       kick_participant: host,
@@ -102,8 +108,11 @@ export function providerRoleDefinition ({ mode, role, captions }) {
   }
 }
 
-const allRoleDefinitions = () => ['video', 'audio'].flatMap(mode =>
-  LIVE_ROOM_ROLES.flatMap(role => [false, true].map(captions => providerRoleDefinition({ mode, role, captions }))))
+const allRoleDefinitions = () => [
+  ...['video', 'audio'].flatMap(mode =>
+    ['host', 'participant'].flatMap(role => [false, true].map(captions => providerRoleDefinition({ mode, role, captions })))),
+  ...['host', 'listener'].flatMap(role => [false, true].map(captions => providerRoleDefinition({ mode: 'audio', role, captions, stage: true })))
+]
 
 export function isLiveRoomProviderConfigured () {
   return !!(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_REALTIME_APP_ID && process.env.CLOUDFLARE_REALTIME_API_TOKEN)
@@ -305,12 +314,12 @@ export async function createProviderMeeting ({ title }, deps) {
  * is what their browser joins with. `userId` is recorded with the provider as
  * the participant's own id, so its webhooks can say who was in the room.
  */
-export async function addProviderParticipant ({ meetingId, userId, name, picture, role, mode = 'video', captions = false }, deps) {
-  if (!LIVE_ROOM_ROLES.includes(role)) throw new Error(`Unknown room role "${role}"`)
+export async function addProviderParticipant ({ meetingId, userId, name, picture, role, mode = 'video', captions = false, stage = false }, deps) {
+  if (!LIVE_ROOM_ROLES.includes(role) || (role === 'listener') !== (stage && role !== 'host')) throw new Error(`Unknown room role "${role}"`)
   const add = () => request('POST', `/meetings/${encodeURIComponent(meetingId)}/participants`, {
     name: String(name || 'Member').slice(0, 80),
     ...(picture ? { picture } : {}),
-    preset_name: providerRoleName({ mode, role, captions }),
+    preset_name: providerRoleName({ mode, role, captions, stage }),
     custom_participant_id: String(userId),
     token: { expires_on: new Date(Date.now() + JOIN_TOKEN_HOURS * 3600 * 1000).toISOString() }
   }, deps)

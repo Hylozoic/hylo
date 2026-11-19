@@ -173,14 +173,14 @@ export function updateLiveRoomSettings (groupId, settings) {
 }
 
 /** Opens a room. payload.data.createLiveRoom is the room. */
-export function createLiveRoom (groupId, { name, mode, topic }) {
+export function createLiveRoom (groupId, { name, mode, topic, speakers }) {
   return {
     type: CREATE_LIVE_ROOM,
     graphql: {
-      query: `mutation CreateLiveRoom ($groupId: ID!, $name: String!, $mode: String, $topic: String) {
-        createLiveRoom(groupId: $groupId, name: $name, mode: $mode, topic: $topic)
+      query: `mutation CreateLiveRoom ($groupId: ID!, $name: String!, $mode: String, $topic: String, $speakers: String) {
+        createLiveRoom(groupId: $groupId, name: $name, mode: $mode, topic: $topic, speakers: $speakers)
       }`,
-      variables: { groupId, name, mode, topic }
+      variables: { groupId, name, mode, topic, speakers: mode === 'audio' && speakers === 'stage' ? 'stage' : 'open' }
     },
     meta: { groupId }
   }

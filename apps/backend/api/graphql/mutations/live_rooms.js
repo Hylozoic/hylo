@@ -76,6 +76,8 @@ const presentRoom = row => ({
   name: row.name,
   mode: row.mode,
   topic: row.topic || '',
+  // 'open': anyone in the room may speak. 'stage': hosts speak, the rest ask to.
+  speakers: row.speakers === 'stage' ? 'stage' : 'open',
   createdById: row.created_by_id ? String(row.created_by_id) : null,
   createdAt: new Date(row.created_at).toISOString()
 })
@@ -178,7 +180,7 @@ export async function updateLiveRoomSettings ({ userId, groupId, settings }) {
  * Opens a room in a group: stewards, or any member if the group allows that.
  * The group needs Hylo Pro. Returns the room.
  */
-export async function createLiveRoom ({ userId, groupId, name, mode = 'video', topic = '' }, deps = {}) {
+export async function createLiveRoom ({ userId, groupId, name, mode = 'video', topic = '', speakers = 'open' }, deps = {}) {
   const group = await requireMember(userId, groupId)
   await requirePro(group)
   requireEnabled(group)
@@ -193,6 +195,8 @@ export async function createLiveRoom ({ userId, groupId, name, mode = 'video', t
   if (cleanName.length > MAX_NAME_LENGTH) throw new GraphQLError(`A room name can be up to ${MAX_NAME_LENGTH} characters`)
   if (cleanTopic.length > MAX_TOPIC_LENGTH) throw new GraphQLError(`A room topic can be up to ${MAX_TOPIC_LENGTH} characters`)
   if (!LIVE_ROOM_MODES.includes(mode)) throw new GraphQLError('A room is either video or audio')
+  if (!['open', 'stage'].includes(speakers)) throw new GraphQLError('A room is either open for anyone to speak or has a stage')
+  if (speakers === 'stage' && mode !== 'audio') throw new GraphQLError('Only an audio room can have a stage')
   if ((await roomsOf(group.id)).length >= MAX_ROOMS_PER_GROUP) throw new GraphQLError(`A group can have up to ${MAX_ROOMS_PER_GROUP} rooms`)
 
   let meetingId
@@ -205,7 +209,7 @@ export async function createLiveRoom ({ userId, groupId, name, mode = 'video', t
   }
 
   const [row] = await bookshelf.knex('live_rooms')
-    .insert({ group_id: group.id, name: cleanName, mode, topic: cleanTopic, provider_meeting_id: meetingId, created_by_id: userId })
+    .insert({ group_id: group.id, name: cleanName, mode, topic: cleanTopic, speakers, provider_meeting_id: meetingId, created_by_id: userId })
     .returning('*')
   return presentRoom(row)
 }
@@ -240,8 +244,12 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
   await requireAllowance(group.id, METER_FOR_MODE[row.mode] || METER_FOR_MODE.video)
 
   const user = await bookshelf.knex('users').where('id', userId).first('name', 'avatar_url')
-  const role = (await isSteward(userId, group)) ? 'host' : 'participant'
   const mode = row.mode === 'audio' ? 'audio' : 'video'
+  const stage = mode === 'audio' && row.speakers === 'stage'
+  // Stewards host every room. On a stage, whoever opened the room hosts it too, so a member
+  // who opens one can speak in it and let others up; everyone else there listens until asked up.
+  const hosts = (await isSteward(userId, group)) || (stage && String(row.created_by_id) === String(userId))
+  const role = hosts ? 'host' : stage ? 'listener' : 'participant'
   // Captions stop when the group's caption time is used up; the room itself carries on
   const captions = liveRoomSettings(group).captions && (await canUse(group.id, 'caption_seconds')).allowed
   let participant
@@ -253,7 +261,8 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
       picture: /^https:\/\//.test(user?.avatar_url || '') ? user.avatar_url : null,
       role,
       mode,
-      captions
+      captions,
+      stage
     })
   } catch (err) {
     sails.log.error(`joinLiveRoom failed for room ${row.id}: ${err.message}`)

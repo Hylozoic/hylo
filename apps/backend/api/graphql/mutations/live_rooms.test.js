@@ -74,7 +74,7 @@ describe('live rooms', () => {
     const asMember = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
     expect(asMember).to.include({ authToken: 'join-token', role: 'participant' })
     expect(asMember.me).to.deep.equal({ id: String(member.id), name: 'Ned Member' })
-    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: false })
+    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: false, stage: false })
 
     // Captions are off until a steward turns them on, and stop when the group's caption time is used up
     await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { captions: true } })
@@ -104,6 +104,27 @@ describe('live rooms', () => {
     setLiveCountSource(async () => { throw new Error('unreachable') })
     const down = await groupLiveRooms({ userId: member.id, groupId: group.id })
     expect(down.rooms.map(r => r.liveCount)).to.deep.equal([0, 0])
+  })
+
+  it('gives an audio room a stage: hosts speak, everyone else comes in as a listener', async () => {
+    await expect(open({ speakers: 'stage' })).to.be.rejectedWith(/Only an audio room/)
+    await expect(open({ mode: 'audio', speakers: 'podium' })).to.be.rejectedWith(/open for anyone to speak or has a stage/)
+    const room = await open({ mode: 'audio', speakers: 'stage' })
+    expect(room.speakers).to.equal('stage')
+
+    const seen = {}
+    expect((await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps(seen))).role).to.equal('host')
+    expect(seen.participant).to.include({ role: 'host', mode: 'audio', stage: true })
+    expect((await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))).role).to.equal('listener')
+    expect(seen.participant).to.include({ role: 'listener', stage: true })
+
+    // A member who opens a stage room hosts it; in an open room they are a participant like anyone
+    await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { starters: 'members' } })
+    const theirs = await createLiveRoom({ userId: member.id, groupId: group.id, name: 'Member stage', mode: 'audio', speakers: 'stage' }, deps())
+    expect((await joinLiveRoom({ userId: member.id, roomId: theirs.id }, deps(seen))).role).to.equal('host')
+    const open2 = await createLiveRoom({ userId: member.id, groupId: group.id, name: 'Member room', mode: 'audio' }, deps())
+    expect((await joinLiveRoom({ userId: member.id, roomId: open2.id }, deps(seen))).role).to.equal('participant')
+    expect(seen.participant.stage).to.be.false
   })
 
   it('lets nobody new in once the group has no minutes left', async () => {
@@ -186,6 +207,19 @@ describe('live rooms', () => {
       expect(host.permissions).to.include({ kick_participant: true, can_record: true, transcription_enabled: true })
     })
 
+    it('has stage roles: a host who may speak and let others up, a listener who may ask', () => {
+      const host = providerRoleDefinition({ mode: 'audio', role: 'host', captions: false, stage: true })
+      expect(host.name).to.equal('hylo_stage_host')
+      expect(host.permissions).to.include({ stage_enabled: true, stage_access: 'ALLOWED', accept_stage_requests: true })
+      expect(host.permissions.media.audio.can_produce).to.equal('ALLOWED')
+      const listener = providerRoleDefinition({ mode: 'audio', role: 'listener', captions: true, stage: true })
+      expect(listener.name).to.equal('hylo_stage_listener_cc')
+      expect(listener.config.view_type).to.equal('AUDIO_ROOM')
+      expect(listener.permissions).to.include({ stage_enabled: true, stage_access: 'CAN_REQUEST', accept_stage_requests: false, kick_participant: false })
+      expect(listener.permissions.media.audio.can_produce).to.equal('CAN_REQUEST')
+      expect(listener.permissions.media.video.can_produce).to.equal('NOT_ALLOWED')
+    })
+
     it('makes its roles on a provider app that has none, then lets the person in', async () => {
       const calls = []
       const fetchImpl = async (url, options) => {
@@ -199,7 +233,7 @@ describe('live rooms', () => {
       }
       const joined = await addProviderParticipant({ meetingId: 'm-9', userId: 7, name: 'Ned', role: 'participant', mode: 'audio' }, { fetchImpl })
       expect(joined.token).to.equal('join-2')
-      expect(calls.filter(call => call === 'POST /presets')).to.have.length(7)
+      expect(calls.filter(call => call === 'POST /presets')).to.have.length(11)
       expect(calls.filter(call => call === 'PATCH /presets/x1')).to.have.length(1)
       expect(calls[calls.length - 1]).to.equal('POST /meetings/m-9/participants')
     })

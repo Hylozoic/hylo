@@ -4,6 +4,8 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
+import { gotoLoginAndWaitForEmail } from './helpers/waitForLoginEmailVisible.js'
+import { ensureHyloCookieConsent } from './helpers/sessionAuth.js'
 import { canSeedHyloPro, grantHyloPro, revokeHyloPro } from './helpers/hyloProGrant.js'
 
 /**
@@ -51,12 +53,13 @@ function sql (query) {
 }
 const clearRooms = () => sql(`DELETE FROM live_rooms WHERE group_id = (SELECT id FROM groups WHERE slug = '${GROUP_SLUG}')`)
 
-const openRoom = async (page, name, mode) => {
+const openRoom = async (page, name, mode, { stage = false } = {}) => {
   await page.goto(`/groups/${GROUP_SLUG}/rooms`)
   await waitPastRootSessionLoading(page)
   await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
   await page.getByTestId('open-room-name').fill(name)
   await page.getByTestId(`open-room-mode-${mode}`).click()
+  if (stage) await page.getByTestId('open-room-stage').check()
   await page.getByTestId('open-room-submit').click()
   const row = page.getByTestId('live-room-row').filter({ hasText: name })
   await expect(row).toBeVisible(uiTimeout)
@@ -188,6 +191,59 @@ test.describe('live rooms, real provider', () => {
     await expect(page.getByTestId('room-listener')).toHaveCount(0)
     await page.screenshot({ path: 'e2e-screenshots/live-room-audio.png' })
     // Leave properly, so the provider's session ends and stops counting time
+    await page.getByTestId('room-leave').click()
+    await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
+  })
+
+  test('an audio room with a stage: a listener asks to speak, a host lets them up and moves them back', async ({ page, browser }) => {
+    await openRoom(page, 'Town hall', 'audio', { stage: true })
+    // Whoever opened the room is on the stage from the start
+    await expect(page.getByTestId('room-speaker')).toHaveCount(1, uiTimeout)
+    await expect(page.getByTestId('room-mic')).toBeVisible()
+    const roomUrl = page.url()
+
+    // The second browser is a different person: a seeded member of the group who is not a
+    // steward, so the server lets them in as a listener. (The provider keeps one place on the
+    // stage for each person, so the same person in two browsers would not show this.)
+    const second = await browser.newContext({ storageState: { cookies: [], origins: [] }, ...media })
+    try {
+      const other = await second.newPage()
+      await ensureHyloCookieConsent(other)
+      const email = await gotoLoginAndWaitForEmail(other)
+      await email.fill('e2e.track-viewer@hylo.test')
+      await other.getByLabel('password', { exact: true }).fill('e2e-password-123')
+      await other.getByRole('button', { name: /sign\s*in/i }).click()
+      await expect(other.locator('#center-column-container')).toBeVisible({ timeout: 120000 })
+      await other.goto(roomUrl)
+      await waitPastRootSessionLoading(other)
+      await expect(other.getByTestId('live-room')).toBeVisible(uiTimeout)
+      await expect(other.getByTestId('room-ask-to-speak')).toBeVisible(uiTimeout)
+      await expect(other.getByTestId('room-mic')).toHaveCount(0)
+      await expect(page.getByTestId('room-listener')).toHaveCount(1, uiTimeout)
+
+      await other.getByTestId('room-ask-to-speak').click()
+      await expect(page.getByTestId('room-stage-request')).toHaveCount(1, uiTimeout)
+      await page.screenshot({ path: 'e2e-screenshots/live-room-stage-request.png' })
+
+      await page.getByTestId('room-let-up').click()
+      await expect(other.getByTestId('room-mic')).toBeVisible(uiTimeout)
+      await expect(page.getByTestId('room-speaker')).toHaveCount(2, uiTimeout)
+      await expect(page.getByTestId('room-stage-request')).toHaveCount(0)
+      // Now on the stage, they can be heard
+      await other.getByTestId('room-mic').click()
+      await expect(page.locator('[data-room-audio] audio')).toHaveCount(1, uiTimeout)
+      await other.screenshot({ path: 'e2e-screenshots/live-room-stage-speaker.png' })
+
+      await page.getByTestId('room-move-down').click()
+      await expect(other.getByTestId('room-ask-to-speak')).toBeVisible(uiTimeout)
+      await expect(page.getByTestId('room-speaker')).toHaveCount(1, uiTimeout)
+      await expect(page.locator('[data-room-audio] audio')).toHaveCount(0, uiTimeout)
+
+      await other.getByTestId('room-leave').click()
+      await expect(other.getByTestId('live-rooms')).toBeVisible(uiTimeout)
+    } finally {
+      await second.close()
+    }
     await page.getByTestId('room-leave').click()
     await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
   })

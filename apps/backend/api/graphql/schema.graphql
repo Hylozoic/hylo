@@ -3591,8 +3591,9 @@ type Mutation {
   askGroupAssistant(groupId: ID!, text: String!): JSON
 
   # Live rooms (Hylo Pro). Stewards open and close rooms; any member of the group can join one.
-  # createLiveRoom returns the room. mode is 'video' or 'audio'.
-  createLiveRoom(groupId: ID!, name: String!, mode: String, topic: String): JSON
+  # createLiveRoom returns the room. mode is 'video' or 'audio'. speakers is 'open' (anyone in the room
+  # may speak) or 'stage' (audio rooms only: hosts speak and everyone else asks a host first).
+  createLiveRoom(groupId: ID!, name: String!, mode: String, topic: String, speakers: String): JSON
   closeLiveRoom(roomId: ID!): JSON
   # Saves a group's room settings: { enabled, starters: 'stewards' | 'members' }. Stewards only.
   # Returns the same shape as the groupLiveRooms query.

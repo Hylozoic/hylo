@@ -26,6 +26,7 @@ function OpenRoomForm ({ groupId, onOpened }) {
   const [name, setName] = useState('')
   const [topic, setTopic] = useState('')
   const [mode, setMode] = useState('video')
+  const [stage, setStage] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
 
@@ -34,7 +35,7 @@ function OpenRoomForm ({ groupId, onOpened }) {
     if (!name.trim() || saving) return
     setSaving(true)
     setError(null)
-    const response = await dispatch(createLiveRoom(groupId, { name, mode, topic }))
+    const response = await dispatch(createLiveRoom(groupId, { name, mode, topic, speakers: stage ? 'stage' : 'open' }))
     const room = response?.payload?.data?.createLiveRoom
     setSaving(false)
     if (response?.error || !room) return setError(response?.payload?.message || t('Something went wrong. Please try again.'))
@@ -69,6 +70,15 @@ function OpenRoomForm ({ groupId, onOpened }) {
           {saving ? t('Opening…') : t('Open room')}
         </button>
       </div>
+      {mode === 'audio' && (
+        <label className='flex items-start gap-2 text-xs text-foreground/80'>
+          <input type='checkbox' checked={stage} onChange={event => setStage(event.target.checked)} className='mt-0.5' data-testid='open-room-stage' />
+          <span>
+            <b className='block text-foreground'>{t('Listeners ask to speak')}</b>
+            {t('For larger rooms. You and the stewards speak; everyone else listens until one of you lets them up.')}
+          </span>
+        </label>
+      )}
       {error && <p className='m-0 text-sm text-accent' role='alert'>{error}</p>}
     </form>
   )

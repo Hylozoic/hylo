@@ -3958,5 +3958,15 @@
   "Are you still here?": "Você ainda está aí?",
   "You are the only one in this room. You will leave it in {{seconds}} seconds.": "Você é a única pessoa nesta sala. Você sairá dela em {{seconds}} segundos.",
   "I’m still here": "Ainda estou aqui",
-  "You left the room because nobody else was there.": "Você saiu da sala porque não havia mais ninguém."
+  "You left the room because nobody else was there.": "Você saiu da sala porque não havia mais ninguém.",
+  "Ask to speak": "Pedir para falar",
+  "Cancel request": "Cancelar pedido",
+  "Leave the stage": "Sair do palco",
+  "{{name}} asked to speak": "{{name}} pediu para falar",
+  "Let them speak": "Deixar falar",
+  "Move to listeners": "Mover para ouvintes",
+  "You can speak now": "Você já pode falar",
+  "A host did not let you up this time": "Desta vez não deixaram você falar",
+  "Listeners ask to speak": "Os ouvintes pedem para falar",
+  "For larger rooms. You and the stewards speak; everyone else listens until one of you lets them up.": "Para salas maiores. Você e os stewards falam; os demais ouvem até que um de vocês os deixe falar."
 }
