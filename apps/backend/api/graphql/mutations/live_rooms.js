@@ -25,7 +25,9 @@ const MAX_ROOMS_PER_GROUP = 20
 const MAX_NAME_LENGTH = 80
 const MAX_TOPIC_LENGTH = 200
 
-const METER_FOR_MODE = { video: 'room_video_minutes', audio: 'room_audio_minutes' }
+// Audio rooms use the provider's video roles for now, so the provider counts their time at
+// its video rate and so does Hylo (see lib/liveRoomUsage.js). Their own audio-only roles change both.
+const METER_FOR_MODE = { video: 'room_video_seconds', audio: 'room_video_seconds' }
 
 async function requireMember (userId, groupId) {
   if (!userId) throw new GraphQLError('No userId passed into function')

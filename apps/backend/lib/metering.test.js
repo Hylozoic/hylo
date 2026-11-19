@@ -69,11 +69,11 @@ describe('metering', () => {
   })
 
   it('counts an event with a reference once, however often it is recorded', async () => {
-    const first = await recordUsage({ groupId: group.id, meter: 'room_video_minutes', quantity: 42, feature: 'rooms', reference: 'session-1:user-9' })
-    const again = await recordUsage({ groupId: group.id, meter: 'room_video_minutes', quantity: 42, feature: 'rooms', reference: 'session-1:user-9' })
+    const first = await recordUsage({ groupId: group.id, meter: 'room_video_seconds', quantity: 42, feature: 'rooms', reference: 'session-1:user-9' })
+    const again = await recordUsage({ groupId: group.id, meter: 'room_video_seconds', quantity: 42, feature: 'rooms', reference: 'session-1:user-9' })
     expect(first.recorded).to.be.true
     expect(again.recorded).to.be.false
-    expect((await canUse(group.id, 'room_video_minutes')).used).to.equal(42)
+    expect((await canUse(group.id, 'room_video_seconds')).used).to.equal(42)
   })
 
   it('records nothing for an empty or meaningless amount', async () => {

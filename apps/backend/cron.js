@@ -12,6 +12,7 @@ const OIDCAdapter = require('./api/services/oidc/KnexAdapter')
 const { computeDueSnapshots } = require('./lib/analytics/snapshots')
 const { computeDailyCounts } = require('./lib/analytics/dailyCounts')
 const { utcDay } = require('./lib/analytics/periods')
+const { syncLiveRoomUsageSafely } = require('./lib/liveRoomUsage')
 
 const sendAndLogDigests = type =>
   digest2.sendAllDigests(type)
@@ -101,7 +102,9 @@ const every10minutes = now => {
     Comment.sendDigests().then(count => sails.log.debug(`Sent ${count} comment/message digests`)),
     Group.updateAllMemberCounts(),
     Post.updateProposalStatuses(),
-    FundingRound.checkPhaseTransitions().then(count => sails.log.debug(`Sent ${count} funding round phase transition notifications`))
+    FundingRound.checkPhaseTransitions().then(count => sails.log.debug(`Sent ${count} funding round phase transition notifications`)),
+    // Room time from the media provider into each group's usage; logs and carries on if it fails
+    syncLiveRoomUsageSafely()
   ]
 }
 

@@ -79,12 +79,12 @@ describe('live rooms', () => {
 
   it('lets nobody new in once the group has no minutes left', async () => {
     const room = await open()
-    process.env.USAGE_ALLOWANCE_ROOM_VIDEO_MINUTES = '0'
+    process.env.USAGE_ALLOWANCE_ROOM_VIDEO_SECONDS = '0'
     try {
       const error = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps()).catch(err => err)
       expect(error.extensions.code).to.equal('USAGE_LIMIT_REACHED')
     } finally {
-      delete process.env.USAGE_ALLOWANCE_ROOM_VIDEO_MINUTES
+      delete process.env.USAGE_ALLOWANCE_ROOM_VIDEO_SECONDS
     }
   })
 
@@ -139,7 +139,11 @@ describe('live rooms', () => {
 
       const joined = await addProviderParticipant({ meetingId: 'm-9', userId: 7, name: 'Ned', role: 'host' }, { fetchImpl: fakeFetch(seen, 201, { success: true, data: { id: 'p-1', token: 'join' } }) })
       expect(joined).to.deep.equal({ token: 'join', participantId: 'p-1' })
-      expect(JSON.parse(seen.options.body)).to.deep.equal({ name: 'Ned', preset_name: 'group_call_host', custom_participant_id: '7' })
+      const { token, ...sent } = JSON.parse(seen.options.body)
+      expect(sent).to.deep.equal({ name: 'Ned', preset_name: 'group_call_host', custom_participant_id: '7' })
+      // The join token is good for hours, not the provider's default of 100 days
+      const hours = (Date.parse(token.expires_on) - Date.now()) / 3600000
+      expect(hours).to.be.within(11.9, 12.1)
     })
 
     it('reports the provider\'s reason without the API token', async () => {

@@ -20,10 +20,11 @@ import { GraphQLError } from 'graphql'
 // `cumulative` meters are a level, not a monthly flow: they do not start again each month.
 export const METERS = {
   ai_tokens: { unit: 'tokens', label: 'AI tokens' },
-  room_video_minutes: { unit: 'minutes', label: 'video room minutes' },
-  room_audio_minutes: { unit: 'minutes', label: 'audio room minutes' },
-  recording_minutes: { unit: 'minutes', label: 'recording minutes' },
-  caption_minutes: { unit: 'minutes', label: 'caption minutes' },
+  // Time is kept in seconds, so many short visits are not rounded away. People are shown minutes.
+  room_video_seconds: { unit: 'seconds', label: 'video room minutes' },
+  room_audio_seconds: { unit: 'seconds', label: 'audio room minutes' },
+  recording_seconds: { unit: 'seconds', label: 'recording minutes' },
+  caption_seconds: { unit: 'seconds', label: 'caption minutes' },
   storage_bytes: { unit: 'bytes', label: 'storage', cumulative: true }
 }
 
