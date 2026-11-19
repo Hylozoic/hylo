@@ -11,7 +11,7 @@ import { readGroupMetrics, readPlatformMetrics } from '../../lib/analytics/readM
 import { readActivityCounts } from '../../lib/analytics/dailyCounts'
 import { createGroupScope } from '../../lib/scopes'
 import { groupUsage } from '../../lib/metering'
-import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom } from './mutations/live_rooms'
+import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom, updateLiveRoomSettings } from './mutations/live_rooms'
 import {
   saveDraft,
   deleteDraft,
@@ -776,6 +776,7 @@ export function makeMutations ({ fetchOne }) {
     askGroupAssistant: (root, { groupId, text }, context) => askGroupAssistant({ userId: context.currentUserId, groupId, text }),
     createLiveRoom: (root, { groupId, name, mode, topic }, context) => createLiveRoom({ userId: context.currentUserId, groupId, name, mode, topic }),
     closeLiveRoom: (root, { roomId }, context) => closeLiveRoom({ userId: context.currentUserId, roomId }),
+    updateLiveRoomSettings: (root, { groupId, settings }, context) => updateLiveRoomSettings({ userId: context.currentUserId, groupId, settings }),
     joinLiveRoom: (root, { roomId }, context) => joinLiveRoom({ userId: context.currentUserId, roomId }),
     updateGroupAssistantSettings: (root, { groupId, settings }, context) =>
       updateGroupAssistantSettings({ userId: context.currentUserId, groupId, settings }),

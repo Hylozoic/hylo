@@ -3882,5 +3882,16 @@
   "Open room": "रूम खोलें",
   "Opening…": "खोला जा रहा है…",
   "Close room": "रूम बंद करें",
-  "Close this room? Nobody will be able to join it.": "यह रूम बंद करें? इसके बाद कोई इसमें शामिल नहीं हो सकेगा।"
+  "Close this room? Nobody will be able to join it.": "यह रूम बंद करें? इसके बाद कोई इसमें शामिल नहीं हो सकेगा।",
+  "Audio and video rooms in your group’s menu that members can drop into.": "आपके समूह के मेनू में ऑडियो और वीडियो रूम, जिनमें सदस्य कभी भी आ सकते हैं।",
+  "Live rooms are on": "लाइव रूम चालू हैं",
+  "Live rooms are off": "लाइव रूम बंद हैं",
+  "Turning them off closes every room to new people. Rooms are kept and come back when you turn this on again.": "इन्हें बंद करने पर कोई नया व्यक्ति किसी रूम में नहीं आ सकता। रूम बने रहते हैं और दोबारा चालू करने पर वापस आ जाते हैं।",
+  "Turning them on shows your rooms to members again.": "इन्हें चालू करने पर सदस्यों को आपके रूम फिर से दिखते हैं।",
+  "Who can open a room": "कौन रूम खोल सकता है",
+  "Members can join rooms, but only stewards can open one.": "सदस्य रूम में शामिल हो सकते हैं, लेकिन केवल स्टीवर्ड्स ही रूम खोल सकते हैं।",
+  "Anyone in the group can open a room.": "समूह का कोई भी व्यक्ति रूम खोल सकता है।",
+  "Go to your rooms": "अपने रूम पर जाएँ",
+  "Live rooms are turned off for this group.": "इस समूह के लिए लाइव रूम बंद हैं।",
+  "Room settings": "रूम सेटिंग्स"
 }

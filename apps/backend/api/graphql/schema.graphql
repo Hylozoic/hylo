@@ -110,8 +110,9 @@ type Query {
   # allowance and percent are null where there is no limit.
   groupUsage(groupId: ID!): JSON
 
-  # A group's live rooms, for its members: { hasPro, configured, canManage, modes,
-  # rooms: [{ id, groupId, name, mode, topic, createdAt }] }. No rooms come back without Hylo Pro.
+  # A group's live rooms, for its members: { hasPro, configured, settings: { enabled, starters }, canManage, canOpen, modes,
+  # rooms: [{ id, groupId, name, mode, topic, createdById, createdAt }] }. No rooms come back without Hylo Pro,
+  # or when the stewards have turned rooms off.
   groupLiveRooms(groupId: ID!): JSON
 
   # Check if a user has access to content
@@ -3574,6 +3575,9 @@ type Mutation {
   # createLiveRoom returns the room. mode is 'video' or 'audio'.
   createLiveRoom(groupId: ID!, name: String!, mode: String, topic: String): JSON
   closeLiveRoom(roomId: ID!): JSON
+  # Saves a group's room settings: { enabled, starters: 'stewards' | 'members' }. Stewards only.
+  # Returns the same shape as the groupLiveRooms query.
+  updateLiveRoomSettings(groupId: ID!, settings: JSON!): JSON
   # Returns { room, authToken, role, me }: authToken is for this person's browser to join the room with.
   joinLiveRoom(roomId: ID!): JSON
   # Saves the assistant's settings: { enabled, followUps, shareLoad, summarize, answerMembers, readMembers, readableGroupIds }.

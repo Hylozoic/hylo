@@ -1,0 +1,126 @@
+import React, { useEffect, useState } from 'react'
+import { useDispatch } from 'react-redux'
+import { Link } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { Lock, ShieldCheck, Users, Video } from 'lucide-react'
+import { groupUrl } from '@hylo/navigation'
+import Loading from 'components/Loading'
+import { Switch } from 'components/ui/switch'
+import { fetchGroupLiveRooms, updateLiveRoomSettings } from 'store/actions/liveRooms'
+import { cn } from 'util/index'
+
+/**
+ * Group Settings, Live rooms: where stewards turn rooms on or off for the
+ * group and choose who may open one. Each change is saved at once.
+ */
+export default function LiveRoomsSettingsTab ({ group }) {
+  const dispatch = useDispatch()
+  const { t } = useTranslation()
+  const [state, setState] = useState(null)
+  const [error, setError] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const groupId = group?.id
+
+  useEffect(() => {
+    if (!groupId) return
+    let cancelled = false
+    dispatch(fetchGroupLiveRooms(groupId)).then(response => {
+      if (cancelled) return
+      const result = response?.payload?.data?.groupLiveRooms
+      if (response?.error || !result) setError(response?.payload?.message || t('Something went wrong. Please try again.'))
+      else setState(result)
+    })
+    return () => { cancelled = true }
+  }, [dispatch, groupId, t])
+
+  if (!state) return error ? <p className='text-accent' role='alert'>{error}</p> : <Loading />
+
+  const { settings, hasPro } = state
+  const save = async change => {
+    const before = state
+    // Shown at once; put back if the server refuses
+    setState({ ...state, settings: { ...settings, ...change } })
+    setSaving(true)
+    setError(null)
+    const response = await dispatch(updateLiveRoomSettings(groupId, change))
+    const result = response?.payload?.data?.updateLiveRoomSettings
+    setSaving(false)
+    if (response?.error || !result) {
+      setState(before)
+      setError(response?.payload?.message || t('Something went wrong. Please try again.'))
+      return
+    }
+    setState(result)
+  }
+
+  const starters = [
+    ['stewards', ShieldCheck, t('Stewards'), t('Members can join rooms, but only stewards can open one.')],
+    ['members', Users, t('Any member'), t('Anyone in the group can open a room.')]
+  ]
+
+  return (
+    <div className='flex flex-col gap-4' data-testid='live-rooms-settings'>
+      <div className='flex items-start gap-3'>
+        <span className='grid place-items-center w-9 h-9 rounded-lg bg-selected/20 text-selected shrink-0'><Video className='w-5 h-5' /></span>
+        <div className='min-w-0'>
+          <h2 className='m-0 text-foreground font-bold'>{t('Live rooms')}</h2>
+          <p className='m-0 mt-1 text-sm text-foreground/70'>{t('Audio and video rooms in your group’s menu that members can drop into.')}</p>
+        </div>
+      </div>
+
+      {!hasPro && (
+        <div className='flex items-start gap-2 rounded-lg border-2 border-foreground/20 bg-card p-3 text-sm text-foreground/80' data-testid='live-rooms-settings-locked'>
+          <Lock className='w-4 h-4 mt-0.5 shrink-0' />
+          <span>
+            {t('Live rooms are part of Hylo Pro.')}{' '}
+            <Link to={groupUrl(group.slug, 'settings/billing')} className='font-bold text-accent underline'>{t('See Hylo Pro')}</Link>
+          </span>
+        </div>
+      )}
+
+      <div className={cn('flex flex-col gap-4', !hasPro && 'opacity-60 pointer-events-none')}>
+        <label className='flex items-center justify-between gap-4 rounded-lg border-2 border-foreground/20 bg-card p-3'>
+          <span className='min-w-0'>
+            <span className='block text-sm font-bold text-foreground'>{settings.enabled ? t('Live rooms are on') : t('Live rooms are off')}</span>
+            <span className='block text-xs text-foreground/60'>{settings.enabled ? t('Turning them off closes every room to new people. Rooms are kept and come back when you turn this on again.') : t('Turning them on shows your rooms to members again.')}</span>
+          </span>
+          <Switch checked={settings.enabled} onCheckedChange={enabled => save({ enabled })} disabled={saving || !hasPro} data-testid='live-rooms-enabled' aria-label={t('Live rooms')} />
+        </label>
+
+        {settings.enabled && (
+          <div>
+            <h3 className='m-0 mb-2 text-sm font-bold text-foreground'>{t('Who can open a room')}</h3>
+            <div className='flex flex-col gap-2'>
+              {starters.map(([id, Icon, label, help]) => (
+                <button
+                  key={id}
+                  type='button'
+                  onClick={() => settings.starters !== id && save({ starters: id })}
+                  disabled={saving}
+                  aria-pressed={settings.starters === id}
+                  data-testid={`live-rooms-starters-${id}`}
+                  className={cn(
+                    'flex items-start gap-3 text-left rounded-lg border-2 bg-card p-3',
+                    settings.starters === id ? 'border-selected' : 'border-foreground/15'
+                  )}
+                >
+                  <Icon className='w-4 h-4 mt-0.5 shrink-0 text-foreground/70' />
+                  <span className='min-w-0'>
+                    <span className='block text-sm font-semibold text-foreground'>{label}</span>
+                    <span className='block text-xs text-foreground/60'>{help}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <Link to={groupUrl(group.slug, 'rooms')} className='self-start text-sm font-bold text-selected'>
+          {t('Go to your rooms')}
+        </Link>
+      </div>
+
+      {error && <p className='m-0 text-sm text-accent' role='alert'>{error}</p>}
+    </div>
+  )
+}

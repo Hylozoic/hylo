@@ -1,7 +1,7 @@
 /* eslint-disable no-unused-expressions */
 /* global HyloProSubscription, bookshelf */
 import factories from '../../../test/setup/factories'
-import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom } from './live_rooms'
+import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom, updateLiveRoomSettings } from './live_rooms'
 import { addProviderParticipant, createProviderMeeting } from '../../../lib/liveRoomProvider'
 
 describe('live rooms', () => {
@@ -29,6 +29,7 @@ describe('live rooms', () => {
     await removePro()
     await grantPro()
     await bookshelf.knex('live_rooms').where('group_id', group.id).del()
+    await bookshelf.knex('groups').where('id', group.id).update({ settings: JSON.stringify({}) })
     await bookshelf.knex('usage_totals').where('group_id', group.id).del()
   })
 
@@ -85,6 +86,28 @@ describe('live rooms', () => {
     } finally {
       delete process.env.USAGE_ALLOWANCE_ROOM_VIDEO_MINUTES
     }
+  })
+
+  it('lets stewards choose who may open a room, and turn rooms off', async () => {
+    const change = settings => updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings })
+    await expect(updateLiveRoomSettings({ userId: member.id, groupId: group.id, settings: { starters: 'members' } })).to.be.rejectedWith(/Only stewards/)
+    await expect(change({ starters: 'everyone' })).to.be.rejectedWith(/Invalid room settings/)
+    expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.false
+
+    const opened = await change({ starters: 'members' })
+    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members' })
+    expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.true
+    const mine = await createLiveRoom({ userId: member.id, groupId: group.id, name: 'Member room' }, deps())
+    // Whoever opened a room can close it
+    await closeLiveRoom({ userId: member.id, roomId: mine.id })
+
+    const room = await open()
+    const off = await change({ enabled: false })
+    expect(off.settings).to.deep.equal({ enabled: false, starters: 'members' })
+    expect(off.rooms).to.deep.equal([])
+    await expect(open()).to.be.rejectedWith(/turned off/)
+    await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/turned off/)
+    await change({ enabled: true, starters: 'stewards' })
   })
 
   it('closes a room, for stewards only, after which it cannot be joined', async () => {

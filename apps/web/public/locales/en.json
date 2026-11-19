@@ -3879,5 +3879,16 @@
   "Open room": "Open room",
   "Opening…": "Opening…",
   "Close room": "Close room",
-  "Close this room? Nobody will be able to join it.": "Close this room? Nobody will be able to join it."
+  "Close this room? Nobody will be able to join it.": "Close this room? Nobody will be able to join it.",
+  "Audio and video rooms in your group’s menu that members can drop into.": "Audio and video rooms in your group’s menu that members can drop into.",
+  "Live rooms are on": "Live rooms are on",
+  "Live rooms are off": "Live rooms are off",
+  "Turning them off closes every room to new people. Rooms are kept and come back when you turn this on again.": "Turning them off closes every room to new people. Rooms are kept and come back when you turn this on again.",
+  "Turning them on shows your rooms to members again.": "Turning them on shows your rooms to members again.",
+  "Who can open a room": "Who can open a room",
+  "Members can join rooms, but only stewards can open one.": "Members can join rooms, but only stewards can open one.",
+  "Anyone in the group can open a room.": "Anyone in the group can open a room.",
+  "Go to your rooms": "Go to your rooms",
+  "Live rooms are turned off for this group.": "Live rooms are turned off for this group.",
+  "Room settings": "Room settings"
 }

@@ -3883,5 +3883,16 @@
   "Open room": "Ouvrir le salon",
   "Opening…": "Ouverture…",
   "Close room": "Fermer le salon",
-  "Close this room? Nobody will be able to join it.": "Fermer ce salon ? Personne ne pourra plus le rejoindre."
+  "Close this room? Nobody will be able to join it.": "Fermer ce salon ? Personne ne pourra plus le rejoindre.",
+  "Audio and video rooms in your group’s menu that members can drop into.": "Des salons audio et vidéo dans le menu de votre groupe, où les membres peuvent passer.",
+  "Live rooms are on": "Les salons en direct sont activés",
+  "Live rooms are off": "Les salons en direct sont désactivés",
+  "Turning them off closes every room to new people. Rooms are kept and come back when you turn this on again.": "En les désactivant, plus personne ne peut entrer dans un salon. Les salons sont conservés et reviennent quand vous les réactivez.",
+  "Turning them on shows your rooms to members again.": "En les activant, les membres voient de nouveau vos salons.",
+  "Who can open a room": "Qui peut ouvrir un salon",
+  "Members can join rooms, but only stewards can open one.": "Les membres peuvent rejoindre les salons, mais seuls les stewards peuvent en ouvrir un.",
+  "Anyone in the group can open a room.": "Toute personne du groupe peut ouvrir un salon.",
+  "Go to your rooms": "Aller à vos salons",
+  "Live rooms are turned off for this group.": "Les salons en direct sont désactivés pour ce groupe.",
+  "Room settings": "Paramètres des salons"
 }

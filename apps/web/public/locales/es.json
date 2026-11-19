@@ -3890,5 +3890,16 @@
   "Open room": "Abrir sala",
   "Opening…": "Abriendo…",
   "Close room": "Cerrar sala",
-  "Close this room? Nobody will be able to join it.": "¿Cerrar esta sala? Nadie podrá unirse a ella."
+  "Close this room? Nobody will be able to join it.": "¿Cerrar esta sala? Nadie podrá unirse a ella.",
+  "Audio and video rooms in your group’s menu that members can drop into.": "Salas de audio y video en el menú de tu grupo a las que los miembros pueden entrar cuando quieran.",
+  "Live rooms are on": "Las salas en vivo están activadas",
+  "Live rooms are off": "Las salas en vivo están desactivadas",
+  "Turning them off closes every room to new people. Rooms are kept and come back when you turn this on again.": "Al desactivarlas, nadie nuevo puede entrar a ninguna sala. Las salas se conservan y vuelven cuando las actives de nuevo.",
+  "Turning them on shows your rooms to members again.": "Al activarlas, los miembros vuelven a ver tus salas.",
+  "Who can open a room": "Quién puede abrir una sala",
+  "Members can join rooms, but only stewards can open one.": "Los miembros pueden unirse a las salas, pero solo los stewards pueden abrir una.",
+  "Anyone in the group can open a room.": "Cualquier persona del grupo puede abrir una sala.",
+  "Go to your rooms": "Ir a tus salas",
+  "Live rooms are turned off for this group.": "Las salas en vivo están desactivadas para este grupo.",
+  "Room settings": "Configuración de salas"
 }

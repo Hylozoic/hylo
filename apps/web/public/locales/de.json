@@ -3882,5 +3882,16 @@
   "Open room": "Raum eröffnen",
   "Opening…": "Wird eröffnet…",
   "Close room": "Raum schließen",
-  "Close this room? Nobody will be able to join it.": "Diesen Raum schließen? Niemand kann ihm dann mehr beitreten."
+  "Close this room? Nobody will be able to join it.": "Diesen Raum schließen? Niemand kann ihm dann mehr beitreten.",
+  "Audio and video rooms in your group’s menu that members can drop into.": "Audio- und Videoräume im Menü deiner Gruppe, in die Mitglieder jederzeit kommen können.",
+  "Live rooms are on": "Live-Räume sind an",
+  "Live rooms are off": "Live-Räume sind aus",
+  "Turning them off closes every room to new people. Rooms are kept and come back when you turn this on again.": "Wenn du sie ausschaltest, kann niemand Neues mehr einen Raum betreten. Die Räume bleiben erhalten und sind wieder da, wenn du sie einschaltest.",
+  "Turning them on shows your rooms to members again.": "Wenn du sie einschaltest, sehen die Mitglieder eure Räume wieder.",
+  "Who can open a room": "Wer einen Raum eröffnen kann",
+  "Members can join rooms, but only stewards can open one.": "Mitglieder können Räumen beitreten, aber nur Stewards können einen eröffnen.",
+  "Anyone in the group can open a room.": "Alle in der Gruppe können einen Raum eröffnen.",
+  "Go to your rooms": "Zu euren Räumen",
+  "Live rooms are turned off for this group.": "Live-Räume sind für diese Gruppe ausgeschaltet.",
+  "Room settings": "Raum-Einstellungen"
 }

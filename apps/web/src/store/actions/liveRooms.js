@@ -8,7 +8,8 @@ export const CLOSE_LIVE_ROOM = 'CLOSE_LIVE_ROOM'
 export const JOIN_LIVE_ROOM = 'JOIN_LIVE_ROOM'
 
 /**
- * payload.data.groupLiveRooms: { hasPro, configured, canManage, modes, rooms: [{ id, groupId, name, mode, topic }] }
+ * payload.data.groupLiveRooms: { hasPro, configured, settings: { enabled, starters }, canManage, canOpen, modes,
+ *   rooms: [{ id, groupId, name, mode, topic, createdById }] }
  */
 export function fetchGroupLiveRooms (groupId) {
   return {
@@ -23,7 +24,26 @@ export function fetchGroupLiveRooms (groupId) {
   }
 }
 
-/** Opens a room (stewards). payload.data.createLiveRoom is the room. */
+export const UPDATE_LIVE_ROOM_SETTINGS = 'UPDATE_LIVE_ROOM_SETTINGS'
+
+/**
+ * Saves some or all of a group's room settings ({ enabled, starters }); stewards only.
+ * payload.data.updateLiveRoomSettings has the same shape as groupLiveRooms.
+ */
+export function updateLiveRoomSettings (groupId, settings) {
+  return {
+    type: UPDATE_LIVE_ROOM_SETTINGS,
+    graphql: {
+      query: `mutation UpdateLiveRoomSettings ($groupId: ID!, $settings: JSON!) {
+        updateLiveRoomSettings(groupId: $groupId, settings: $settings)
+      }`,
+      variables: { groupId, settings }
+    },
+    meta: { groupId }
+  }
+}
+
+/** Opens a room. payload.data.createLiveRoom is the room. */
 export function createLiveRoom (groupId, { name, mode, topic }) {
   return {
     type: CREATE_LIVE_ROOM,

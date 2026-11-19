@@ -11,8 +11,9 @@ import { requireAllowance } from '../../../lib/metering'
  * - Members only. Every call checks the caller is an active member of the
  *   room's group now, so someone who has left cannot list or join its rooms.
  * - Hylo Pro, per group, to open a room or to join one.
- * - Stewards open and close rooms. (Letting any member open one is a group
- *   setting still to come.)
+ * - Stewards decide whether the group has rooms at all, and whether any
+ *   member may open one or only stewards (groups.settings.liveRooms).
+ *   A room is closed by a steward or by whoever opened it.
  * - A join token is asked for on each join, for the person joining, with the
  *   host role only if they are a steward. The browser never sees the
  *   provider's API token.
@@ -41,38 +42,92 @@ const requirePro = async group => {
   if (!(await group.hasPro())) throw new GraphQLError(HYLO_PRO_REQUIRED_FOR_ROOMS, { extensions: { code: 'HYLO_PRO_REQUIRED' } })
 }
 
+export const LIVE_ROOM_STARTERS = ['stewards', 'members']
+export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards' }
+
+/** A group's room settings with every field present and valid; anything else falls back to its default. */
+export function liveRoomSettings (group) {
+  const stored = (group.get('settings') || {}).liveRooms
+  const input = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
+  return {
+    enabled: typeof input.enabled === 'boolean' ? input.enabled : LIVE_ROOM_DEFAULTS.enabled,
+    starters: LIVE_ROOM_STARTERS.includes(input.starters) ? input.starters : LIVE_ROOM_DEFAULTS.starters
+  }
+}
+
+const requireEnabled = group => {
+  if (!liveRoomSettings(group).enabled) throw new GraphQLError('Live rooms are turned off for this group')
+}
+
 const presentRoom = row => ({
   id: String(row.id),
   groupId: String(row.group_id),
   name: row.name,
   mode: row.mode,
   topic: row.topic || '',
+  createdById: row.created_by_id ? String(row.created_by_id) : null,
   createdAt: new Date(row.created_at).toISOString()
 })
 
 const roomsOf = groupId => bookshelf.knex('live_rooms').where({ group_id: groupId, active: true }).orderBy('id', 'asc')
 
-/**
- * A group's rooms, for its members: { hasPro, configured, canManage, rooms }.
- * Works without Hylo Pro, so the menu can show what Pro would add; it lists no rooms then.
- */
-export async function groupLiveRooms ({ userId, groupId }) {
-  const group = await requireMember(userId, groupId)
+async function presentRooms (group, userId) {
   const hasPro = await group.hasPro()
+  const settings = liveRoomSettings(group)
+  const canManage = await isSteward(userId, group)
   return {
     hasPro,
     configured: isLiveRoomProviderConfigured(),
-    canManage: await isSteward(userId, group),
+    settings,
+    canManage,
+    canOpen: hasPro && settings.enabled && (canManage || settings.starters === 'members'),
     modes: LIVE_ROOM_MODES,
-    rooms: hasPro ? (await roomsOf(group.id)).map(presentRoom) : []
+    rooms: hasPro && settings.enabled ? (await roomsOf(group.id)).map(presentRoom) : []
   }
 }
 
-/** Opens a room in a group. Stewards only, and the group needs Hylo Pro. Returns the room. */
+/**
+ * A group's rooms, for its members: { hasPro, configured, settings, canManage, canOpen, modes, rooms }.
+ * Works without Hylo Pro, so the menu can show what Pro would add; it lists no rooms then,
+ * nor when the stewards have turned rooms off.
+ */
+export async function groupLiveRooms ({ userId, groupId }) {
+  const group = await requireMember(userId, groupId)
+  return presentRooms(group, userId)
+}
+
+/**
+ * Saves a group's room settings: { enabled, starters }. Stewards only; fields
+ * left out keep their value. Returns the same shape as groupLiveRooms.
+ */
+export async function updateLiveRoomSettings ({ userId, groupId, settings }) {
+  const group = await requireMember(userId, groupId)
+  if (!(await isSteward(userId, group))) throw new GraphQLError('Only stewards of this group can change its room settings')
+  const input = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : null
+  if (!input) throw new GraphQLError('Invalid room settings')
+  if (input.enabled !== undefined && typeof input.enabled !== 'boolean') throw new GraphQLError('Invalid room settings: enabled must be true or false')
+  if (input.starters !== undefined && !LIVE_ROOM_STARTERS.includes(input.starters)) throw new GraphQLError(`Invalid room settings: starters must be one of ${LIVE_ROOM_STARTERS.join(', ')}`)
+
+  const next = { ...liveRoomSettings(group), ...(input.enabled !== undefined ? { enabled: input.enabled } : {}), ...(input.starters !== undefined ? { starters: input.starters } : {}) }
+  // Only this key, in one statement, so a concurrent change to another setting is not overwritten
+  await bookshelf.knex('groups').where('id', group.id).update({
+    settings: bookshelf.knex.raw("jsonb_set(COALESCE(settings, '{}'::jsonb), '{liveRooms}', ?::jsonb)", [JSON.stringify(next)]),
+    updated_at: new Date()
+  })
+  return presentRooms(await group.refresh(), userId)
+}
+
+/**
+ * Opens a room in a group: stewards, or any member if the group allows that.
+ * The group needs Hylo Pro. Returns the room.
+ */
 export async function createLiveRoom ({ userId, groupId, name, mode = 'video', topic = '' }, deps = {}) {
   const group = await requireMember(userId, groupId)
-  if (!(await isSteward(userId, group))) throw new GraphQLError('Only stewards of this group can open a room')
   await requirePro(group)
+  requireEnabled(group)
+  if (liveRoomSettings(group).starters !== 'members' && !(await isSteward(userId, group))) {
+    throw new GraphQLError('Only stewards of this group can open a room')
+  }
   if (!(deps.isConfigured || isLiveRoomProviderConfigured)()) throw new GraphQLError('Live rooms are not set up on this server')
 
   const cleanName = typeof name === 'string' ? name.trim() : ''
@@ -98,12 +153,14 @@ export async function createLiveRoom ({ userId, groupId, name, mode = 'video', t
   return presentRoom(row)
 }
 
-/** Closes a room: it leaves the menu and can no longer be joined. Stewards only. */
+/** Closes a room: it leaves the menu and can no longer be joined. For stewards and whoever opened it. */
 export async function closeLiveRoom ({ userId, roomId }) {
   const row = roomId ? await bookshelf.knex('live_rooms').where({ id: roomId, active: true }).first() : null
   if (!row) throw new GraphQLError('Room not found')
   const group = await requireMember(userId, row.group_id)
-  if (!(await isSteward(userId, group))) throw new GraphQLError('Only stewards of this group can close a room')
+  if (String(row.created_by_id) !== String(userId) && !(await isSteward(userId, group))) {
+    throw new GraphQLError('Only stewards of this group, or the person who opened a room, can close it')
+  }
   await bookshelf.knex('live_rooms').where('id', row.id).update({ active: false, updated_at: new Date() })
   return { success: true }
 }
@@ -119,6 +176,7 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
   if (!row) throw new GraphQLError('Room not found')
   const group = await requireMember(userId, row.group_id)
   await requirePro(group)
+  requireEnabled(group)
   if (!(deps.isConfigured || isLiveRoomProviderConfigured)()) throw new GraphQLError('Live rooms are not set up on this server')
   if (!row.provider_meeting_id) throw new GraphQLError('This room is not ready yet')
   // Nobody new comes in once the group's minutes are used up; people already in a room stay

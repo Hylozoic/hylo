@@ -10,6 +10,7 @@ import { useViewHeader } from 'contexts/ViewHeaderContext'
 import { closeLiveRoom, createLiveRoom, fetchGroupLiveRooms } from 'store/actions/liveRooms'
 import { hasFeature } from 'store/models/Me'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
+import getMe from 'store/selectors/getMe'
 import { cn } from 'util/index'
 import RoomScreen from './RoomScreen'
 
@@ -78,6 +79,7 @@ function RoomsList ({ group }) {
   const [state, setState] = useState(null)
   const [error, setError] = useState(null)
   const groupId = group.id
+  const currentUserId = useSelector(state => getMe(state)?.id)
 
   const load = useCallback(async () => {
     const response = await dispatch(fetchGroupLiveRooms(groupId))
@@ -114,8 +116,15 @@ function RoomsList ({ group }) {
         <p className='m-0 rounded-lg border-2 border-foreground/20 bg-card p-3 text-sm text-foreground/80' role='alert'>{t('Live rooms are not set up on this server.')}</p>
       )}
 
-      {state.hasPro && state.rooms.length === 0 && (
-        <p className='m-0 text-sm text-foreground/60'>{state.canManage ? t('There are no rooms yet.') : t('There are no rooms yet. A steward can open one.')}</p>
+      {state.hasPro && !state.settings.enabled && (
+        <p className='m-0 rounded-lg border-2 border-foreground/20 bg-card p-3 text-sm text-foreground/80' data-testid='live-rooms-off'>
+          {t('Live rooms are turned off for this group.')}{' '}
+          {state.canManage && <Link to={groupUrl(group.slug, 'settings/rooms')} className='font-bold text-accent underline'>{t('Room settings')}</Link>}
+        </p>
+      )}
+
+      {state.hasPro && state.settings.enabled && state.rooms.length === 0 && (
+        <p className='m-0 text-sm text-foreground/60'>{state.canOpen ? t('There are no rooms yet.') : t('There are no rooms yet. A steward can open one.')}</p>
       )}
 
       {state.rooms.map(room => (
@@ -132,7 +141,7 @@ function RoomsList ({ group }) {
               {t('Join')}
             </Link>
           )}
-          {state.canManage && (
+          {(state.canManage || room.createdById === currentUserId) && (
             <button type='button' onClick={() => close(room)} title={t('Close room')} aria-label={t('Close room')} className='grid place-items-center w-8 h-8 rounded-md text-foreground/50 hover:text-foreground hover:bg-foreground/10'>
               <X className='w-4 h-4' />
             </button>
@@ -140,7 +149,7 @@ function RoomsList ({ group }) {
         </div>
       ))}
 
-      {state.hasPro && state.configured && state.canManage && <OpenRoomForm groupId={groupId} onOpened={load} />}
+      {state.configured && state.canOpen && <OpenRoomForm groupId={groupId} onOpened={load} />}
       {error && <p className='m-0 text-sm text-accent' role='alert'>{error}</p>}
     </div>
   )
