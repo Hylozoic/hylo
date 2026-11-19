@@ -1,5 +1,5 @@
 /* eslint-disable no-unused-expressions */
-/* global bookshelf */
+/* global bookshelf, Notification */
 import factories from '../test/setup/factories'
 import {
   USAGE_LIMIT_REACHED,
@@ -125,6 +125,24 @@ describe('metering', () => {
     expect(notices.map(n => n.percent)).to.deep.equal([90, 95, 99])
     await use(500)
     expect(notices).to.have.length(3)
+  })
+
+  it('puts "almost out" in each steward\'s Hylo notifications, and nobody else\'s', async () => {
+    setUsageNotifier(null)
+    setPlan('ai_tokens', 1000)
+    await bookshelf.knex('notifications').whereIn('activity_id', bookshelf.knex('activities').where('group_id', group.id).select('id')).del()
+    await bookshelf.knex('activities').where('group_id', group.id).del()
+
+    await use(960)
+    const activities = await bookshelf.knex('activities').where('group_id', group.id)
+    expect(activities).to.have.length(1)
+    expect(activities[0].reader_id).to.equal(String(steward.id))
+    expect(activities[0].actor_id).to.be.null
+    expect(activities[0].meta).to.deep.equal({ reasons: ['usageAlmostOut'], usageMeter: 'ai_tokens', usagePercent: 95 })
+    // In Hylo only: no push or email exists for it yet
+    const notifications = await bookshelf.knex('notifications').where('activity_id', activities[0].id)
+    expect(notifications.map(n => n.medium)).to.deep.equal([Notification.MEDIUM.InApp])
+    expect(Notification.priorityReason(activities[0].meta.reasons)).to.equal('usageAlmostOut')
   })
 
   it('gives storage back when a file is deleted, and notifies again on the way back up', async () => {

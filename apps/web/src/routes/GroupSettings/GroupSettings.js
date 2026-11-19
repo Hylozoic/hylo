@@ -22,6 +22,7 @@ import ExportDataTab from './ExportDataTab'
 import InsightsTab from './InsightsTab/InsightsTab'
 import PaidContentTab from './PaidContentTab'
 import BillingTab from './BillingTab'
+import UsageTab from './UsageTab'
 import { GroupAssistantSettingsTab } from 'routes/GroupAssistant'
 import { GROUP_ASSISTANT, LIVE_ROOMS } from 'config/featureFlags'
 import { LiveRoomsSettingsTab } from 'routes/LiveRooms'
@@ -164,6 +165,7 @@ export default function GroupSettings () {
     canAdminister && { name: t('Paid Content'), path: 'paid-content' },
     canAdminister && !isSpace && hasFeature(GROUP_ASSISTANT) && { name: t('Group Assistant'), path: 'assistant' },
     canAdminister && !isSpace && hasFeature(LIVE_ROOMS) && { name: t('Live rooms'), path: 'rooms' },
+    canAdminister && !isSpace && hyloProEnabled && { name: t('Usage'), path: 'usage' },
     canAdminister && !isSpace && hyloProEnabled && { name: t('Billing'), path: 'billing' },
     canAdminister && { name: t('Delete'), path: 'delete' }
   ])
@@ -300,6 +302,7 @@ export default function GroupSettings () {
         canAdminister ? paidContentSettings : null,
         canAdminister && !isSpace && hasFeature(GROUP_ASSISTANT) ? assistantSettings : null,
         canAdminister && !isSpace && hasFeature(LIVE_ROOMS) ? liveRoomsSettings : null,
+        canAdminister && !isSpace && hyloProEnabled ? { name: t('Usage'), path: 'usage', component: <UsageTab group={group} /> } : null,
         canAdminister && !isSpace && hyloProEnabled ? billingSettings : null,
         canAdminister ? deleteSettings : null
       ])}

@@ -677,10 +677,14 @@ type ActivityMeta {
       'fundingRoundNewSubmission' = someone submitted a new submission to a funding round
       'fundingRoundPhaseTransition' = a phase transition in a funding round
       'fundingRoundReminder' = a reminder of a funding round deadline
+      'usageAlmostOut' = a group you steward is almost out of something Hylo Pro meters
   """
   reasons: [String]
   # The type of reminder for this activity if it is a reminder (for funding rounds)
   reminderType: String
+  # For 'usageAlmostOut': what the group is almost out of (a meter such as ai_tokens) and how much it has used (90, 95 or 99)
+  usageMeter: String
+  usagePercent: Int
 }
 
 # An activity that someone may want to be notified about

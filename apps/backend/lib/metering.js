@@ -1,4 +1,4 @@
-/* global bookshelf, sails, GroupMembership, Group, Responsibility */
+/* global Activity, bookshelf, sails, GroupMembership, Group, Responsibility */
 import { GraphQLError } from 'graphql'
 
 /**
@@ -198,14 +198,28 @@ export function setUsageNotifier (fn) {
 }
 
 /**
- * Tells a group's stewards it is almost out of something. Delivery is not
- * built yet: until a notifier is set this only logs, so nothing is lost
- * silently and the thresholds can be seen working.
+ * Tells a group's stewards, in their Hylo notifications, that the group is
+ * almost out of something: "Almost out of AI tokens", with a link to the
+ * group's usage page, where they can add more. One notification for each
+ * steward each time a threshold is crossed (see recordUsage).
  */
+async function notifyStewards ({ groupId, meter, percent }) {
+  const group = await Group.find(groupId)
+  if (!group) return
+  const stewards = await group.membersWithResponsibilities([Responsibility.constants.RESP_ADMINISTRATION]).fetch()
+  if (stewards.length === 0) return
+  await Activity.saveForReasons(stewards.map(steward => ({
+    reason: Activity.Reason.UsageAlmostOut,
+    reader_id: steward.id,
+    group_id: group.id,
+    meta: { usageMeter: meter, usagePercent: percent }
+  })))
+}
+
 export async function notifyUsageThreshold (notice) {
   try {
-    if (notifier) return await notifier(notice)
     sails.log.info(`Usage notice: group ${notice.groupId} is at ${notice.percent}% of its ${METERS[notice.meter].label}`)
+    return await (notifier || notifyStewards)(notice)
   } catch (err) {
     sails.log.error(`notifyUsageThreshold failed for group ${notice.groupId}: ${err.message}`)
   }

@@ -72,7 +72,8 @@ const TYPE = {
   TrackEnrollment: 'trackEnrollment',
   FundingRoundNewSubmission: 'fundingRoundNewSubmission', // New submission to a funding round
   FundingRoundPhaseTransition: 'fundingRoundPhaseTransition', // Phase transition in a funding round
-  FundingRoundReminder: 'fundingRoundReminder' // Reminder for funding round deadline
+  FundingRoundReminder: 'fundingRoundReminder', // Reminder for funding round deadline
+  UsageAlmostOut: 'usageAlmostOut' // A group is almost out of something Hylo Pro meters
 }
 
 const MEDIUM = {
@@ -1456,7 +1457,7 @@ module.exports = bookshelf.Model.extend({
       'donation to', 'donation from', 'announcement', 'eventInvitation', 'mention', 'commentMention', 'newComment', 'newContribution', 'chat', 'tag',
       'newPost', 'follow', 'followAdd', 'unfollow', 'postFulfilled', 'postUnfulfilled', 'joinRequest', 'approvedJoinRequest', 'groupInvitation', 'groupChildGroupInviteAccepted', 'groupChildGroupInvite',
       'groupParentGroupJoinRequestAccepted', 'groupParentGroupJoinRequest', 'groupPeerGroupInviteAccepted', 'groupPeerGroupInvite', 'memberJoinedGroup', 'trackCompleted', 'trackEnrollment',
-      'fundingRoundNewSubmission', 'fundingRoundPhaseTransition', 'fundingRoundReminder'
+      'fundingRoundNewSubmission', 'fundingRoundPhaseTransition', 'fundingRoundReminder', 'usageAlmostOut'
     ]
 
     const match = label => reasons.some(r => r.match(new RegExp('^' + label)))
