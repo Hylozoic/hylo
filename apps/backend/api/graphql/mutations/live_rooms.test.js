@@ -1,0 +1,128 @@
+/* eslint-disable no-unused-expressions */
+/* global HyloProSubscription, bookshelf */
+import factories from '../../../test/setup/factories'
+import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom } from './live_rooms'
+import { addProviderParticipant, createProviderMeeting } from '../../../lib/liveRoomProvider'
+
+describe('live rooms', () => {
+  let steward, member, outsider, group
+
+  const grantPro = () => HyloProSubscription.forge({ group_id: group.id, source: 'manual', status: 'active' }).save()
+  const removePro = () => bookshelf.knex('hylo_pro_subscriptions').where('group_id', group.id).del()
+  const deps = (seen = {}) => ({
+    isConfigured: () => true,
+    createMeeting: async request => { seen.meeting = request; return 'meeting-1' },
+    addParticipant: async request => { seen.participant = request; return { token: 'join-token', participantId: 'p-1' } }
+  })
+  const open = (extra = {}, d = deps()) => createLiveRoom({ userId: steward.id, groupId: group.id, name: 'Main Studio', ...extra }, d)
+
+  before(async () => {
+    steward = await factories.user({ name: 'Maria Steward', avatar_url: 'https://example.com/maria.png' }).save()
+    member = await factories.user({ name: 'Ned Member' }).save()
+    outsider = await factories.user().save()
+    group = await factories.group({ name: 'Regen Studio' }).save()
+    await steward.joinGroup(group, { assignAdministrator: true })
+    await member.joinGroup(group)
+  })
+
+  beforeEach(async () => {
+    await removePro()
+    await grantPro()
+    await bookshelf.knex('live_rooms').where('group_id', group.id).del()
+    await bookshelf.knex('usage_totals').where('group_id', group.id).del()
+  })
+
+  it('lets stewards open a room, and gives the provider the room name only', async () => {
+    const seen = {}
+    const room = await open({ mode: 'audio', topic: ' Quiet co-working ' }, deps(seen))
+    expect(room).to.include({ name: 'Main Studio', mode: 'audio', topic: 'Quiet co-working', groupId: String(group.id) })
+    expect(seen.meeting).to.deep.equal({ title: 'Main Studio' })
+
+    await expect(createLiveRoom({ userId: member.id, groupId: group.id, name: 'Mine' }, deps())).to.be.rejectedWith(/Only stewards/)
+    await expect(open({ name: '  ' })).to.be.rejectedWith(/Give the room a name/)
+    await expect(open({ mode: 'hologram' })).to.be.rejectedWith(/either video or audio/)
+  })
+
+  it('needs Hylo Pro to open or join, and lists no rooms without it', async () => {
+    const room = await open()
+    await removePro()
+    await expect(open()).to.be.rejectedWith(/Hylo Pro/)
+    await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/Hylo Pro/)
+    const listed = await groupLiveRooms({ userId: member.id, groupId: group.id })
+    expect(listed.hasPro).to.be.false
+    expect(listed.rooms).to.deep.equal([])
+  })
+
+  it('is for members of the group only', async () => {
+    const room = await open()
+    await expect(groupLiveRooms({ userId: outsider.id, groupId: group.id })).to.be.rejectedWith(/Only members/)
+    await expect(joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps())).to.be.rejectedWith(/Only members/)
+    const listed = await groupLiveRooms({ userId: member.id, groupId: group.id })
+    expect(listed.rooms.map(r => r.name)).to.deep.equal(['Main Studio'])
+    expect(listed.canManage).to.be.false
+    expect((await groupLiveRooms({ userId: steward.id, groupId: group.id })).canManage).to.be.true
+  })
+
+  it('asks for a join token for the person joining: host for a steward, participant for a member', async () => {
+    const room = await open()
+    const seen = {}
+    const asMember = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
+    expect(asMember).to.include({ authToken: 'join-token', role: 'participant' })
+    expect(asMember.me).to.deep.equal({ id: String(member.id), name: 'Ned Member' })
+    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant' })
+
+    const asSteward = await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps(seen))
+    expect(asSteward.role).to.equal('host')
+    expect(seen.participant.picture).to.equal('https://example.com/maria.png')
+  })
+
+  it('lets nobody new in once the group has no minutes left', async () => {
+    const room = await open()
+    process.env.USAGE_ALLOWANCE_ROOM_VIDEO_MINUTES = '0'
+    try {
+      const error = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps()).catch(err => err)
+      expect(error.extensions.code).to.equal('USAGE_LIMIT_REACHED')
+    } finally {
+      delete process.env.USAGE_ALLOWANCE_ROOM_VIDEO_MINUTES
+    }
+  })
+
+  it('closes a room, for stewards only, after which it cannot be joined', async () => {
+    const room = await open()
+    await expect(closeLiveRoom({ userId: member.id, roomId: room.id })).to.be.rejectedWith(/Only stewards/)
+    await closeLiveRoom({ userId: steward.id, roomId: room.id })
+    await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/Room not found/)
+    expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).rooms).to.deep.equal([])
+  })
+
+  describe('the provider', () => {
+    const env = { CLOUDFLARE_ACCOUNT_ID: 'acct', CLOUDFLARE_REALTIME_APP_ID: 'app', CLOUDFLARE_REALTIME_API_TOKEN: 'secret-token' }
+    let saved
+    beforeEach(() => { saved = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]])); Object.assign(process.env, env) })
+    afterEach(() => { for (const key of Object.keys(env)) { if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key] } })
+
+    const fakeFetch = (seen, status, body) => async (url, options) => {
+      seen.url = url
+      seen.options = options
+      return { ok: status < 300, status, json: async () => body }
+    }
+
+    it('creates a meeting and a participant with the right role', async () => {
+      const seen = {}
+      const id = await createProviderMeeting({ title: 'Main Studio' }, { fetchImpl: fakeFetch(seen, 201, { success: true, data: { id: 'm-9' } }) })
+      expect(id).to.equal('m-9')
+      expect(seen.url).to.equal('https://api.cloudflare.com/client/v4/accounts/acct/realtime/kit/app/meetings')
+      expect(seen.options.headers.Authorization).to.equal('Bearer secret-token')
+
+      const joined = await addProviderParticipant({ meetingId: 'm-9', userId: 7, name: 'Ned', role: 'host' }, { fetchImpl: fakeFetch(seen, 201, { success: true, data: { id: 'p-1', token: 'join' } }) })
+      expect(joined).to.deep.equal({ token: 'join', participantId: 'p-1' })
+      expect(JSON.parse(seen.options.body)).to.deep.equal({ name: 'Ned', preset_name: 'group_call_host', custom_participant_id: '7' })
+    })
+
+    it('reports the provider\'s reason without the API token', async () => {
+      const error = await createProviderMeeting({ title: 'x' }, { fetchImpl: fakeFetch({}, 403, { success: false, errors: [{ message: 'Not allowed' }] }) }).catch(err => err)
+      expect(error.message).to.equal('The room provider refused: Not allowed')
+      expect(error.message).not.to.contain('secret-token')
+    })
+  })
+})

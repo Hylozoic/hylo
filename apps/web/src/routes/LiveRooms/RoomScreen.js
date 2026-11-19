@@ -1,0 +1,478 @@
+/* global MediaStream */
+import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useDispatch } from 'react-redux'
+import { Link, useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
+import { groupUrl } from '@hylo/navigation'
+import Loading from 'components/Loading'
+import { joinLiveRoom } from 'store/actions/liveRooms'
+import { cn } from 'util/index'
+
+/**
+ * One live room: a video grid or an audio stage, the controls, and a side
+ * panel with the room's chat and who is here.
+ *
+ * The server decides who may come in (joinLiveRoom) and hands back a token for
+ * this person alone. The media itself goes through the provider's SDK, which
+ * is loaded only when a room is opened.
+ */
+
+const MAX_TILES = 11
+
+// Re-renders when anything about the meeting changes. The meeting object is
+// the state: components read from it directly on each render.
+function useMeetingUpdates (meeting) {
+  const [, bump] = useReducer(count => count + 1, 0)
+  useEffect(() => {
+    if (!meeting) return
+    const sources = [meeting.self, meeting.participants, meeting.participants?.joined, meeting.chat, meeting.meta].filter(Boolean)
+    sources.forEach(source => source.addListener('*', bump))
+    return () => sources.forEach(source => source.removeListener('*', bump))
+  }, [meeting])
+}
+
+function Avatar ({ name, picture, size = 56, ring }) {
+  const initials = (name || '?').split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()
+  return (
+    <span
+      className={cn('inline-grid place-items-center rounded-full bg-foreground/15 text-foreground font-bold overflow-hidden shrink-0', ring && 'ring-2 ring-selected ring-offset-2 ring-offset-background')}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
+    >
+      {picture ? <img src={picture} alt='' className='w-full h-full object-cover' /> : initials}
+    </span>
+  )
+}
+
+// A participant's camera. The SDK attaches and detaches the track itself.
+function CameraVideo ({ person, mirrored }) {
+  const ref = useRef(null)
+  const on = !!person.videoEnabled
+  useEffect(() => {
+    const element = ref.current
+    if (!element || !on) return
+    person.registerVideoElement(element)
+    return () => person.deregisterVideoElement(element)
+  }, [person, on])
+  if (!on) return null
+  return <video ref={ref} autoPlay playsInline muted className={cn('absolute inset-0 w-full h-full object-cover', mirrored && '-scale-x-100')} />
+}
+
+// A raw track, for a shared screen
+function TrackVideo ({ track, className }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const element = ref.current
+    if (!element || !track) return
+    element.srcObject = new MediaStream([track])
+    return () => { element.srcObject = null }
+  }, [track])
+  return <video ref={ref} autoPlay playsInline muted className={className} />
+}
+
+// What one other person is saying. Nothing is heard without one of these per person.
+function RemoteAudio ({ track, onBlocked }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const element = ref.current
+    if (!element || !track) return
+    element.srcObject = new MediaStream([track])
+    // A browser may refuse to play sound until the person has clicked something
+    element.play().catch(() => onBlocked())
+    return () => { element.srcObject = null }
+  }, [track, onBlocked])
+  return <audio ref={ref} autoPlay />
+}
+
+function VideoTile ({ person, isSelf, speaking, label }) {
+  return (
+    <div
+      className={cn('relative rounded-xl overflow-hidden bg-black/80 aspect-video', speaking ? 'ring-2 ring-selected' : 'ring-1 ring-foreground/10')}
+      data-testid='room-tile'
+    >
+      <CameraVideo person={person} mirrored={isSelf} />
+      {!person.videoEnabled && (
+        <div className='absolute inset-0 grid place-items-center'>
+          <Avatar name={person.name} picture={person.picture} size={64} />
+        </div>
+      )}
+      <div className='absolute left-2 right-2 bottom-2 flex items-center gap-1.5 text-white text-xs font-semibold'>
+        {!person.audioEnabled && <span className='grid place-items-center w-5 h-5 rounded-full bg-black/60'><MicOff className='w-3 h-3' /></span>}
+        <span className='truncate drop-shadow'>{label}</span>
+      </div>
+    </div>
+  )
+}
+
+function ControlButton ({ icon: Icon, label, onClick, active, danger, disabled, testId }) {
+  return (
+    <button
+      type='button'
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={active === undefined ? undefined : !!active}
+      data-testid={testId}
+      className='flex flex-col items-center gap-1 min-w-[58px] disabled:opacity-50'
+    >
+      <span
+        className={cn(
+          'grid place-items-center w-11 h-11 rounded-full shadow transition-colors',
+          danger ? 'bg-accent text-white' : active ? 'bg-selected text-white' : 'bg-foreground/15 text-foreground'
+        )}
+      >
+        <Icon className='w-5 h-5' />
+      </span>
+      <span className='text-[11px] font-semibold text-foreground/70 whitespace-nowrap'>{label}</span>
+    </button>
+  )
+}
+
+function Room ({ meeting, room, group, onLeave }) {
+  const { t } = useTranslation()
+  useMeetingUpdates(meeting)
+  const [speakerId, setSpeakerId] = useState(null)
+  const [panel, setPanel] = useState('chat')
+  const [draft, setDraft] = useState('')
+  const [notice, setNotice] = useState(t('You joined muted'))
+  const [soundBlocked, setSoundBlocked] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const listRef = useRef(null)
+
+  const self = meeting.self
+  const others = meeting.participants.joined.toArray()
+  const isAudioRoom = room.mode === 'audio'
+  const messages = (meeting.chat?.messages || []).filter(message => message.type === 'text')
+  const canChat = self.permissions?.chatPublic?.canSend !== false
+  const total = others.length + 1
+
+  useEffect(() => {
+    const onSpeaker = ({ peerId }) => setSpeakerId(peerId)
+    meeting.participants.on('activeSpeaker', onSpeaker)
+    return () => meeting.participants.removeListener('activeSpeaker', onSpeaker)
+  }, [meeting])
+
+  useEffect(() => {
+    const onMediaError = ({ kind }) => setNotice(
+      kind === 'video'
+        ? t('Hylo could not use your camera. Check your browser’s permissions for this site.')
+        : kind === 'screenshare'
+          ? t('Your screen could not be shared.')
+          : t('Hylo could not use your microphone. Check your browser’s permissions for this site.')
+    )
+    self.on('mediaPermissionError', onMediaError)
+    return () => self.removeListener('mediaPermissionError', onMediaError)
+  }, [self, t])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(null), 5000)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
+  }, [messages.length, panel])
+
+  const toggle = useCallback(async action => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await action()
+    } catch (err) {
+      setNotice(err?.message || t('Something went wrong. Please try again.'))
+    } finally {
+      setBusy(false)
+    }
+  }, [busy, t])
+
+  const send = async () => {
+    const text = draft.trim()
+    if (!text) return
+    setDraft('')
+    try {
+      await meeting.chat.sendTextMessage(text)
+    } catch (err) {
+      setDraft(text)
+      setNotice(err?.message || t('Something went wrong. Please try again.'))
+    }
+  }
+
+  const onBlocked = useCallback(() => setSoundBlocked(true), [])
+  const unblockSound = () => {
+    document.querySelectorAll('[data-room-audio] audio').forEach(element => element.play().catch(() => {}))
+    setSoundBlocked(false)
+  }
+
+  const sharer = self.screenShareEnabled ? self : others.find(person => person.screenShareEnabled)
+  const shownOthers = others.slice(0, MAX_TILES)
+  const hidden = others.length - shownOthers.length
+  const columns = shownOthers.length >= 4 ? 'grid-cols-2 lg:grid-cols-4' : shownOthers.length >= 1 ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
+  const speakers = [...(self.audioEnabled ? [self] : []), ...others.filter(person => person.audioEnabled)]
+  const listeners = [...(self.audioEnabled ? [] : [self]), ...others.filter(person => !person.audioEnabled)]
+  const nameOf = person => person === self ? t('You') : person.name
+
+  return (
+    <div className='flex flex-col md:flex-row h-full min-h-0 bg-background text-foreground' data-testid='live-room'>
+      <div className='flex-1 min-w-0 min-h-0 flex flex-col'>
+        <div className='flex items-center gap-3 px-4 py-3 border-b border-foreground/10'>
+          <span className='grid place-items-center w-9 h-9 rounded-lg bg-selected/20 text-selected shrink-0'>
+            {isAudioRoom ? <Volume2 className='w-5 h-5' /> : <Video className='w-5 h-5' />}
+          </span>
+          <div className='min-w-0'>
+            <h1 className='m-0 text-base font-bold truncate'>{room.name}</h1>
+            <p className='m-0 text-xs text-foreground/60 truncate'>
+              {isAudioRoom ? t('{{count}} listening', { count: total }) : t('{{count}} here', { count: total })}
+              {room.topic ? ` · ${room.topic}` : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className='relative flex-1 min-h-0 overflow-auto p-4'>
+          {sharer && (
+            <div className='mb-3'>
+              <p className='m-0 mb-1 text-xs font-semibold text-foreground/60'>
+                {sharer === self ? t('You are sharing your screen') : t('{{name}} is sharing their screen', { name: sharer.name })}
+              </p>
+              <TrackVideo track={sharer.screenShareTracks?.video} className='w-full max-h-[60vh] rounded-xl bg-black object-contain' />
+            </div>
+          )}
+
+          {isAudioRoom
+            ? (
+              <div className='max-w-3xl mx-auto'>
+                <p className='m-0 mb-3 text-xs font-bold text-foreground/60'>{t('Speaking')}</p>
+                <div className='flex flex-wrap gap-6 mb-8 min-h-[96px]'>
+                  {speakers.map(person => (
+                    <div key={person.id} className='flex flex-col items-center gap-2 w-24' data-testid='room-speaker'>
+                      <Avatar name={person.name} picture={person.picture} size={76} ring={speakerId === person.id} />
+                      <span className='text-xs font-semibold text-center leading-tight'>{nameOf(person)}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className='m-0 mb-3 text-xs font-bold text-foreground/60'>{t('Listening')}</p>
+                <div className='flex flex-wrap gap-4'>
+                  {listeners.map(person => (
+                    <div key={person.id} className='flex flex-col items-center gap-1.5 w-16' data-testid='room-listener'>
+                      <Avatar name={person.name} picture={person.picture} size={48} />
+                      <span className='text-[11px] text-foreground/70 text-center truncate w-full'>{nameOf(person)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              )
+            : (
+              <div className={cn('grid gap-3 content-start', columns)}>
+                {shownOthers.map(person => (
+                  <VideoTile key={person.id} person={person} speaking={speakerId === person.id} label={person.name} />
+                ))}
+                <VideoTile person={self} isSelf speaking={speakerId === self.id && self.audioEnabled} label={t('You')} />
+                {hidden > 0 && (
+                  <div className='rounded-xl bg-foreground/10 aspect-video grid place-items-center text-sm font-semibold text-foreground/70'>
+                    {t('{{count}} more in the room', { count: hidden })}
+                  </div>
+                )}
+              </div>
+              )}
+
+          {others.length === 0 && (
+            <div className='mt-8 text-center'>
+              <p className='m-0 text-sm font-bold'>{t('Nobody else is here yet')}</p>
+              <p className='m-0 mt-1 text-xs text-foreground/60'>{t('Share the room so people can drop in.')}</p>
+            </div>
+          )}
+
+          {notice && (
+            <div role='status' className='absolute top-3 left-1/2 -translate-x-1/2 max-w-[90%] rounded-full bg-card border border-foreground/20 px-4 py-1.5 text-xs font-semibold shadow'>
+              {notice}
+            </div>
+          )}
+        </div>
+
+        {soundBlocked && (
+          <button type='button' onClick={unblockSound} className='mx-4 mb-2 rounded-lg bg-selected text-white text-sm font-bold py-2'>
+            {t('Click to hear the room')}
+          </button>
+        )}
+
+        <div className='flex justify-center gap-1.5 px-4 pt-3 pb-4 border-t border-foreground/10'>
+          <ControlButton
+            icon={self.audioEnabled ? Mic : MicOff}
+            label={self.audioEnabled ? t('Mute') : t('Unmute')}
+            active={self.audioEnabled}
+            disabled={busy}
+            testId='room-mic'
+            onClick={() => toggle(() => self.audioEnabled ? self.disableAudio() : self.enableAudio())}
+          />
+          {!isAudioRoom && (
+            <ControlButton
+              icon={self.videoEnabled ? Video : VideoOff}
+              label={self.videoEnabled ? t('Stop video') : t('Start video')}
+              active={self.videoEnabled}
+              disabled={busy}
+              testId='room-camera'
+              onClick={() => toggle(() => self.videoEnabled ? self.disableVideo() : self.enableVideo())}
+            />
+          )}
+          {!isAudioRoom && (
+            <ControlButton
+              icon={MonitorUp}
+              label={self.screenShareEnabled ? t('Stop sharing') : t('Share screen')}
+              active={self.screenShareEnabled}
+              disabled={busy}
+              testId='room-screen'
+              onClick={() => toggle(() => self.screenShareEnabled ? self.disableScreenShare() : self.enableScreenShare())}
+            />
+          )}
+          <span className='w-4' />
+          <ControlButton icon={PhoneOff} label={t('Leave')} danger testId='room-leave' onClick={onLeave} />
+        </div>
+      </div>
+
+      <div className='w-full md:w-80 shrink-0 md:border-l border-t md:border-t-0 border-foreground/10 flex flex-col min-h-0 max-h-[45vh] md:max-h-none bg-card/40'>
+        <div className='flex gap-1 p-2 border-b border-foreground/10'>
+          {[['chat', t('Chat')], ['people', t('People')]].map(([id, label]) => (
+            <button
+              key={id}
+              type='button'
+              onClick={() => setPanel(id)}
+              aria-pressed={panel === id}
+              className={cn('flex-1 h-8 rounded-md text-xs font-bold', panel === id ? 'bg-foreground/15 text-foreground' : 'text-foreground/60')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div ref={listRef} className='flex-1 min-h-0 overflow-y-auto p-3'>
+          {panel === 'chat' && (messages.length > 0
+            ? messages.map(message => (
+              <div key={message.id} className='mb-3' data-testid='room-message'>
+                <p className='m-0 text-xs font-bold text-foreground/85'>{message.userId === self.userId ? t('You') : message.displayName}</p>
+                <p className='m-0 text-sm text-foreground/80 break-words whitespace-pre-wrap'>{message.message}</p>
+              </div>
+            ))
+            : <p className='m-0 text-sm text-foreground/55'>{t('No messages in this room yet.')}</p>)}
+          {panel === 'people' && [self, ...others].map(person => (
+            <div key={person.id} className='flex items-center gap-2.5 py-1.5'>
+              <Avatar name={person.name} picture={person.picture} size={30} />
+              <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{nameOf(person)}</span>
+              {person.audioEnabled ? <Mic className='w-3.5 h-3.5 text-foreground/60' /> : <MicOff className='w-3.5 h-3.5 text-foreground/40' />}
+            </div>
+          ))}
+        </div>
+        {panel === 'chat' && canChat && (
+          <div className='p-2 border-t border-foreground/10 flex gap-2'>
+            <input
+              value={draft}
+              onChange={event => setDraft(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Enter') send() }}
+              placeholder={t('Message the room')}
+              aria-label={t('Message the room')}
+              maxLength={2000}
+              data-testid='room-chat-input'
+              className='flex-1 min-w-0 h-9 rounded-lg border-2 border-foreground/20 bg-card text-sm text-foreground px-3 outline-none focus:border-focus'
+            />
+            <button type='button' onClick={send} disabled={!draft.trim()} className='h-9 px-3 rounded-lg bg-selected text-white text-sm font-bold disabled:opacity-50'>
+              {t('Send')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div data-room-audio className='hidden'>
+        {others.map(person => person.audioEnabled && person.audioTrack
+          ? <RemoteAudio key={person.id} track={person.audioTrack} onBlocked={onBlocked} />
+          : null)}
+        {others.map(person => person.screenShareEnabled && person.screenShareTracks?.audio
+          ? <RemoteAudio key={`${person.id}-screen`} track={person.screenShareTracks.audio} onBlocked={onBlocked} />
+          : null)}
+      </div>
+    </div>
+  )
+}
+
+export default function RoomScreen ({ group, roomId }) {
+  const dispatch = useDispatch()
+  const navigate = useNavigate()
+  const { t } = useTranslation()
+  const [meeting, setMeeting] = useState(null)
+  const [room, setRoom] = useState(null)
+  const [status, setStatus] = useState({ state: 'joining' })
+  const [attempt, setAttempt] = useState(0)
+  const roomsUrl = groupUrl(group.slug, 'rooms')
+
+  useEffect(() => {
+    let cancelled = false
+    let client = null
+    const leaveQuietly = () => { if (client) client.leave().catch(() => {}) }
+    const onRoomLeft = ({ state }) => {
+      if (cancelled) return
+      setMeeting(null)
+      setStatus({ state: 'left', reason: state })
+    }
+    setStatus({ state: 'joining' })
+    setMeeting(null)
+
+    ;(async () => {
+      const response = await dispatch(joinLiveRoom(roomId))
+      const joined = response?.payload?.data?.joinLiveRoom
+      if (cancelled) return
+      if (response?.error || !joined) throw new Error(response?.payload?.message || t('You could not join this room.'))
+
+      // The SDK is large, so it is fetched only when someone opens a room
+      const { default: RealtimeKitClient } = await import('@cloudflare/realtimekit')
+      if (cancelled) return
+      client = await RealtimeKitClient.init({ authToken: joined.authToken, defaults: { audio: false, video: false } })
+      if (cancelled) return leaveQuietly()
+      await client.join()
+      if (cancelled) return leaveQuietly()
+      client.self.on('roomLeft', onRoomLeft)
+      setRoom(joined.room)
+      setMeeting(client)
+      setStatus({ state: 'joined' })
+    })().catch(err => {
+      if (cancelled) return
+      leaveQuietly()
+      setStatus({ state: 'error', message: err?.message || String(err) })
+    })
+
+    return () => {
+      cancelled = true
+      if (client) client.self.removeListener('roomLeft', onRoomLeft)
+      leaveQuietly()
+    }
+  }, [dispatch, roomId, attempt, t])
+
+  const leave = useCallback(async () => {
+    if (meeting) await meeting.leave().catch(() => {})
+    navigate(roomsUrl)
+  }, [meeting, navigate, roomsUrl])
+
+  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} group={group} onLeave={leave} />
+
+  const leftMessage = {
+    kicked: t('You were removed from the room.'),
+    ended: t('This room was ended.'),
+    disconnected: t('You were disconnected from the room.'),
+    failed: t('You were disconnected from the room.')
+  }[status.reason] || t('You left the room.')
+
+  return (
+    <div className='h-full grid place-items-center p-6 text-center' data-testid='live-room-status'>
+      {status.state === 'joining'
+        ? <div><Loading /><p className='m-0 mt-3 text-sm text-foreground/70'>{t('Joining the room…')}</p></div>
+        : (
+          <div>
+            <p className='m-0 text-sm font-bold text-foreground' role={status.state === 'error' ? 'alert' : undefined}>
+              {status.state === 'error' ? status.message : leftMessage}
+            </p>
+            <div className='mt-4 flex items-center justify-center gap-4'>
+              <button type='button' onClick={() => setAttempt(count => count + 1)} className='h-9 px-4 rounded-md bg-selected text-white text-sm font-bold'>
+                {status.state === 'error' ? t('Try again') : t('Rejoin')}
+              </button>
+              <Link to={roomsUrl} className='text-sm font-bold text-selected'>{t('Back to rooms')}</Link>
+            </div>
+          </div>
+          )}
+    </div>
+  )
+}

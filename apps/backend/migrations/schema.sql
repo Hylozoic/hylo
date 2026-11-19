@@ -7960,3 +7960,44 @@ ALTER TABLE ONLY public.usage_allowance_grants
 
 ALTER TABLE ONLY public.usage_allowance_grants
     ADD CONSTRAINT usage_allowance_grants_granted_by_id_foreign FOREIGN KEY (granted_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: live_rooms; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.live_rooms (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    name character varying(80) NOT NULL,
+    mode character varying(16) DEFAULT 'video'::character varying NOT NULL,
+    topic text DEFAULT ''::text NOT NULL,
+    provider character varying(32) DEFAULT 'cloudflare'::character varying NOT NULL,
+    provider_meeting_id character varying(128),
+    created_by_id bigint,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.live_rooms_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.live_rooms_id_seq OWNED BY public.live_rooms.id;
+
+ALTER TABLE ONLY public.live_rooms ALTER COLUMN id SET DEFAULT nextval('public.live_rooms_id_seq'::regclass);
+
+ALTER TABLE ONLY public.live_rooms
+    ADD CONSTRAINT live_rooms_pkey PRIMARY KEY (id);
+
+CREATE INDEX live_rooms_group_id_active_index ON public.live_rooms USING btree (group_id, active);
+
+ALTER TABLE ONLY public.live_rooms
+    ADD CONSTRAINT live_rooms_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.live_rooms
+    ADD CONSTRAINT live_rooms_created_by_id_foreign FOREIGN KEY (created_by_id) REFERENCES public.users(id) ON DELETE SET NULL;

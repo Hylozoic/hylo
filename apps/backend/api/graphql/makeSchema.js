@@ -11,6 +11,7 @@ import { readGroupMetrics, readPlatformMetrics } from '../../lib/analytics/readM
 import { readActivityCounts } from '../../lib/analytics/dailyCounts'
 import { createGroupScope } from '../../lib/scopes'
 import { groupUsage } from '../../lib/metering'
+import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom } from './mutations/live_rooms'
 import {
   saveDraft,
   deleteDraft,
@@ -529,6 +530,7 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
     checkContentAccess: (root, args, context) => checkContentAccess(context.currentUserId, args),
     groupAssistant: (root, { groupId }, context) => groupAssistant({ userId: context.currentUserId, groupId }),
     groupUsage: (root, { groupId }, context) => groupUsage({ userId: context.currentUserId, groupId }),
+    groupLiveRooms: (root, { groupId }, context) => groupLiveRooms({ userId: context.currentUserId, groupId }),
     checkInvitation: (root, { invitationToken, accessCode }) =>
       InvitationService.check(invitationToken, accessCode),
     comment: (root, { id }) => fetchOne('Comment', id),
@@ -772,6 +774,9 @@ export function makeMutations ({ fetchOne }) {
     setHomeView: (root, { viewId, groupId }, context) => setHomeView(context.currentUserId, viewId, groupId, context),
     suggestGroupViews: (root, { groupId }, context) => suggestGroupViews({ userId: context.currentUserId, groupId }),
     askGroupAssistant: (root, { groupId, text }, context) => askGroupAssistant({ userId: context.currentUserId, groupId, text }),
+    createLiveRoom: (root, { groupId, name, mode, topic }, context) => createLiveRoom({ userId: context.currentUserId, groupId, name, mode, topic }),
+    closeLiveRoom: (root, { roomId }, context) => closeLiveRoom({ userId: context.currentUserId, roomId }),
+    joinLiveRoom: (root, { roomId }, context) => joinLiveRoom({ userId: context.currentUserId, roomId }),
     updateGroupAssistantSettings: (root, { groupId, settings }, context) =>
       updateGroupAssistantSettings({ userId: context.currentUserId, groupId, settings }),
     updateGroupAssistantVoice: (root, { groupId, text }, context) => updateGroupAssistantVoice({ userId: context.currentUserId, groupId, text }),
