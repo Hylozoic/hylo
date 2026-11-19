@@ -8108,3 +8108,41 @@ ALTER TABLE ONLY public.live_room_transcripts
 
 ALTER TABLE ONLY public.live_room_transcripts
     ADD CONSTRAINT live_room_transcripts_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
+-- Name: live_room_previews; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.live_room_previews (
+    id bigint NOT NULL,
+    room_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    started_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+CREATE SEQUENCE public.live_room_previews_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.live_room_previews_id_seq OWNED BY public.live_room_previews.id;
+
+ALTER TABLE ONLY public.live_room_previews ALTER COLUMN id SET DEFAULT nextval('public.live_room_previews_id_seq'::regclass);
+
+ALTER TABLE ONLY public.live_room_previews
+    ADD CONSTRAINT live_room_previews_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.live_room_previews
+    ADD CONSTRAINT live_room_previews_room_id_user_id_unique UNIQUE (room_id, user_id);
+
+CREATE INDEX live_room_previews_room_id_expires_at_index ON public.live_room_previews USING btree (room_id, expires_at);
+
+ALTER TABLE ONLY public.live_room_previews
+    ADD CONSTRAINT live_room_previews_room_id_foreign FOREIGN KEY (room_id) REFERENCES public.live_rooms(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.live_room_previews
+    ADD CONSTRAINT live_room_previews_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;

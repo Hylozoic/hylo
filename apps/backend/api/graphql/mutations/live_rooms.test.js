@@ -3,8 +3,8 @@
 import factories from '../../../test/setup/factories'
 import createPost from '../../models/post/createPost'
 import updatePost from '../../models/post/updatePost'
-import { endLiveRoom, groupLiveRooms, joinLiveRoom, liveRoomForPost, liveRoomStatus, saveLiveRoomStill, setLiveCountSource, updateLiveRoomSettings } from './live_rooms'
-import { addProviderParticipant, createProviderMeeting, providerRoleDefinition, providerRoleName } from '../../../lib/liveRoomProvider'
+import { endLiveRoom, endLiveRoomPreview, groupLiveRooms, joinLiveRoom, liveRoomForPost, liveRoomStatus, previewLiveRoom, saveLiveRoomStill, setLiveCountSource, updateLiveRoomSettings } from './live_rooms'
+import { addProviderParticipant, addProviderViewer, createProviderMeeting, providerRoleDefinition, providerRoleName, providerViewerRoleDefinition } from '../../../lib/liveRoomProvider'
 
 describe('live rooms', () => {
   let steward, member, author, outsider, group, other
@@ -227,6 +227,59 @@ describe('live rooms', () => {
     await expect(saveLiveRoomStill({ userId: steward.id, roomId: audio.room.id, image: jpeg }, store)).to.be.rejectedWith(/Only a video room/)
   })
 
+  it('gives a short look into a live video room, to someone who can see its post, without them being seen', async () => {
+    const seen = {}
+    const look = (userId, roomId, extra = {}) => previewLiveRoom({ userId, roomId }, { isConfigured: () => true, addViewer: async request => { seen.viewer = request; return { token: 'viewer-token' } }, ...extra })
+    const { post, room } = await open()
+    // A look never opens a room: there has to be someone in it
+    await expect(look(member.id, room.id)).to.be.rejectedWith(/Nobody is in this room/)
+    await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps())
+    setLiveCountSource(async () => 1)
+
+    await expect(look(outsider.id, room.id)).to.be.rejectedWith(/Room not found/)
+    expect(await look(member.id, room.id)).to.deep.equal({ authToken: 'viewer-token', seconds: 120 })
+    expect(seen.viewer).to.deep.equal({ meetingId: 'meeting-1', userId: member.id })
+    // The provider now counts the person looking in as well
+    setLiveCountSource(async () => 2)
+
+    // Not again straight away, so a card left open does not watch for hours; later, yes
+    const again = await look(member.id, room.id).catch(err => err)
+    expect(again.extensions.code).to.equal('LIVE_ROOM_PREVIEW_USED')
+    expect((await look(member.id, room.id, { now: () => Date.now() + 11 * 60000 })).authToken).to.equal('viewer-token')
+    // Someone else is not held back by that
+    expect((await look(author.id, room.id)).authToken).to.equal('viewer-token')
+
+    // Someone looking in is not someone in the room: with one person in it and two looking, the
+    // provider says three and Hylo says one. A look that is over is no longer taken off.
+    setLiveCountSource(async () => 3)
+    expect((await liveRoomForPost(await Post.find(post.id))).liveCount).to.equal(1)
+    await endLiveRoomPreview({ userId: author.id, roomId: room.id })
+    expect((await liveRoomForPost(await Post.find(post.id))).liveCount).to.equal(2)
+    // Someone who was looking in and then comes into the room is counted from then on
+    await look(author.id, room.id, { now: () => Date.now() + 11 * 60000 })
+    expect((await liveRoomForPost(await Post.find(post.id))).liveCount).to.equal(1)
+    await joinLiveRoom({ userId: author.id, roomId: room.id }, deps())
+    expect((await liveRoomForPost(await Post.find(post.id))).liveCount).to.equal(2)
+    // Looks alone do not make a room live, so they cannot keep an empty room live for each other
+    setLiveCountSource(async () => 1)
+    expect(await liveRoomForPost(await Post.find(post.id))).to.include({ liveCount: 0, status: 'open' })
+    setLiveCountSource(async () => 2)
+
+    // It uses the group's minutes like anyone in the room, so it stops with them
+    await bookshelf.knex('live_room_previews').where('room_id', room.id).del()
+    process.env.USAGE_ALLOWANCE_ROOM_VIDEO_SECONDS = '0'
+    try {
+      expect((await look(member.id, room.id).catch(err => err)).extensions.code).to.equal('USAGE_LIMIT_REACHED')
+    } finally {
+      delete process.env.USAGE_ALLOWANCE_ROOM_VIDEO_SECONDS
+    }
+
+    // An audio room has nothing to look at
+    const audio = await open({ liveRoomMode: 'audio' })
+    await joinLiveRoom({ userId: steward.id, roomId: audio.room.id }, deps())
+    await expect(look(member.id, audio.room.id)).to.be.rejectedWith(/Only a video room/)
+  })
+
   it('gives an audio room a stage: hosts speak, everyone else comes in as a listener', async () => {
     await expect(open({ liveRoomSpeakers: 'stage' })).to.be.rejectedWith(/Only an audio room/)
     await expect(open({ liveRoomMode: 'audio', liveRoomSpeakers: 'podium' })).to.be.rejectedWith(/open for anyone to speak or has a stage/)
@@ -323,6 +376,22 @@ describe('live rooms', () => {
       expect(listener.permissions.media.video.can_produce).to.equal('NOT_ALLOWED')
     })
 
+    it('has a viewer who can watch and nothing else, is not shown to the room, and gets a token that runs out in minutes', async () => {
+      const viewer = providerViewerRoleDefinition()
+      expect(viewer.name).to.equal('hylo_viewer')
+      expect(viewer.permissions.media).to.deep.equal({ audio: { can_produce: 'NOT_ALLOWED' }, video: { can_produce: 'NOT_ALLOWED' }, screenshare: { can_produce: 'NOT_ALLOWED' } })
+      expect(viewer.permissions).to.include({ hidden_participant: true, show_participant_list: false, kick_participant: false, can_record: false, transcription_enabled: false })
+      expect(viewer.permissions.chat.public.can_send).to.be.false
+
+      const seen = {}
+      const joined = await addProviderViewer({ meetingId: 'm-9', userId: 7 }, { fetchImpl: fakeFetch(seen, 201, { success: true, data: { id: 'p-3', token: 'look' } }) })
+      expect(joined).to.deep.equal({ token: 'look' })
+      const { token, ...sent } = JSON.parse(seen.options.body)
+      // The provider is not given the person's name, and their time is kept apart from time in the room
+      expect(sent).to.deep.equal({ name: 'Viewer', preset_name: 'hylo_viewer', custom_participant_id: 'preview-7' })
+      expect((Date.parse(token.expires_on) - Date.now()) / 60000).to.be.within(2.9, 3.1)
+    })
+
     it('makes its roles on a provider app that has none, then lets the person in', async () => {
       const calls = []
       const fetchImpl = async (url, options) => {
@@ -336,7 +405,7 @@ describe('live rooms', () => {
       }
       const joined = await addProviderParticipant({ meetingId: 'm-9', userId: 7, name: 'Ned', role: 'participant', mode: 'audio' }, { fetchImpl })
       expect(joined.token).to.equal('join-2')
-      expect(calls.filter(call => call === 'POST /presets')).to.have.length(11)
+      expect(calls.filter(call => call === 'POST /presets')).to.have.length(12)
       expect(calls.filter(call => call === 'PATCH /presets/x1')).to.have.length(1)
       expect(calls[calls.length - 1]).to.equal('POST /meetings/m-9/participants')
     })

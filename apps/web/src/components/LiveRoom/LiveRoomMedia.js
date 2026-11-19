@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import Loading from 'components/Loading'
 import fetchPost from 'store/actions/fetchPost'
 import { cn } from 'util/index'
+import LivePreview from './LivePreview'
 import { getLocaleFromLocalStorage } from 'util/locale'
 
 // The room player brings the media SDK's glue with it, so it is loaded when someone comes in
@@ -16,7 +17,7 @@ const Comments = React.lazy(() => import('routes/PostDetail/Comments/Comments'))
  * What a live room post shows where another post would show its picture.
  *
  * On a card (`variant='card'`) it says where the room is in its life and opens
- * the post. In the opened post (`variant='detail'`) it is the way in: the room
+ * the post; a live video room is shown there, muted, for a short while. In the opened post (`variant='detail'`) it is the way in: the room
  * plays here, and its expand button makes it fill the whole view, header
  * included, with the post's comments beside it as the room's chat.
  *
@@ -95,6 +96,8 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
   }
 
   const canComeIn = status !== 'ended'
+  // On its card, a live video room is looked into: muted, for a short while (see LivePreview)
+  const looksIn = variant === 'card' && status === 'live' && !isAudio
   const act = variant === 'detail' ? () => setInRoom(true) : onOpen
 
   return (
@@ -111,7 +114,8 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
     >
       {room.stillUrl && status !== 'live' && <img src={room.stillUrl} alt='' className='absolute inset-0 w-full h-full object-cover' data-testid='live-room-still' />}
       <div className={cn('absolute inset-0 pointer-events-none', room.stillUrl && status !== 'live' ? 'bg-neutral-900/50' : 'bg-gradient-to-br from-events/35 to-transparent')} />
-      <div className='absolute top-3 left-3 flex items-center gap-2'>
+      {looksIn && <LivePreview roomId={room.id} onOpen={onOpen} />}
+      <div className='absolute top-3 left-3 flex items-center gap-2 pointer-events-none'>
         {status === 'live'
           ? (
             <span className='inline-flex items-center gap-1.5 h-6 px-2 rounded-md bg-events text-white text-xs font-bold' data-testid='live-room-live'>
@@ -119,15 +123,15 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
             </span>
             )
           : status === 'ended'
-            ? <span className='inline-flex items-center h-6 px-2 rounded-md bg-white/15 text-xs font-bold'>{t('Ended')}</span>
+            ? <span className='inline-flex items-center h-6 px-2 rounded-md bg-neutral-900/60 text-xs font-bold'>{t('Ended')}</span>
             : null}
-        <span className='inline-flex items-center gap-1.5 h-6 px-2 rounded-md bg-black/40 text-xs font-semibold'>
+        <span className='inline-flex items-center gap-1.5 h-6 px-2 rounded-md bg-neutral-900/60 text-xs font-semibold'>
           <ModeIcon className='w-3.5 h-3.5' />{isAudio ? t('Audio room') : t('Video room')}
         </span>
       </div>
-      <div className='relative flex flex-col items-center gap-3 px-4 text-center'>
-        <ModeIcon className='w-10 h-10 opacity-80' />
-        <p className='m-0 text-sm font-semibold'>{statusLine}</p>
+      <div className={cn('flex items-center px-4 text-center', looksIn ? 'absolute bottom-3 inset-x-0 justify-center gap-3 pointer-events-none [&>button]:pointer-events-auto' : 'relative flex-col gap-3')}>
+        {!looksIn && <ModeIcon className='w-10 h-10 opacity-80' />}
+        <p className={cn('m-0 text-sm font-semibold', looksIn && 'px-2 py-1 rounded-md bg-neutral-900/60')}>{statusLine}</p>
         {canComeIn && (
           <button
             type='button'

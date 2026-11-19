@@ -1,6 +1,6 @@
 /* global bookshelf, Group, GroupMembership, GroupView, Post, Responsibility, sails */
 import { GraphQLError } from 'graphql'
-import { addProviderParticipant, createProviderMeeting, getProviderLiveCount, isLiveRoomProviderConfigured } from '../../../lib/liveRoomProvider'
+import { addProviderParticipant, addProviderViewer, createProviderMeeting, getProviderLiveCount, isLiveRoomProviderConfigured } from '../../../lib/liveRoomProvider'
 import { canUse, requireAllowance } from '../../../lib/metering'
 import { signedPrivateUrl, uploadPrivateStream } from '../../../lib/uploader/storage'
 
@@ -35,6 +35,10 @@ const MAX_NAME_LENGTH = 80
 const STILL_EVERY_SECONDS = 30
 const MAX_STILL_BYTES = 600 * 1024
 const STILL_LINK_SECONDS = 3600
+// The muted look into a live room that its card gives: how long one lasts, and how long before
+// the same person is given another of the same room
+export const PREVIEW_SECONDS = 120
+const PREVIEW_AGAIN_SECONDS = 600
 
 const METER_FOR_MODE = { video: 'room_video_seconds', audio: 'room_audio_seconds' }
 
@@ -106,10 +110,8 @@ export function setLiveCountSource (source) {
   liveCounts.clear()
 }
 
-async function liveCountFor (row) {
-  // A room nobody has come into yet has no meeting at the provider, and an ended one is not asked about
-  if (!row.provider_meeting_id || row.ended_at) return 0
-  if (!liveCountSource && !isLiveRoomProviderConfigured()) return 0
+// What the provider says: everyone connected to the room's meeting, people looking in included
+async function providerCountFor (row) {
   const known = liveCounts.get(row.provider_meeting_id)
   if (known && known.until > Date.now()) return known.count
   let count = 0
@@ -122,6 +124,18 @@ async function liveCountFor (row) {
   }
   liveCounts.set(row.provider_meeting_id, { count, until: Date.now() + LIVE_COUNT_SECONDS * 1000 })
   return count
+}
+
+async function liveCountFor (row) {
+  // A room nobody has come into yet has no meeting at the provider, and an ended one is not asked about
+  if (!row.provider_meeting_id || row.ended_at) return 0
+  if (!liveCountSource && !isLiveRoomProviderConfigured()) return 0
+  const count = await providerCountFor(row)
+  if (count === 0) return 0
+  // The provider counts someone looking in from a card as a person in the room. Hylo does not:
+  // a room is live when someone is really in it, or looks would keep an empty room live for each other.
+  const [{ looking }] = await bookshelf.knex('live_room_previews').where('room_id', row.id).where('expires_at', '>', new Date()).count('id as looking')
+  return Math.max(0, count - Number(looking))
 }
 
 /**
@@ -375,6 +389,53 @@ export async function endLiveRoom ({ userId, roomId }) {
   return { success: true }
 }
 
+// A look is counted as going on for a little longer than it is allowed to last, to cover the
+// time the provider takes to notice someone has gone
+const PREVIEW_GRACE_SECONDS = 20
+
+/**
+ * A short, muted look into a live video room, for its card: { authToken, seconds }. The token
+ * joins the provider's meeting as a viewer, who is not shown to the people in the room and
+ * cannot be seen or heard. Only while someone is in the room, so a look never opens a room or
+ * keeps one going; for anyone who can see the post; and its minutes count like anyone's.
+ */
+export async function previewLiveRoom ({ userId, roomId }, deps = {}) {
+  const { row, post, group } = await roomForViewer(userId, roomId)
+  await requirePro(group)
+  requireEnabled(group)
+  if (!(deps.isConfigured || isLiveRoomProviderConfigured)()) throw new GraphQLError('Live rooms are not set up on this server')
+  if (row.mode !== 'video') throw new GraphQLError('Only a video room can be looked into')
+  if ((await statusOf(row, post)).status !== 'live') throw new GraphQLError('Nobody is in this room')
+  await requireAllowance(group.id, METER_FOR_MODE.video)
+
+  // Not again straight away, so a card that is left open does not watch for hours
+  const now = (deps.now || Date.now)()
+  const last = await bookshelf.knex('live_room_previews').where({ room_id: row.id, user_id: userId }).first('started_at')
+  if (last && now - new Date(last.started_at).getTime() < PREVIEW_AGAIN_SECONDS * 1000) {
+    throw new GraphQLError('You have just looked into this room. Open the post to come in.', { extensions: { code: 'LIVE_ROOM_PREVIEW_USED' } })
+  }
+  let viewer
+  try {
+    viewer = await (deps.addViewer || addProviderViewer)({ meetingId: row.provider_meeting_id, userId })
+  } catch (err) {
+    sails.log.error(`previewLiveRoom failed for room ${row.id}: ${err.message}`)
+    throw new GraphQLError(`The room could not be shown: ${err.message}`)
+  }
+  await bookshelf.knex.raw(
+    `insert into live_room_previews (room_id, user_id, started_at, expires_at) values (?, ?, ?, ?)
+     on conflict (room_id, user_id) do update set started_at = excluded.started_at, expires_at = excluded.expires_at`,
+    [row.id, userId, new Date(now), new Date(now + (PREVIEW_SECONDS + PREVIEW_GRACE_SECONDS) * 1000)]
+  )
+  return { authToken: viewer.token, seconds: PREVIEW_SECONDS }
+}
+
+/** The caller's look into a room is over (their card stopped it), so it is no longer taken off the room's count. */
+export async function endLiveRoomPreview ({ userId, roomId }) {
+  if (!userId || !/^[1-9][0-9]{0,18}$/.test(String(roomId))) return { success: true }
+  await bookshelf.knex('live_room_previews').where({ room_id: roomId, user_id: userId }).where('expires_at', '>', new Date()).update({ expires_at: new Date() })
+  return { success: true }
+}
+
 /**
  * Lets the caller into a room. Returns { room, authToken, role, me, … }: the token is for
  * their browser to join the provider's meeting with, as a host if they made the post or are
@@ -432,6 +493,8 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
     sails.log.error(`joinLiveRoom failed for room ${row.id}: ${err.message}`)
     throw new GraphQLError(`You could not be let into the room: ${err.message}`)
   }
+  // Someone who was looking in from the card is in the room now, and counts
+  await endLiveRoomPreview({ userId, roomId: row.id })
   return {
     room: presentRoom(row),
     authToken: participant.token,

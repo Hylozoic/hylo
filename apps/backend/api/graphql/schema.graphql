@@ -3605,6 +3605,11 @@ type Mutation {
   updateLiveRoomSettings(groupId: ID!, settings: JSON!): JSON
   # Returns { room, authToken, role, me }: authToken is for this person's browser to join the room with.
   joinLiveRoom(roomId: ID!): JSON
+  # A short, muted look into a live video room, for its card: { authToken, seconds }. The viewer is not shown
+  # to the people in the room. Refused when nobody is in the room, and for a while after a look at the same room.
+  previewLiveRoom(roomId: ID!): JSON
+  # Says the caller's look into a room is over, so it stops being left out of the room's count
+  endLiveRoomPreview(roomId: ID!): JSON
   # Start and stop recording a room. Stewards only, and only if the group has recording turned on. Return the recording.
   startLiveRoomRecording(roomId: ID!): JSON
   stopLiveRoomRecording(roomId: ID!): JSON

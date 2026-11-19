@@ -185,6 +185,42 @@ export function endLiveRoom (roomId) {
   }
 }
 
+export const PREVIEW_LIVE_ROOM = 'PREVIEW_LIVE_ROOM'
+
+/**
+ * Asks for a short, muted look into a live video room, for its card.
+ * payload.data.previewLiveRoom: { authToken, seconds }. Refused when nobody is in the room,
+ * and for a while after a look at the same room.
+ */
+export function previewLiveRoom (roomId) {
+  return {
+    type: PREVIEW_LIVE_ROOM,
+    graphql: {
+      query: `mutation PreviewLiveRoom ($roomId: ID!) {
+        previewLiveRoom(roomId: $roomId)
+      }`,
+      variables: { roomId }
+    },
+    meta: { roomId }
+  }
+}
+
+export const END_LIVE_ROOM_PREVIEW = 'END_LIVE_ROOM_PREVIEW'
+
+/** Says this person's look into a room is over, so it stops being left out of the room's count. */
+export function endLiveRoomPreview (roomId) {
+  return {
+    type: END_LIVE_ROOM_PREVIEW,
+    graphql: {
+      query: `mutation EndLiveRoomPreview ($roomId: ID!) {
+        endLiveRoomPreview(roomId: $roomId)
+      }`,
+      variables: { roomId }
+    },
+    meta: { roomId }
+  }
+}
+
 export const SAVE_LIVE_ROOM_STILL = 'SAVE_LIVE_ROOM_STILL'
 
 /** Sends a picture of a video room (a JPEG data URL) for its post to show later. For the room's hosts. */

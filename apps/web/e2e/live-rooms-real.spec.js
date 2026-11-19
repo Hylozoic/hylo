@@ -111,6 +111,35 @@ test.describe('live rooms, real provider', () => {
 
     const second = await browser.newContext({ storageState: './e2e/.auth/session.json', ...media })
     const other = await second.newPage()
+
+    // Before coming in, the second browser sees the room on its card: live, muted, and with the
+    // first person's camera really playing. The person in the room does not see them looking.
+    await page.getByTestId('room-camera').click()
+    await expect(page.getByTestId('room-camera')).toHaveAttribute('aria-pressed', 'true', uiTimeout)
+    await expect.poll(async () => {
+      await other.goto(`/groups/${GROUP_SLUG}/live-rooms`)
+      await waitPastRootSessionLoading(other)
+      return other.getByTestId('live-room-preview').count()
+    }, { timeout: 90000, intervals: [3000] }).toBe(1)
+    const preview = other.getByTestId('live-room-preview')
+    await expect(preview).toHaveAttribute('data-state', 'playing', uiTimeout)
+    await expect.poll(() => preview.locator('video').first().evaluate(video => video.videoWidth), uiTimeout).toBeGreaterThan(0)
+    expect(await preview.locator('video').first().evaluate(video => video.muted)).toBe(true)
+    await expect(other.locator('audio')).toHaveCount(0)
+    await other.screenshot({ path: 'e2e-screenshots/live-room-card-preview.png' })
+    await expect(page.getByTestId('room-tile')).toHaveCount(1)
+    await expect(page.getByTestId('live-room')).toContainText('Nobody else is here yet')
+    // The look is not counted as someone in the room
+    await other.waitForTimeout(16000)
+    const counted = await other.evaluate(async postPath => {
+      const id = postPath.split('/post/')[1]
+      const response = await fetch('/noo/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: `{ post(id: ${id}) { liveRoom } }` }) })
+      return (await response.json()).data.post.liveRoom.liveCount
+    }, new URL(roomUrl).pathname)
+    expect(counted).toBe(1)
+    await page.getByTestId('room-camera').click()
+    await expect(page.getByTestId('room-camera')).toHaveAttribute('aria-pressed', 'false', uiTimeout)
+
     await other.goto(roomUrl)
     await waitPastRootSessionLoading(other)
     await comeIn(other)

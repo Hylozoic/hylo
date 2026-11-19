@@ -21,7 +21,9 @@ const TIMEOUT_MS = 15000
  *   captions whether what this person says is turned into live captions.
  * An audio room can also have a stage: hosts speak, and everyone else comes in
  * as a 'listener' who has to ask a host before they can. Those are four more.
- * All twelve are made on the provider's app by ensureProviderRoles.
+ * One more, the viewer, is for the muted look into a live room that its card gives:
+ * it can see and hear, cannot be seen or heard, and is not shown to the people in the room.
+ * All thirteen are made on the provider's app by ensureProviderRoles.
  */
 export const LIVE_ROOM_ROLES = ['host', 'participant', 'listener']
 
@@ -108,7 +110,34 @@ export function providerRoleDefinition ({ mode, role, captions, stage = false })
   }
 }
 
+export const VIEWER_ROLE_NAME = 'hylo_viewer'
+
+/** What the provider is told a viewer may do: watch, and nothing else. */
+export function providerViewerRoleDefinition () {
+  const base = providerRoleDefinition({ mode: 'video', role: 'participant', captions: false })
+  return {
+    ...base,
+    name: VIEWER_ROLE_NAME,
+    config: { ...base.config, max_screenshare_count: 0 },
+    permissions: {
+      ...base.permissions,
+      media: {
+        audio: { can_produce: 'NOT_ALLOWED' },
+        video: { can_produce: 'NOT_ALLOWED' },
+        screenshare: { can_produce: 'NOT_ALLOWED' }
+      },
+      hidden_participant: true,
+      show_participant_list: false,
+      chat: {
+        public: { can_send: false, text: false, files: false },
+        private: { can_send: false, can_receive: false, text: false, files: false }
+      }
+    }
+  }
+}
+
 const allRoleDefinitions = () => [
+  providerViewerRoleDefinition(),
   ...['video', 'audio'].flatMap(mode =>
     ['host', 'participant'].flatMap(role => [false, true].map(captions => providerRoleDefinition({ mode, role, captions })))),
   ...['host', 'listener'].flatMap(role => [false, true].map(captions => providerRoleDefinition({ mode: 'audio', role, captions, stage: true })))
@@ -123,6 +152,8 @@ const kitUrl = path => `${API}/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/rea
 // A join token is only needed to get into the room, so it is not left valid for
 // the provider's default of 100 days. Someone already in a room is not put out when it runs out.
 const JOIN_TOKEN_HOURS = 12
+// A viewer's token is for a look that starts now
+const VIEWER_TOKEN_MINUTES = 3
 
 async function request (method, path, body, deps) {
   return (await requestWithPaging(method, path, body, deps)).data
@@ -309,6 +340,33 @@ export async function createProviderMeeting ({ title }, deps) {
   return meeting.id
 }
 
+// A provider app that has not been set up yet (scripts/setup-live-rooms.js) has none of Hylo's
+// roles: make them and try once more, so a new environment works without a manual step
+async function addWithRoles (add, deps) {
+  try {
+    return await add()
+  } catch (err) {
+    if (!/preset/i.test(err.message)) throw err
+    await ensureProviderRoles(deps)
+    return add()
+  }
+}
+
+/**
+ * Lets one person watch a meeting without being in it: nobody in the room sees them, and they
+ * cannot speak, show a camera or write. Returns { token }. Their time is recorded apart from
+ * any time they spend in the room itself (the 'preview-' in front of their id).
+ */
+export async function addProviderViewer ({ meetingId, userId }, deps) {
+  const participant = await addWithRoles(() => request('POST', `/meetings/${encodeURIComponent(meetingId)}/participants`, {
+    name: 'Viewer',
+    preset_name: VIEWER_ROLE_NAME,
+    custom_participant_id: `preview-${userId}`,
+    token: { expires_on: new Date(Date.now() + VIEWER_TOKEN_MINUTES * 60 * 1000).toISOString() }
+  }, deps), deps)
+  return { token: participant.token }
+}
+
 /**
  * Lets one person into a meeting. Returns { token, participantId }: the token
  * is what their browser joins with. `userId` is recorded with the provider as
@@ -324,15 +382,6 @@ export async function addProviderParticipant ({ meetingId, userId, name, picture
     token: { expires_on: new Date(Date.now() + JOIN_TOKEN_HOURS * 3600 * 1000).toISOString() }
   }, deps)
 
-  let participant
-  try {
-    participant = await add()
-  } catch (err) {
-    // A provider app that has not been set up yet (scripts/setup-live-rooms.js) has none of
-    // Hylo's roles: make them and try once more, so a new environment works without a manual step
-    if (!/preset/i.test(err.message)) throw err
-    await ensureProviderRoles(deps)
-    participant = await add()
-  }
+  const participant = await addWithRoles(add, deps)
   return { token: participant.token, participantId: participant.id }
 }
