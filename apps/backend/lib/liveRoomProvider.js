@@ -208,6 +208,32 @@ export async function ensureProviderRoles (deps) {
   return result
 }
 
+const presentRecording = recording => ({
+  id: recording.id,
+  // INVOKED | RECORDING | UPLOADING | UPLOADED | ERRORED | PAUSED
+  status: recording.status,
+  downloadUrl: recording.download_url || null,
+  fileSize: Number(recording.file_size) || null,
+  durationSeconds: Math.round(Number(recording.recording_duration) || 0) || null,
+  startedAt: recording.started_time || null,
+  stoppedAt: recording.stopped_time || null
+})
+
+/** Starts recording a meeting that people are in. Returns the provider's recording. */
+export async function startProviderRecording ({ meetingId }, deps) {
+  return presentRecording(await request('POST', '/recordings', { meeting_id: meetingId }, deps))
+}
+
+/** Stops a recording. The file is ready some time after (see getProviderRecording). */
+export async function stopProviderRecording ({ recordingId }, deps) {
+  return presentRecording(await request('PUT', `/recordings/${encodeURIComponent(recordingId)}`, { action: 'stop' }, deps))
+}
+
+/** A recording as the provider has it now: its status, and where to fetch the file once it is UPLOADED. */
+export async function getProviderRecording ({ recordingId }, deps) {
+  return presentRecording(await request('GET', `/recordings/${encodeURIComponent(recordingId)}`, null, deps))
+}
+
 /** Creates the provider's meeting for a room. Returns its id. */
 export async function createProviderMeeting ({ title }, deps) {
   const meeting = await request('POST', '/meetings', { title: String(title || 'Room').slice(0, 120) }, deps)

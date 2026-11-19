@@ -128,6 +128,44 @@ test.describe('live rooms, real provider', () => {
     await second.close()
   })
 
+  test('a steward records a room, and members can watch the recording afterwards', async ({ page }) => {
+    test.setTimeout(420000)
+    sql(`UPDATE groups SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{liveRooms}', '{"recording": true}'::jsonb) WHERE slug = '${GROUP_SLUG}'`)
+
+    await openRoom(page, 'Recorded session', 'video')
+    await page.getByTestId('room-camera').click()
+    await page.getByTestId('room-mic').click()
+    await expect(page.getByTestId('room-recording-on')).toHaveCount(0)
+
+    // Everyone in the room is told, from the provider's own state
+    await page.getByTestId('room-record').click()
+    await expect(page.getByTestId('room-recording-on')).toBeVisible({ timeout: 90000 })
+    await expect(page.getByTestId('live-room')).toContainText('This room is being recorded')
+    await page.screenshot({ path: 'e2e-screenshots/live-room-recording.png' })
+    await page.waitForTimeout(20000)
+    await page.getByTestId('room-record').click()
+    await expect(page.getByTestId('room-recording-on')).toHaveCount(0, { timeout: 90000 })
+    await page.getByTestId('room-leave').click()
+
+    // The file is made by the provider, then copied into Hylo's storage as a private file
+    const recording = page.getByTestId('live-room-recording').filter({ hasText: 'Recorded session' })
+    await expect(recording).toBeVisible(uiTimeout)
+    await expect(recording.getByTestId('live-room-recording-open')).toBeVisible({ timeout: 300000 })
+    await page.screenshot({ path: 'e2e-screenshots/live-room-recordings-list.png' })
+
+    // The link the server gives a member really serves the video, and the file's own address does not
+    const linkResponse = page.waitForResponse(response => (response.request().postData() || '').includes('LiveRoomRecordingUrl'))
+    const popup = page.waitForEvent('popup')
+    await recording.getByTestId('live-room-recording-open').click()
+    const { url } = (await (await linkResponse).json()).data.liveRoomRecordingUrl
+    await (await popup).close()
+    const served = await page.request.get(url, { headers: { Range: 'bytes=0-1023' } })
+    expect([200, 206]).toContain(served.status())
+    expect(served.headers()['content-type']).toContain('video')
+    const unsigned = await page.request.get(url.split('?')[0])
+    expect(unsigned.status()).toBe(403)
+  })
+
   test('an audio room shows who is speaking and who is listening', async ({ page }) => {
     await openRoom(page, 'Study hall', 'audio')
     await expect(page.getByTestId('room-camera')).toHaveCount(0)

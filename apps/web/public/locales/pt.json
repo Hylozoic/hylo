@@ -3899,5 +3899,15 @@
   "Transcript": "Transcrição",
   "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.": "A transcrição começa quando alguém fala. Ela aparece enquanto você está na sala e não é salva.",
   "Live captions": "Legendas ao vivo",
-  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "O que é dito em uma sala aparece como texto enquanto as pessoas falam, e em uma transcrição ao lado da sala. Nada é salvo. As legendas usam os minutos de legendas do seu grupo."
+  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "O que é dito em uma sala aparece como texto enquanto as pessoas falam, e em uma transcrição ao lado da sala. Nada é salvo. As legendas usam os minutos de legendas do seu grupo.",
+  "This room is being recorded": "Esta sala está sendo gravada",
+  "Recording": "Gravando",
+  "Record": "Gravar",
+  "Stop recording": "Parar gravação",
+  "Recordings": "Gravações",
+  "Watch": "Assistir",
+  "Recording now": "Gravando agora",
+  "Getting it ready…": "Preparando…",
+  "Stewards can record rooms": "Os stewards podem gravar salas",
+  "Everyone in the room is shown that it is being recorded. Recordings can be watched by members of this group only, and count toward your group’s recording minutes and storage.": "Todas as pessoas na sala veem que ela está sendo gravada. As gravações só podem ser assistidas por membros deste grupo e contam para os minutos de gravação e o armazenamento do seu grupo."
 }

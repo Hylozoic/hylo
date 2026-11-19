@@ -3900,5 +3900,15 @@
   "Transcript": "Transcription",
   "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.": "La transcription commence quand quelqu'un parle. Elle s'affiche tant que vous êtes dans le salon et n'est pas enregistrée.",
   "Live captions": "Sous-titres en direct",
-  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "Ce qui est dit dans un salon s'affiche en texte pendant que les personnes parlent, et dans une transcription à côté du salon. Rien n'est enregistré. Les sous-titres utilisent les minutes de sous-titres de votre groupe."
+  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "Ce qui est dit dans un salon s'affiche en texte pendant que les personnes parlent, et dans une transcription à côté du salon. Rien n'est enregistré. Les sous-titres utilisent les minutes de sous-titres de votre groupe.",
+  "This room is being recorded": "Ce salon est en cours d'enregistrement",
+  "Recording": "Enregistrement",
+  "Record": "Enregistrer",
+  "Stop recording": "Arrêter l'enregistrement",
+  "Recordings": "Enregistrements",
+  "Watch": "Regarder",
+  "Recording now": "Enregistrement en cours",
+  "Getting it ready…": "Préparation…",
+  "Stewards can record rooms": "Les stewards peuvent enregistrer les salons",
+  "Everyone in the room is shown that it is being recorded. Recordings can be watched by members of this group only, and count toward your group’s recording minutes and storage.": "Toutes les personnes présentes voient que le salon est enregistré. Seuls les membres de ce groupe peuvent regarder les enregistrements, qui comptent dans les minutes d'enregistrement et le stockage de votre groupe."
 }

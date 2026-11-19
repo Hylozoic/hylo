@@ -25,6 +25,69 @@ export function fetchGroupLiveRooms (groupId) {
 }
 
 export const UPDATE_LIVE_ROOM_SETTINGS = 'UPDATE_LIVE_ROOM_SETTINGS'
+export const START_LIVE_ROOM_RECORDING = 'START_LIVE_ROOM_RECORDING'
+export const STOP_LIVE_ROOM_RECORDING = 'STOP_LIVE_ROOM_RECORDING'
+export const FETCH_GROUP_LIVE_ROOM_RECORDINGS = 'FETCH_GROUP_LIVE_ROOM_RECORDINGS'
+export const FETCH_LIVE_ROOM_RECORDING_URL = 'FETCH_LIVE_ROOM_RECORDING_URL'
+
+/** Starts recording a room (stewards). payload.data.startLiveRoomRecording is the recording. */
+export function startLiveRoomRecording (roomId) {
+  return {
+    type: START_LIVE_ROOM_RECORDING,
+    graphql: {
+      query: `mutation StartLiveRoomRecording ($roomId: ID!) {
+        startLiveRoomRecording(roomId: $roomId)
+      }`,
+      variables: { roomId }
+    },
+    meta: { roomId }
+  }
+}
+
+/** Stops recording a room (stewards). */
+export function stopLiveRoomRecording (roomId) {
+  return {
+    type: STOP_LIVE_ROOM_RECORDING,
+    graphql: {
+      query: `mutation StopLiveRoomRecording ($roomId: ID!) {
+        stopLiveRoomRecording(roomId: $roomId)
+      }`,
+      variables: { roomId }
+    },
+    meta: { roomId }
+  }
+}
+
+/**
+ * payload.data.groupLiveRoomRecordings: { canRecord,
+ *   recordings: [{ id, roomId, roomName, status, startedAt, durationSeconds, fileSize, startedBy }] }
+ */
+export function fetchGroupLiveRoomRecordings (groupId) {
+  return {
+    type: FETCH_GROUP_LIVE_ROOM_RECORDINGS,
+    graphql: {
+      query: `query GroupLiveRoomRecordings ($groupId: ID!) {
+        groupLiveRoomRecordings(groupId: $groupId)
+      }`,
+      variables: { groupId }
+    },
+    meta: { groupId }
+  }
+}
+
+/** A link to a recording that works for an hour. payload.data.liveRoomRecordingUrl: { url, expiresInSeconds } */
+export function fetchLiveRoomRecordingUrl (recordingId) {
+  return {
+    type: FETCH_LIVE_ROOM_RECORDING_URL,
+    graphql: {
+      query: `query LiveRoomRecordingUrl ($recordingId: ID!) {
+        liveRoomRecordingUrl(recordingId: $recordingId)
+      }`,
+      variables: { recordingId }
+    },
+    meta: { recordingId }
+  }
+}
 
 /**
  * Saves some or all of a group's room settings ({ enabled, starters }); stewards only.

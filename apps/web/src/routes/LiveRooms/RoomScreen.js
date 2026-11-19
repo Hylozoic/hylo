@@ -3,10 +3,10 @@ import React, { useCallback, useEffect, useReducer, useRef, useState } from 'rea
 import { useDispatch } from 'react-redux'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Captions, Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
+import { Captions, Circle, Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
 import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
-import { joinLiveRoom } from 'store/actions/liveRooms'
+import { joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
 
 /**
@@ -26,7 +26,7 @@ function useMeetingUpdates (meeting) {
   const [, bump] = useReducer(count => count + 1, 0)
   useEffect(() => {
     if (!meeting) return
-    const sources = [meeting.self, meeting.participants, meeting.participants?.joined, meeting.chat, meeting.meta].filter(Boolean)
+    const sources = [meeting.self, meeting.participants, meeting.participants?.joined, meeting.chat, meeting.meta, meeting.recording].filter(Boolean)
     sources.forEach(source => source.addListener('*', bump))
     return () => sources.forEach(source => source.removeListener('*', bump))
   }, [meeting])
@@ -151,9 +151,14 @@ function useLiveCaptions (meeting, enabled) {
   return { lines, current }
 }
 
-function Room ({ meeting, room, group, captionsAvailable, onLeave }) {
+function Room ({ meeting, room, group, captionsAvailable, canRecord, onLeave }) {
   const { t } = useTranslation()
+  const dispatch = useDispatch()
   useMeetingUpdates(meeting)
+  // Whether the room is being recorded comes from the provider, so everyone in it sees the same thing
+  const recordingState = meeting.recording?.recordingState
+  const isRecording = recordingState === 'RECORDING' || recordingState === 'STARTING'
+  const [recordingBusy, setRecordingBusy] = useState(false)
   const [speakerId, setSpeakerId] = useState(null)
   const [panel, setPanel] = useState('chat')
   const [showCaptions, setShowCaptions] = useState(captionsAvailable)
@@ -234,6 +239,19 @@ function Room ({ meeting, room, group, captionsAvailable, onLeave }) {
     }
   }
 
+  // Everyone is told when recording starts, and when they come into a room already being recorded
+  useEffect(() => {
+    if (isRecording) setNotice(t('This room is being recorded'))
+  }, [isRecording, t])
+
+  const toggleRecording = async () => {
+    if (recordingBusy) return
+    setRecordingBusy(true)
+    const response = await dispatch(isRecording ? stopLiveRoomRecording(room.id) : startLiveRoomRecording(room.id))
+    setRecordingBusy(false)
+    if (response?.error) setNotice(response?.payload?.message || t('Something went wrong. Please try again.'))
+  }
+
   const onBlocked = useCallback(() => setSoundBlocked(true), [])
   const unblockSound = () => {
     document.querySelectorAll('[data-room-audio] audio').forEach(element => element.play().catch(() => {}))
@@ -264,8 +282,13 @@ function Room ({ meeting, room, group, captionsAvailable, onLeave }) {
               {room.topic ? ` · ${room.topic}` : ''}
             </p>
           </div>
+          {isRecording && (
+            <span className='ml-auto inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-accent text-white text-xs font-bold shrink-0' role='status' data-testid='room-recording-on'>
+              <span className='w-2 h-2 rounded-full bg-white animate-pulse' />{t('Recording')}
+            </span>
+          )}
           {captionsAvailable && (
-            <span className='ml-auto inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-foreground/20 bg-card text-xs font-semibold text-foreground/75 shrink-0' data-testid='room-captions-on'>
+            <span className={cn(!isRecording && 'ml-auto', 'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-foreground/20 bg-card text-xs font-semibold text-foreground/75 shrink-0')} data-testid='room-captions-on'>
               <Captions className='w-3.5 h-3.5' />{t('Captions on')}
             </span>
           )}
@@ -384,6 +407,16 @@ function Room ({ meeting, room, group, captionsAvailable, onLeave }) {
               onClick={() => setShowCaptions(shown => !shown)}
             />
           )}
+          {canRecord && (
+            <ControlButton
+              icon={Circle}
+              label={isRecording ? t('Stop recording') : t('Record')}
+              active={isRecording}
+              disabled={recordingBusy}
+              testId='room-record'
+              onClick={toggleRecording}
+            />
+          )}
           <span className='w-4' />
           <ControlButton icon={PhoneOff} label={t('Leave')} danger testId='room-leave' onClick={onLeave} />
         </div>
@@ -466,6 +499,7 @@ export default function RoomScreen ({ group, roomId }) {
   const [meeting, setMeeting] = useState(null)
   const [room, setRoom] = useState(null)
   const [captionsAvailable, setCaptionsAvailable] = useState(false)
+  const [canRecord, setCanRecord] = useState(false)
   const [status, setStatus] = useState({ state: 'joining' })
   const [attempt, setAttempt] = useState(0)
   const roomsUrl = groupUrl(group.slug, 'rooms')
@@ -498,6 +532,7 @@ export default function RoomScreen ({ group, roomId }) {
       client.self.on('roomLeft', onRoomLeft)
       setRoom(joined.room)
       setCaptionsAvailable(!!joined.captions)
+      setCanRecord(!!joined.canRecord)
       setMeeting(client)
       setStatus({ state: 'joined' })
     })().catch(err => {
@@ -518,7 +553,7 @@ export default function RoomScreen ({ group, roomId }) {
     navigate(roomsUrl)
   }, [meeting, navigate, roomsUrl])
 
-  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} group={group} captionsAvailable={captionsAvailable} onLeave={leave} />
+  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} group={group} captionsAvailable={captionsAvailable} canRecord={canRecord} onLeave={leave} />
 
   const leftMessage = {
     kicked: t('You were removed from the room.'),

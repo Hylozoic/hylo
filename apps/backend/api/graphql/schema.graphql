@@ -115,6 +115,13 @@ type Query {
   # or when the stewards have turned rooms off.
   groupLiveRooms(groupId: ID!): JSON
 
+  # A group's room recordings, newest first, for its members: { canRecord,
+  # recordings: [{ id, roomId, roomName, status, startedAt, stoppedAt, durationSeconds, fileSize, startedBy }] }.
+  groupLiveRoomRecordings(groupId: ID!): JSON
+
+  # A link to one recording, for a member of its group: { url, expiresInSeconds }. The file is private; the link works for an hour.
+  liveRoomRecordingUrl(recordingId: ID!): JSON
+
   # Check if a user has access to content
   checkContentAccess(
     userId: ID!,
@@ -3580,6 +3587,9 @@ type Mutation {
   updateLiveRoomSettings(groupId: ID!, settings: JSON!): JSON
   # Returns { room, authToken, role, me }: authToken is for this person's browser to join the room with.
   joinLiveRoom(roomId: ID!): JSON
+  # Start and stop recording a room. Stewards only, and only if the group has recording turned on. Return the recording.
+  startLiveRoomRecording(roomId: ID!): JSON
+  stopLiveRoomRecording(roomId: ID!): JSON
   # Saves the assistant's settings: { enabled, followUps, shareLoad, summarize, answerMembers, readMembers, readableGroupIds }.
   # Fields left out keep their value. Returns the same shape as the groupAssistant query.
   updateGroupAssistantSettings(groupId: ID!, settings: JSON!): JSON

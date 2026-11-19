@@ -44,7 +44,8 @@ const requirePro = async group => {
 
 export const LIVE_ROOM_STARTERS = ['stewards', 'members']
 // captions: what people say in a room is shown as live captions (and costs caption time)
-export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: true }
+// recording: stewards may record a room (everyone in it is told); off until a steward turns it on
+export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: true, recording: false }
 
 /** A group's room settings with every field present and valid; anything else falls back to its default. */
 export function liveRoomSettings (group) {
@@ -53,7 +54,8 @@ export function liveRoomSettings (group) {
   return {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : LIVE_ROOM_DEFAULTS.enabled,
     starters: LIVE_ROOM_STARTERS.includes(input.starters) ? input.starters : LIVE_ROOM_DEFAULTS.starters,
-    captions: typeof input.captions === 'boolean' ? input.captions : LIVE_ROOM_DEFAULTS.captions
+    captions: typeof input.captions === 'boolean' ? input.captions : LIVE_ROOM_DEFAULTS.captions,
+    recording: typeof input.recording === 'boolean' ? input.recording : LIVE_ROOM_DEFAULTS.recording
   }
 }
 
@@ -110,9 +112,10 @@ export async function updateLiveRoomSettings ({ userId, groupId, settings }) {
   if (input.enabled !== undefined && typeof input.enabled !== 'boolean') throw new GraphQLError('Invalid room settings: enabled must be true or false')
   if (input.starters !== undefined && !LIVE_ROOM_STARTERS.includes(input.starters)) throw new GraphQLError(`Invalid room settings: starters must be one of ${LIVE_ROOM_STARTERS.join(', ')}`)
   if (input.captions !== undefined && typeof input.captions !== 'boolean') throw new GraphQLError('Invalid room settings: captions must be true or false')
+  if (input.recording !== undefined && typeof input.recording !== 'boolean') throw new GraphQLError('Invalid room settings: recording must be true or false')
 
   const next = { ...liveRoomSettings(group) }
-  for (const key of ['enabled', 'starters', 'captions']) {
+  for (const key of ['enabled', 'starters', 'captions', 'recording']) {
     if (input[key] !== undefined) next[key] = input[key]
   }
   // Only this key, in one statement, so a concurrent change to another setting is not overwritten
@@ -208,5 +211,13 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
     sails.log.error(`joinLiveRoom failed for room ${row.id}: ${err.message}`)
     throw new GraphQLError(`You could not be let into the room: ${err.message}`)
   }
-  return { room: presentRoom(row), authToken: participant.token, role, captions, me: { id: String(userId), name: user?.name || '' } }
+  return {
+    room: presentRoom(row),
+    authToken: participant.token,
+    role,
+    captions,
+    // Whether this person is offered the record button; the server checks again when they press it
+    canRecord: role === 'host' && liveRoomSettings(group).recording,
+    me: { id: String(userId), name: user?.name || '' }
+  }
 }

@@ -3899,5 +3899,15 @@
   "Transcript": "ट्रांसक्रिप्ट",
   "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.": "जब कोई बोलता है तब ट्रांसक्रिप्ट शुरू होती है। यह आपके रूम में रहने तक दिखती है और सहेजी नहीं जाती।",
   "Live captions": "लाइव कैप्शन",
-  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "रूम में जो कहा जाता है वह बोलते समय टेक्स्ट के रूप में और रूम के बगल में ट्रांसक्रिप्ट में दिखता है। यह सहेजा नहीं जाता। कैप्शन आपके समूह के कैप्शन मिनट इस्तेमाल करते हैं।"
+  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "रूम में जो कहा जाता है वह बोलते समय टेक्स्ट के रूप में और रूम के बगल में ट्रांसक्रिप्ट में दिखता है। यह सहेजा नहीं जाता। कैप्शन आपके समूह के कैप्शन मिनट इस्तेमाल करते हैं।",
+  "This room is being recorded": "यह रूम रिकॉर्ड हो रहा है",
+  "Recording": "रिकॉर्डिंग",
+  "Record": "रिकॉर्ड करें",
+  "Stop recording": "रिकॉर्डिंग बंद करें",
+  "Recordings": "रिकॉर्डिंग",
+  "Watch": "देखें",
+  "Recording now": "अभी रिकॉर्ड हो रहा है",
+  "Getting it ready…": "तैयार किया जा रहा है…",
+  "Stewards can record rooms": "स्टीवर्ड्स रूम रिकॉर्ड कर सकते हैं",
+  "Everyone in the room is shown that it is being recorded. Recordings can be watched by members of this group only, and count toward your group’s recording minutes and storage.": "रूम में मौजूद सभी को दिखता है कि रिकॉर्डिंग हो रही है। रिकॉर्डिंग केवल इस समूह के सदस्य देख सकते हैं, और ये आपके समूह के रिकॉर्डिंग मिनट और स्टोरेज में गिनी जाती हैं।"
 }

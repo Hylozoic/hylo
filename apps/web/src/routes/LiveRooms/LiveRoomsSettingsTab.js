@@ -125,6 +125,16 @@ export default function LiveRoomsSettingsTab ({ group }) {
           </label>
         )}
 
+        {settings.enabled && (
+          <label className='flex items-center justify-between gap-4 rounded-lg border-2 border-foreground/15 bg-card p-3'>
+            <span className='min-w-0'>
+              <span className='block text-sm font-semibold text-foreground'>{t('Stewards can record rooms')}</span>
+              <span className='block text-xs text-foreground/60'>{t('Everyone in the room is shown that it is being recorded. Recordings can be watched by members of this group only, and count toward your group’s recording minutes and storage.')}</span>
+            </span>
+            <Switch checked={!!settings.recording} onCheckedChange={recording => save({ recording })} disabled={saving} data-testid='live-rooms-recording' aria-label={t('Stewards can record rooms')} />
+          </label>
+        )}
+
         <Link to={groupUrl(group.slug, 'rooms')} className='self-start text-sm font-bold text-selected'>
           {t('Go to your rooms')}
         </Link>

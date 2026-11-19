@@ -8001,3 +8001,56 @@ ALTER TABLE ONLY public.live_rooms
 
 ALTER TABLE ONLY public.live_rooms
     ADD CONSTRAINT live_rooms_created_by_id_foreign FOREIGN KEY (created_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: live_room_recordings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.live_room_recordings (
+    id bigint NOT NULL,
+    room_id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    provider_recording_id character varying(128) NOT NULL,
+    status character varying(16) DEFAULT 'recording'::character varying NOT NULL,
+    storage_key text,
+    mimetype character varying(64),
+    file_size bigint,
+    duration_seconds integer,
+    started_by_id bigint,
+    started_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    stopped_at timestamp with time zone,
+    error text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.live_room_recordings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.live_room_recordings_id_seq OWNED BY public.live_room_recordings.id;
+
+ALTER TABLE ONLY public.live_room_recordings ALTER COLUMN id SET DEFAULT nextval('public.live_room_recordings_id_seq'::regclass);
+
+ALTER TABLE ONLY public.live_room_recordings
+    ADD CONSTRAINT live_room_recordings_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.live_room_recordings
+    ADD CONSTRAINT live_room_recordings_provider_recording_id_unique UNIQUE (provider_recording_id);
+
+CREATE INDEX live_room_recordings_group_id_status_index ON public.live_room_recordings USING btree (group_id, status);
+
+CREATE INDEX live_room_recordings_room_id_status_index ON public.live_room_recordings USING btree (room_id, status);
+
+ALTER TABLE ONLY public.live_room_recordings
+    ADD CONSTRAINT live_room_recordings_room_id_foreign FOREIGN KEY (room_id) REFERENCES public.live_rooms(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.live_room_recordings
+    ADD CONSTRAINT live_room_recordings_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.live_room_recordings
+    ADD CONSTRAINT live_room_recordings_started_by_id_foreign FOREIGN KEY (started_by_id) REFERENCES public.users(id) ON DELETE SET NULL;

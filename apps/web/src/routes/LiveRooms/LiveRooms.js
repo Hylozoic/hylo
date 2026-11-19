@@ -7,7 +7,7 @@ import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
 import { LIVE_ROOMS } from 'config/featureFlags'
 import { useViewHeader } from 'contexts/ViewHeaderContext'
-import { closeLiveRoom, createLiveRoom, fetchGroupLiveRooms } from 'store/actions/liveRooms'
+import { closeLiveRoom, createLiveRoom, fetchGroupLiveRoomRecordings, fetchGroupLiveRooms, fetchLiveRoomRecordingUrl } from 'store/actions/liveRooms'
 import { hasFeature } from 'store/models/Me'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import getMe from 'store/selectors/getMe'
@@ -70,6 +70,72 @@ function OpenRoomForm ({ groupId, onOpened }) {
       </div>
       {error && <p className='m-0 text-sm text-accent' role='alert'>{error}</p>}
     </form>
+  )
+}
+
+const formatDuration = seconds => {
+  const minutes = Math.floor((seconds || 0) / 60)
+  return `${minutes}:${String((seconds || 0) % 60).padStart(2, '0')}`
+}
+const formatSize = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round((bytes || 0) / 1e6))} MB`
+
+// The group's recordings. Each is a private file: opening one asks the server for a link that works for an hour.
+function Recordings ({ group }) {
+  const dispatch = useDispatch()
+  const { t } = useTranslation()
+  const [recordings, setRecordings] = useState(null)
+  const [error, setError] = useState(null)
+  const groupId = group.id
+
+  const load = useCallback(async () => {
+    const response = await dispatch(fetchGroupLiveRoomRecordings(groupId))
+    const result = response?.payload?.data?.groupLiveRoomRecordings
+    if (!response?.error && result) setRecordings(result.recordings)
+  }, [dispatch, groupId])
+
+  useEffect(() => { load() }, [load])
+
+  // A recording that is still being made ready is checked again until it is
+  const waiting = (recordings || []).some(recording => recording.status !== 'ready')
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setInterval(load, 15000)
+    return () => clearInterval(timer)
+  }, [waiting, load])
+
+  const open = async recording => {
+    setError(null)
+    const response = await dispatch(fetchLiveRoomRecordingUrl(recording.id))
+    const url = response?.payload?.data?.liveRoomRecordingUrl?.url
+    if (response?.error || !url) return setError(response?.payload?.message || t('Something went wrong. Please try again.'))
+    window.open(url, '_blank', 'noopener')
+  }
+
+  if (!recordings || recordings.length === 0) return null
+
+  return (
+    <div data-testid='live-room-recordings'>
+      <h2 className='m-0 mb-2 text-sm font-bold text-foreground'>{t('Recordings')}</h2>
+      <div className='flex flex-col gap-2'>
+        {recordings.map(recording => (
+          <div key={recording.id} className='flex items-center gap-3 rounded-lg border-2 border-foreground/15 bg-card p-3' data-testid='live-room-recording'>
+            <span className='grid place-items-center w-9 h-9 rounded-lg bg-foreground/10 text-foreground/70 shrink-0'><Video className='w-4 h-4' /></span>
+            <span className='min-w-0 flex-1'>
+              <span className='block text-sm font-bold text-foreground truncate'>{recording.roomName}</span>
+              <span className='block text-xs text-foreground/60 truncate'>
+                {new Date(recording.startedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                {recording.status === 'ready' && recording.durationSeconds ? ` · ${formatDuration(recording.durationSeconds)}` : ''}
+                {recording.status === 'ready' && recording.fileSize ? ` · ${formatSize(recording.fileSize)}` : ''}
+              </span>
+            </span>
+            {recording.status === 'ready'
+              ? <button type='button' onClick={() => open(recording)} className='h-9 px-4 rounded-md border-2 border-foreground/20 text-sm font-bold text-foreground hover:border-foreground/50' data-testid='live-room-recording-open'>{t('Watch')}</button>
+              : <span className='text-xs font-semibold text-foreground/60' data-testid='live-room-recording-pending'>{recording.status === 'recording' ? t('Recording now') : t('Getting it ready…')}</span>}
+          </div>
+        ))}
+      </div>
+      {error && <p className='m-0 mt-2 text-sm text-accent' role='alert'>{error}</p>}
+    </div>
   )
 }
 
@@ -150,6 +216,7 @@ function RoomsList ({ group }) {
       ))}
 
       {state.configured && state.canOpen && <OpenRoomForm groupId={groupId} onOpened={load} />}
+      {state.hasPro && <Recordings group={group} />}
       {error && <p className='m-0 text-sm text-accent' role='alert'>{error}</p>}
     </div>
   )
