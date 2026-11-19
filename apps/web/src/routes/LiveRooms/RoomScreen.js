@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useReducer, useRef, useState } from 'rea
 import { useDispatch } from 'react-redux'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
+import { Captions, Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
 import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
 import { joinLiveRoom } from 'store/actions/liveRooms'
@@ -127,11 +127,39 @@ function ControlButton ({ icon: Icon, label, onClick, active, danger, disabled, 
   )
 }
 
-function Room ({ meeting, room, group, onLeave }) {
+const MAX_TRANSCRIPT_LINES = 200
+
+// What is being said, as the provider turns it into text: the finished lines,
+// and the line someone is in the middle of. Nothing here is saved.
+function useLiveCaptions (meeting, enabled) {
+  const [lines, setLines] = useState([])
+  const [current, setCurrent] = useState(null)
+  useEffect(() => {
+    const ai = meeting.ai
+    if (!enabled || !ai?.on) return
+    const onTranscript = data => {
+      const text = (data?.transcript || '').trim()
+      if (!text) return
+      const line = { id: data.id || `${data.peerId}-${Date.now()}`, name: data.name || '', userId: data.userId, text }
+      if (data.isPartialTranscript) return setCurrent(line)
+      setCurrent(null)
+      setLines(previous => [...previous.filter(item => item.id !== line.id), line].slice(-MAX_TRANSCRIPT_LINES))
+    }
+    ai.on('transcript', onTranscript)
+    return () => ai.removeListener('transcript', onTranscript)
+  }, [meeting, enabled])
+  return { lines, current }
+}
+
+function Room ({ meeting, room, group, captionsAvailable, onLeave }) {
   const { t } = useTranslation()
   useMeetingUpdates(meeting)
   const [speakerId, setSpeakerId] = useState(null)
   const [panel, setPanel] = useState('chat')
+  const [showCaptions, setShowCaptions] = useState(captionsAvailable)
+  const { lines: transcript, current: speaking } = useLiveCaptions(meeting, captionsAvailable)
+  const caption = speaking || transcript[transcript.length - 1]
+  const transcriptLines = speaking ? [...transcript, speaking] : transcript
   const [draft, setDraft] = useState('')
   const [notice, setNotice] = useState(t('You joined muted'))
   const [soundBlocked, setSoundBlocked] = useState(false)
@@ -171,7 +199,16 @@ function Room ({ meeting, room, group, onLeave }) {
 
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
-  }, [messages.length, panel])
+  }, [messages.length, transcript.length, panel])
+
+  // A caption stays up for a few seconds after it was said, then clears
+  const [captionShown, setCaptionShown] = useState(null)
+  useEffect(() => {
+    if (!caption) return
+    setCaptionShown(caption)
+    const timer = setTimeout(() => setCaptionShown(null), 6000)
+    return () => clearTimeout(timer)
+  }, [caption])
 
   const toggle = useCallback(async action => {
     if (busy) return
@@ -227,6 +264,11 @@ function Room ({ meeting, room, group, onLeave }) {
               {room.topic ? ` · ${room.topic}` : ''}
             </p>
           </div>
+          {captionsAvailable && (
+            <span className='ml-auto inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-foreground/20 bg-card text-xs font-semibold text-foreground/75 shrink-0' data-testid='room-captions-on'>
+              <Captions className='w-3.5 h-3.5' />{t('Captions on')}
+            </span>
+          )}
         </div>
 
         <div className='relative flex-1 min-h-0 overflow-auto p-4'>
@@ -283,6 +325,14 @@ function Room ({ meeting, room, group, onLeave }) {
             </div>
           )}
 
+          {showCaptions && captionShown && (
+            <div className='sticky bottom-0 mt-4 flex justify-center pointer-events-none' aria-live='polite' data-testid='room-caption'>
+              <p className='m-0 max-w-2xl rounded-lg bg-neutral-900/85 text-white text-sm leading-snug px-3.5 py-2'>
+                <b>{captionShown.name.split(' ')[0]}:</b> {captionShown.text}
+              </p>
+            </div>
+          )}
+
           {notice && (
             <div role='status' className='absolute top-3 left-1/2 -translate-x-1/2 max-w-[90%] rounded-full bg-card border border-foreground/20 px-4 py-1.5 text-xs font-semibold shadow'>
               {notice}
@@ -325,6 +375,15 @@ function Room ({ meeting, room, group, onLeave }) {
               onClick={() => toggle(() => self.screenShareEnabled ? self.disableScreenShare() : self.enableScreenShare())}
             />
           )}
+          {captionsAvailable && (
+            <ControlButton
+              icon={Captions}
+              label={t('Captions')}
+              active={showCaptions}
+              testId='room-captions'
+              onClick={() => setShowCaptions(shown => !shown)}
+            />
+          )}
           <span className='w-4' />
           <ControlButton icon={PhoneOff} label={t('Leave')} danger testId='room-leave' onClick={onLeave} />
         </div>
@@ -332,7 +391,7 @@ function Room ({ meeting, room, group, onLeave }) {
 
       <div className='w-full md:w-80 shrink-0 md:border-l border-t md:border-t-0 border-foreground/10 flex flex-col min-h-0 max-h-[45vh] md:max-h-none bg-card/40'>
         <div className='flex gap-1 p-2 border-b border-foreground/10'>
-          {[['chat', t('Chat')], ['people', t('People')]].map(([id, label]) => (
+          {[...(captionsAvailable ? [['transcript', t('Transcript')]] : []), ['chat', t('Chat')], ['people', t('People')]].map(([id, label]) => (
             <button
               key={id}
               type='button'
@@ -345,6 +404,14 @@ function Room ({ meeting, room, group, onLeave }) {
           ))}
         </div>
         <div ref={listRef} className='flex-1 min-h-0 overflow-y-auto p-3'>
+          {panel === 'transcript' && (transcriptLines.length > 0
+            ? transcriptLines.map(line => (
+              <div key={line.id} className='mb-3' data-testid='room-transcript-line'>
+                <p className='m-0 text-xs font-bold text-foreground/85'>{line.userId === self.userId ? t('You') : line.name}</p>
+                <p className={cn('m-0 text-sm break-words', line === speaking ? 'text-foreground/55' : 'text-foreground/80')}>{line.text}</p>
+              </div>
+            ))
+            : <p className='m-0 text-sm text-foreground/55'>{t('The transcript starts when someone speaks. It is shown while you are in the room and is not saved.')}</p>)}
           {panel === 'chat' && (messages.length > 0
             ? messages.map(message => (
               <div key={message.id} className='mb-3' data-testid='room-message'>
@@ -398,6 +465,7 @@ export default function RoomScreen ({ group, roomId }) {
   const { t } = useTranslation()
   const [meeting, setMeeting] = useState(null)
   const [room, setRoom] = useState(null)
+  const [captionsAvailable, setCaptionsAvailable] = useState(false)
   const [status, setStatus] = useState({ state: 'joining' })
   const [attempt, setAttempt] = useState(0)
   const roomsUrl = groupUrl(group.slug, 'rooms')
@@ -429,6 +497,7 @@ export default function RoomScreen ({ group, roomId }) {
       if (cancelled) return leaveQuietly()
       client.self.on('roomLeft', onRoomLeft)
       setRoom(joined.room)
+      setCaptionsAvailable(!!joined.captions)
       setMeeting(client)
       setStatus({ state: 'joined' })
     })().catch(err => {
@@ -449,7 +518,7 @@ export default function RoomScreen ({ group, roomId }) {
     navigate(roomsUrl)
   }, [meeting, navigate, roomsUrl])
 
-  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} group={group} onLeave={leave} />
+  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} group={group} captionsAvailable={captionsAvailable} onLeave={leave} />
 
   const leftMessage = {
     kicked: t('You were removed from the room.'),

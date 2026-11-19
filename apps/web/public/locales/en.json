@@ -3890,5 +3890,11 @@
   "Anyone in the group can open a room.": "Anyone in the group can open a room.",
   "Go to your rooms": "Go to your rooms",
   "Live rooms are turned off for this group.": "Live rooms are turned off for this group.",
-  "Room settings": "Room settings"
+  "Room settings": "Room settings",
+  "Captions": "Captions",
+  "Captions on": "Captions on",
+  "Transcript": "Transcript",
+  "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.": "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.",
+  "Live captions": "Live captions",
+  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes."
 }

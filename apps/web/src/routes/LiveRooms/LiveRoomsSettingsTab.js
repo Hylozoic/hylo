@@ -115,6 +115,16 @@ export default function LiveRoomsSettingsTab ({ group }) {
           </div>
         )}
 
+        {settings.enabled && (
+          <label className='flex items-center justify-between gap-4 rounded-lg border-2 border-foreground/15 bg-card p-3'>
+            <span className='min-w-0'>
+              <span className='block text-sm font-semibold text-foreground'>{t('Live captions')}</span>
+              <span className='block text-xs text-foreground/60'>{t('What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.')}</span>
+            </span>
+            <Switch checked={!!settings.captions} onCheckedChange={captions => save({ captions })} disabled={saving} data-testid='live-rooms-captions' aria-label={t('Live captions')} />
+          </label>
+        )}
+
         <Link to={groupUrl(group.slug, 'rooms')} className='self-start text-sm font-bold text-selected'>
           {t('Go to your rooms')}
         </Link>

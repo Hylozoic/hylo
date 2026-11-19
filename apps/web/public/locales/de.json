@@ -3893,5 +3893,11 @@
   "Anyone in the group can open a room.": "Alle in der Gruppe können einen Raum eröffnen.",
   "Go to your rooms": "Zu euren Räumen",
   "Live rooms are turned off for this group.": "Live-Räume sind für diese Gruppe ausgeschaltet.",
-  "Room settings": "Raum-Einstellungen"
+  "Room settings": "Raum-Einstellungen",
+  "Captions": "Untertitel",
+  "Captions on": "Untertitel an",
+  "Transcript": "Transkript",
+  "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.": "Das Transkript beginnt, sobald jemand spricht. Es wird angezeigt, solange du im Raum bist, und nicht gespeichert.",
+  "Live captions": "Live-Untertitel",
+  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "Was in einem Raum gesagt wird, erscheint beim Sprechen als Text und in einem Transkript neben dem Raum. Es wird nicht gespeichert. Untertitel verbrauchen die Untertitel-Minuten deiner Gruppe."
 }

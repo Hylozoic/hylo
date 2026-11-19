@@ -1,7 +1,7 @@
 /* global bookshelf, Group, GroupMembership, Responsibility, sails */
 import { GraphQLError } from 'graphql'
 import { addProviderParticipant, createProviderMeeting, isLiveRoomProviderConfigured } from '../../../lib/liveRoomProvider'
-import { requireAllowance } from '../../../lib/metering'
+import { canUse, requireAllowance } from '../../../lib/metering'
 
 /**
  * Live rooms (Hylo Pro): audio and video rooms in a group. See
@@ -25,9 +25,7 @@ const MAX_ROOMS_PER_GROUP = 20
 const MAX_NAME_LENGTH = 80
 const MAX_TOPIC_LENGTH = 200
 
-// Audio rooms use the provider's video roles for now, so the provider counts their time at
-// its video rate and so does Hylo (see lib/liveRoomUsage.js). Their own audio-only roles change both.
-const METER_FOR_MODE = { video: 'room_video_seconds', audio: 'room_video_seconds' }
+const METER_FOR_MODE = { video: 'room_video_seconds', audio: 'room_audio_seconds' }
 
 async function requireMember (userId, groupId) {
   if (!userId) throw new GraphQLError('No userId passed into function')
@@ -45,7 +43,8 @@ const requirePro = async group => {
 }
 
 export const LIVE_ROOM_STARTERS = ['stewards', 'members']
-export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards' }
+// captions: what people say in a room is shown as live captions (and costs caption time)
+export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: true }
 
 /** A group's room settings with every field present and valid; anything else falls back to its default. */
 export function liveRoomSettings (group) {
@@ -53,7 +52,8 @@ export function liveRoomSettings (group) {
   const input = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
   return {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : LIVE_ROOM_DEFAULTS.enabled,
-    starters: LIVE_ROOM_STARTERS.includes(input.starters) ? input.starters : LIVE_ROOM_DEFAULTS.starters
+    starters: LIVE_ROOM_STARTERS.includes(input.starters) ? input.starters : LIVE_ROOM_DEFAULTS.starters,
+    captions: typeof input.captions === 'boolean' ? input.captions : LIVE_ROOM_DEFAULTS.captions
   }
 }
 
@@ -109,8 +109,12 @@ export async function updateLiveRoomSettings ({ userId, groupId, settings }) {
   if (!input) throw new GraphQLError('Invalid room settings')
   if (input.enabled !== undefined && typeof input.enabled !== 'boolean') throw new GraphQLError('Invalid room settings: enabled must be true or false')
   if (input.starters !== undefined && !LIVE_ROOM_STARTERS.includes(input.starters)) throw new GraphQLError(`Invalid room settings: starters must be one of ${LIVE_ROOM_STARTERS.join(', ')}`)
+  if (input.captions !== undefined && typeof input.captions !== 'boolean') throw new GraphQLError('Invalid room settings: captions must be true or false')
 
-  const next = { ...liveRoomSettings(group), ...(input.enabled !== undefined ? { enabled: input.enabled } : {}), ...(input.starters !== undefined ? { starters: input.starters } : {}) }
+  const next = { ...liveRoomSettings(group) }
+  for (const key of ['enabled', 'starters', 'captions']) {
+    if (input[key] !== undefined) next[key] = input[key]
+  }
   // Only this key, in one statement, so a concurrent change to another setting is not overwritten
   await bookshelf.knex('groups').where('id', group.id).update({
     settings: bookshelf.knex.raw("jsonb_set(COALESCE(settings, '{}'::jsonb), '{liveRooms}', ?::jsonb)", [JSON.stringify(next)]),
@@ -186,6 +190,9 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
 
   const user = await bookshelf.knex('users').where('id', userId).first('name', 'avatar_url')
   const role = (await isSteward(userId, group)) ? 'host' : 'participant'
+  const mode = row.mode === 'audio' ? 'audio' : 'video'
+  // Captions stop when the group's caption time is used up; the room itself carries on
+  const captions = liveRoomSettings(group).captions && (await canUse(group.id, 'caption_seconds')).allowed
   let participant
   try {
     participant = await (deps.addParticipant || addProviderParticipant)({
@@ -193,11 +200,13 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
       userId,
       name: user?.name || '',
       picture: /^https:\/\//.test(user?.avatar_url || '') ? user.avatar_url : null,
-      role
+      role,
+      mode,
+      captions
     })
   } catch (err) {
     sails.log.error(`joinLiveRoom failed for room ${row.id}: ${err.message}`)
     throw new GraphQLError(`You could not be let into the room: ${err.message}`)
   }
-  return { room: presentRoom(row), authToken: participant.token, role, me: { id: String(userId), name: user?.name || '' } }
+  return { room: presentRoom(row), authToken: participant.token, role, captions, me: { id: String(userId), name: user?.name || '' } }
 }

@@ -29,7 +29,7 @@ describe('live room usage', () => {
 
   it('records the time of people who have left, to the group whose room it was', async () => {
     const result = await sync([person(), person({ id: 'p-2', userId: null, seconds: 90, audioOnly: true })])
-    expect(result).to.deep.equal({ sessions: 1, recorded: 2, seconds: 690 })
+    expect(result).to.deep.equal({ sessions: 1, recorded: 2, seconds: 690, captionSeconds: 0 })
     const events = await bookshelf.knex('usage_events').where('group_id', group.id).orderBy('id')
     expect(events.map(e => [e.meter, Number(e.quantity), e.user_id, e.feature])).to.deep.equal([
       ['room_video_seconds', 600, String(user.id), 'live_rooms'],
@@ -51,8 +51,16 @@ describe('live room usage', () => {
   it('waits until someone has left, and skips meetings that are not a Hylo room', async () => {
     expect((await sync([person({ leftAt: null })])).recorded).to.equal(0)
     const other = await sync([person()], [{ id: 'session-2', meetingId: 'someone-elses-meeting', status: 'ENDED' }])
-    expect(other).to.deep.equal({ sessions: 0, recorded: 0, seconds: 0 })
+    expect(other).to.deep.equal({ sessions: 0, recorded: 0, seconds: 0, captionSeconds: 0 })
     expect(await used('room_video_seconds')).to.equal(0)
+  })
+
+  it('records caption time for the session, adding only what is new each time', async () => {
+    const withCaptions = seconds => [{ ...session, captionSeconds: seconds }]
+    expect((await sync([], withCaptions(120))).captionSeconds).to.equal(120)
+    expect((await sync([], withCaptions(120))).captionSeconds).to.equal(0)
+    expect((await sync([], withCaptions(200))).captionSeconds).to.equal(80)
+    expect(await used('caption_seconds')).to.equal(200)
   })
 
   describe('reading the provider', () => {
@@ -69,9 +77,9 @@ describe('live room usage', () => {
     it('lists sessions since a moment', async () => {
       const seen = []
       const sessions = await listProviderSessions({ since: new Date('2026-11-18T00:00:00.000Z') }, {
-        fetchImpl: fakeFetch(seen, { sessions: [{ id: 's1', associated_id: 'm1', status: 'LIVE', started_at: '2026-11-18T01:00:00.000Z', ended_at: null }] }, { total_count: 1 })
+        fetchImpl: fakeFetch(seen, { sessions: [{ id: 's1', associated_id: 'm1', status: 'LIVE', started_at: '2026-11-18T01:00:00.000Z', ended_at: null, transcription_minutes_consumed: 1.5 }] }, { total_count: 1 })
       })
-      expect(sessions).to.deep.equal([{ id: 's1', meetingId: 'm1', status: 'LIVE', startedAt: '2026-11-18T01:00:00.000Z', endedAt: null }])
+      expect(sessions).to.deep.equal([{ id: 's1', meetingId: 'm1', status: 'LIVE', startedAt: '2026-11-18T01:00:00.000Z', endedAt: null, captionSeconds: 90 }])
       expect(seen[0]).to.contain('/sessions?start_time=2026-11-18T00%3A00%3A00.000Z')
       expect(seen[0]).to.contain('page_no=1&per_page=100')
     })

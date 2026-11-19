@@ -3894,5 +3894,11 @@
   "Anyone in the group can open a room.": "Toute personne du groupe peut ouvrir un salon.",
   "Go to your rooms": "Aller à vos salons",
   "Live rooms are turned off for this group.": "Les salons en direct sont désactivés pour ce groupe.",
-  "Room settings": "Paramètres des salons"
+  "Room settings": "Paramètres des salons",
+  "Captions": "Sous-titres",
+  "Captions on": "Sous-titres activés",
+  "Transcript": "Transcription",
+  "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.": "La transcription commence quand quelqu'un parle. Elle s'affiche tant que vous êtes dans le salon et n'est pas enregistrée.",
+  "Live captions": "Sous-titres en direct",
+  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "Ce qui est dit dans un salon s'affiche en texte pendant que les personnes parlent, et dans une transcription à côté du salon. Rien n'est enregistré. Les sous-titres utilisent les minutes de sous-titres de votre groupe."
 }

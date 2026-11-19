@@ -3893,5 +3893,11 @@
   "Anyone in the group can open a room.": "समूह का कोई भी व्यक्ति रूम खोल सकता है।",
   "Go to your rooms": "अपने रूम पर जाएँ",
   "Live rooms are turned off for this group.": "इस समूह के लिए लाइव रूम बंद हैं।",
-  "Room settings": "रूम सेटिंग्स"
+  "Room settings": "रूम सेटिंग्स",
+  "Captions": "कैप्शन",
+  "Captions on": "कैप्शन चालू",
+  "Transcript": "ट्रांसक्रिप्ट",
+  "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.": "जब कोई बोलता है तब ट्रांसक्रिप्ट शुरू होती है। यह आपके रूम में रहने तक दिखती है और सहेजी नहीं जाती।",
+  "Live captions": "लाइव कैप्शन",
+  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "रूम में जो कहा जाता है वह बोलते समय टेक्स्ट के रूप में और रूम के बगल में ट्रांसक्रिप्ट में दिखता है। यह सहेजा नहीं जाता। कैप्शन आपके समूह के कैप्शन मिनट इस्तेमाल करते हैं।"
 }

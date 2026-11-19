@@ -2,7 +2,7 @@
 /* global HyloProSubscription, bookshelf */
 import factories from '../../../test/setup/factories'
 import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom, updateLiveRoomSettings } from './live_rooms'
-import { addProviderParticipant, createProviderMeeting } from '../../../lib/liveRoomProvider'
+import { addProviderParticipant, createProviderMeeting, providerRoleDefinition, providerRoleName } from '../../../lib/liveRoomProvider'
 
 describe('live rooms', () => {
   let steward, member, outsider, group
@@ -70,7 +70,19 @@ describe('live rooms', () => {
     const asMember = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
     expect(asMember).to.include({ authToken: 'join-token', role: 'participant' })
     expect(asMember.me).to.deep.equal({ id: String(member.id), name: 'Ned Member' })
-    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant' })
+    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: true })
+
+    // Captions follow the group's setting, and stop when its caption time is used up
+    await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { captions: false } })
+    expect((await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))).captions).to.be.false
+    await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { captions: true } })
+    process.env.USAGE_ALLOWANCE_CAPTION_SECONDS = '0'
+    try {
+      await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
+      expect(seen.participant.captions).to.be.false
+    } finally {
+      delete process.env.USAGE_ALLOWANCE_CAPTION_SECONDS
+    }
 
     const asSteward = await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps(seen))
     expect(asSteward.role).to.equal('host')
@@ -95,7 +107,7 @@ describe('live rooms', () => {
     expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.false
 
     const opened = await change({ starters: 'members' })
-    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members' })
+    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members', captions: true })
     expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.true
     const mine = await createLiveRoom({ userId: member.id, groupId: group.id, name: 'Member room' }, deps())
     // Whoever opened a room can close it
@@ -103,7 +115,7 @@ describe('live rooms', () => {
 
     const room = await open()
     const off = await change({ enabled: false })
-    expect(off.settings).to.deep.equal({ enabled: false, starters: 'members' })
+    expect(off.settings).to.deep.equal({ enabled: false, starters: 'members', captions: true })
     expect(off.rooms).to.deep.equal([])
     await expect(open()).to.be.rejectedWith(/turned off/)
     await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/turned off/)
@@ -140,10 +152,39 @@ describe('live rooms', () => {
       const joined = await addProviderParticipant({ meetingId: 'm-9', userId: 7, name: 'Ned', role: 'host' }, { fetchImpl: fakeFetch(seen, 201, { success: true, data: { id: 'p-1', token: 'join' } }) })
       expect(joined).to.deep.equal({ token: 'join', participantId: 'p-1' })
       const { token, ...sent } = JSON.parse(seen.options.body)
-      expect(sent).to.deep.equal({ name: 'Ned', preset_name: 'group_call_host', custom_participant_id: '7' })
+      expect(sent).to.deep.equal({ name: 'Ned', preset_name: 'hylo_video_host', custom_participant_id: '7' })
       // The join token is good for hours, not the provider's default of 100 days
       const hours = (Date.parse(token.expires_on) - Date.now()) / 3600000
       expect(hours).to.be.within(11.9, 12.1)
+    })
+
+    it('picks one role from the room\'s mode, the person\'s role and captions', () => {
+      expect(providerRoleName({ mode: 'audio', role: 'participant', captions: true })).to.equal('hylo_audio_member_cc')
+      const listener = providerRoleDefinition({ mode: 'audio', role: 'participant', captions: false })
+      expect(listener.config.view_type).to.equal('AUDIO_ROOM')
+      expect(listener.permissions.media).to.deep.equal({ audio: { can_produce: 'ALLOWED' }, video: { can_produce: 'NOT_ALLOWED' }, screenshare: { can_produce: 'NOT_ALLOWED' } })
+      expect(listener.permissions).to.include({ kick_participant: false, can_record: false, transcription_enabled: false })
+      const host = providerRoleDefinition({ mode: 'video', role: 'host', captions: true })
+      expect(host.config.view_type).to.equal('GROUP_CALL')
+      expect(host.permissions).to.include({ kick_participant: true, can_record: true, transcription_enabled: true })
+    })
+
+    it('makes its roles on a provider app that has none, then lets the person in', async () => {
+      const calls = []
+      const fetchImpl = async (url, options) => {
+        calls.push(`${options.method} ${url.split('/kit/app')[1].split('?')[0]}`)
+        const adds = calls.filter(call => call.endsWith('/participants')).length
+        if (options.method === 'POST' && url.endsWith('/participants') && adds === 1) {
+          return { ok: false, status: 404, json: async () => ({ success: false, error: { message: 'No preset found with name hylo_audio_member' } }) }
+        }
+        if (options.method === 'GET') return { ok: true, status: 200, json: async () => ({ success: true, data: [{ id: 'x1', name: 'hylo_video_host' }], paging: { total_count: 1 } }) }
+        return { ok: true, status: 201, json: async () => ({ success: true, data: { id: 'p-2', token: 'join-2' } }) }
+      }
+      const joined = await addProviderParticipant({ meetingId: 'm-9', userId: 7, name: 'Ned', role: 'participant', mode: 'audio' }, { fetchImpl })
+      expect(joined.token).to.equal('join-2')
+      expect(calls.filter(call => call === 'POST /presets')).to.have.length(7)
+      expect(calls.filter(call => call === 'PATCH /presets/x1')).to.have.length(1)
+      expect(calls[calls.length - 1]).to.equal('POST /meetings/m-9/participants')
     })
 
     it('reports the provider\'s reason without the API token', async () => {

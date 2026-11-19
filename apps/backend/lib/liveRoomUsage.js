@@ -29,13 +29,13 @@ const alreadyRecorded = async prefix => {
 }
 
 /**
- * Records room time since `since`. Returns { sessions, recorded, seconds }:
- * how many of the provider's sessions belonged to a Hylo room, how many
- * people's time was added, and how much.
+ * Records room time since `since`. Returns { sessions, recorded, seconds,
+ * captionSeconds }: how many of the provider's sessions belonged to a Hylo
+ * room, how many people's time was added and how much, and how much caption time.
  */
 export async function syncLiveRoomUsage ({ since = new Date(Date.now() - LOOK_BACK_HOURS * 3600 * 1000) } = {}, deps = {}) {
   const sessions = await (deps.listSessions || listProviderSessions)({ since })
-  if (sessions.length === 0) return { sessions: 0, recorded: 0, seconds: 0 }
+  if (sessions.length === 0) return { sessions: 0, recorded: 0, seconds: 0, captionSeconds: 0 }
 
   // Closed rooms included: time spent in a room still counts after it is closed
   const rooms = await bookshelf.knex('live_rooms')
@@ -43,12 +43,27 @@ export async function syncLiveRoomUsage ({ since = new Date(Date.now() - LOOK_BA
     .select('id', 'group_id', 'provider_meeting_id', 'mode')
   const roomFor = Object.fromEntries(rooms.map(room => [room.provider_meeting_id, room]))
 
-  const result = { sessions: 0, recorded: 0, seconds: 0 }
+  const result = { sessions: 0, recorded: 0, seconds: 0, captionSeconds: 0 }
   for (const session of sessions) {
     const room = roomFor[session.meetingId]
     // A meeting Hylo did not make a room for (another app on the same account) is not ours to count
     if (!room) continue
     result.sessions++
+
+    // Captions are counted for the session as a whole, as the provider reports them
+    const captionPrefix = `rtk-cc:${session.id}`
+    const newCaptionSeconds = (session.captionSeconds || 0) - await alreadyRecorded(captionPrefix)
+    if (newCaptionSeconds > 0) {
+      await recordUsage({
+        groupId: room.group_id,
+        meter: 'caption_seconds',
+        quantity: newCaptionSeconds,
+        feature: FEATURE,
+        reference: `${captionPrefix}:${session.captionSeconds}`,
+        detail: { roomId: String(room.id), sessionId: session.id }
+      })
+      result.captionSeconds += newCaptionSeconds
+    }
 
     const participants = await (deps.listParticipants || listProviderSessionParticipants)({ sessionId: session.id })
     for (const participant of participants) {

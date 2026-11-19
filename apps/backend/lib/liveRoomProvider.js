@@ -12,13 +12,98 @@
 const API = 'https://api.cloudflare.com/client/v4'
 const TIMEOUT_MS = 15000
 
-// The roles a RealtimeKit app starts with. Audio rooms use them too for now,
-// with the camera left off by Hylo's own room screen; their own listener and
-// speaker roles come with the audio stage.
-export const PROVIDER_ROLES = {
-  host: 'group_call_host',
-  participant: 'group_call_participant'
+/**
+ * Hylo's own roles at the provider (it calls them presets). A person joins a
+ * room with exactly one, picked from three things Hylo knows:
+ *   mode     'video' or 'audio': an audio role cannot send video or share a
+ *            screen, and is what the provider charges its audio-only rate for;
+ *   role     'host' (a steward: may mute, remove and record) or 'participant';
+ *   captions whether what this person says is turned into live captions.
+ * The eight combinations are made on the provider's app by ensureProviderRoles.
+ */
+export const LIVE_ROOM_ROLES = ['host', 'participant']
+
+export const providerRoleName = ({ mode, role, captions }) =>
+  `hylo_${mode === 'audio' ? 'audio' : 'video'}_${role === 'host' ? 'host' : 'member'}${captions ? '_cc' : ''}`
+
+// Only its colors are used by the provider's own interface, which Hylo does not show
+const UNUSED_INTERFACE = {
+  design_tokens: {
+    border_radius: 'rounded',
+    border_width: 'thin',
+    spacing_base: 4,
+    theme: 'dark',
+    colors: {
+      brand: { 300: '#023dd0', 400: '#0248f5', 500: '#2160fd', 600: '#3e75fd', 700: '#5c8afe' },
+      background: { 600: '#222222', 700: '#1f1f1f', 800: '#1b1b1b', 900: '#181818', 1000: '#141414' },
+      danger: '#FF2D2D',
+      text: '#EEEEEE',
+      text_on_brand: '#EEEEEE',
+      success: '#62A504',
+      video_bg: '#191919',
+      warning: '#FFCD07'
+    }
+  }
 }
+
+/** What the provider is told one role may do. */
+export function providerRoleDefinition ({ mode, role, captions }) {
+  const host = role === 'host'
+  const audioOnly = mode === 'audio'
+  const seen = audioOnly ? 'NOT_ALLOWED' : 'ALLOWED'
+  return {
+    name: providerRoleName({ mode, role, captions }),
+    config: {
+      view_type: audioOnly ? 'AUDIO_ROOM' : 'GROUP_CALL',
+      media: {
+        video: { quality: 'hd', frame_rate: 24 },
+        screenshare: { quality: 'hd', frame_rate: 5 }
+      },
+      max_video_streams: { mobile: 9, desktop: 9 },
+      max_screenshare_count: audioOnly ? 0 : 1
+    },
+    permissions: {
+      media: {
+        audio: { can_produce: 'ALLOWED' },
+        video: { can_produce: seen },
+        screenshare: { can_produce: seen }
+      },
+      transcription_enabled: !!captions,
+      // What only a steward may do to other people in the room
+      kick_participant: host,
+      disable_participant_audio: host,
+      disable_participant_video: host,
+      disable_participant_screensharing: host,
+      pin_participant: host,
+      can_spotlight: host,
+      can_record: host,
+      can_edit_meeting_title: false,
+      can_change_participant_permissions: false,
+      can_accept_production_requests: host,
+      accept_waiting_requests: host,
+      // Hylo decides who gets in, so nobody waits at the provider's door
+      waiting_room_type: 'SKIP',
+      // The name shown is the person's Hylo name
+      can_edit_display_name: false,
+      can_livestream: false,
+      hidden_participant: false,
+      is_recorder: false,
+      recorder_type: 'NONE',
+      show_participant_list: true,
+      chat: {
+        public: { can_send: true, text: true, files: false },
+        private: { can_send: false, can_receive: false, text: false, files: false }
+      },
+      polls: { can_create: false, can_vote: false, can_view: false },
+      plugins: { can_close: false, can_start: false, can_edit_config: false, config: {} },
+      connected_meetings: { can_alter_connected_meetings: false, can_switch_connected_meetings: false, can_switch_to_parent_meeting: false }
+    },
+    ui: UNUSED_INTERFACE
+  }
+}
+
+const allRoleDefinitions = () => ['video', 'audio'].flatMap(mode =>
+  LIVE_ROOM_ROLES.flatMap(role => [false, true].map(captions => providerRoleDefinition({ mode, role, captions }))))
 
 export function isLiveRoomProviderConfigured () {
   return !!(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_REALTIME_APP_ID && process.env.CLOUDFLARE_REALTIME_API_TOKEN)
@@ -69,7 +154,7 @@ async function everyPage (path, pick, deps) {
 
 /**
  * The provider's sessions (one stretch of a meeting being in use) that started
- * since a moment: [{ id, meetingId, status, startedAt, endedAt }].
+ * since a moment: [{ id, meetingId, status, startedAt, endedAt, captionSeconds }].
  */
 export async function listProviderSessions ({ since }, deps) {
   const sessions = await everyPage(`/sessions?start_time=${encodeURIComponent(since.toISOString())}&sort_by=createdAt&sort_order=ASC`, data => data?.sessions, deps)
@@ -78,7 +163,9 @@ export async function listProviderSessions ({ since }, deps) {
     meetingId: session.associated_id,
     status: session.status,
     startedAt: session.started_at,
-    endedAt: session.ended_at || null
+    endedAt: session.ended_at || null,
+    // How much speech the provider has turned into captions in this session so far
+    captionSeconds: Math.round((Number(session.transcription_minutes_consumed) || 0) * 60)
   }))
 }
 
@@ -100,6 +187,27 @@ export async function listProviderSessionParticipants ({ sessionId }, deps) {
   }))
 }
 
+/**
+ * Makes sure Hylo's roles exist on the provider's app and say what this file
+ * says: missing ones are created, the rest brought up to date. Returns
+ * { created, updated } as lists of names. Safe to run at any time.
+ */
+export async function ensureProviderRoles (deps) {
+  const existing = await everyPage('/presets', data => data, deps)
+  const idByName = Object.fromEntries(existing.map(preset => [preset.name, preset.id]))
+  const result = { created: [], updated: [] }
+  for (const definition of allRoleDefinitions()) {
+    if (idByName[definition.name]) {
+      await request('PATCH', `/presets/${encodeURIComponent(idByName[definition.name])}`, definition, deps)
+      result.updated.push(definition.name)
+    } else {
+      await request('POST', '/presets', definition, deps)
+      result.created.push(definition.name)
+    }
+  }
+  return result
+}
+
 /** Creates the provider's meeting for a room. Returns its id. */
 export async function createProviderMeeting ({ title }, deps) {
   const meeting = await request('POST', '/meetings', { title: String(title || 'Room').slice(0, 120) }, deps)
@@ -111,15 +219,25 @@ export async function createProviderMeeting ({ title }, deps) {
  * is what their browser joins with. `userId` is recorded with the provider as
  * the participant's own id, so its webhooks can say who was in the room.
  */
-export async function addProviderParticipant ({ meetingId, userId, name, picture, role }, deps) {
-  const presetName = PROVIDER_ROLES[role]
-  if (!presetName) throw new Error(`Unknown room role "${role}"`)
-  const participant = await request('POST', `/meetings/${encodeURIComponent(meetingId)}/participants`, {
+export async function addProviderParticipant ({ meetingId, userId, name, picture, role, mode = 'video', captions = false }, deps) {
+  if (!LIVE_ROOM_ROLES.includes(role)) throw new Error(`Unknown room role "${role}"`)
+  const add = () => request('POST', `/meetings/${encodeURIComponent(meetingId)}/participants`, {
     name: String(name || 'Member').slice(0, 80),
     ...(picture ? { picture } : {}),
-    preset_name: presetName,
+    preset_name: providerRoleName({ mode, role, captions }),
     custom_participant_id: String(userId),
     token: { expires_on: new Date(Date.now() + JOIN_TOKEN_HOURS * 3600 * 1000).toISOString() }
   }, deps)
+
+  let participant
+  try {
+    participant = await add()
+  } catch (err) {
+    // A provider app that has not been set up yet (scripts/setup-live-rooms.js) has none of
+    // Hylo's roles: make them and try once more, so a new environment works without a manual step
+    if (!/preset/i.test(err.message)) throw err
+    await ensureProviderRoles(deps)
+    participant = await add()
+  }
   return { token: participant.token, participantId: participant.id }
 }

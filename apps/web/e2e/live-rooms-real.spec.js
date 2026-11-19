@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { execFileSync } from 'child_process'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 import { canSeedHyloPro, grantHyloPro, revokeHyloPro } from './helpers/hyloProGrant.js'
 
@@ -21,9 +24,26 @@ const PRO_NOTE = 'e2e live rooms spec'
 const uiTimeout = { timeout: 60000 }
 const media = { permissions: ['camera', 'microphone'] }
 
+// Spoken words for the fake microphone, so the provider has something to caption.
+// Made with the macOS `say` command; without it the caption check is skipped.
+const SPEECH = path.join(os.tmpdir(), 'hylo-e2e-room-speech.wav')
+let hasSpeech = false
+if (process.env.E2E_LIVE_ROOMS_REAL === '1') {
+  try {
+    execFileSync('say', ['-o', SPEECH, '--data-format=LEI16@48000', 'Welcome to the main studio. This week we are looking at soil as a living system, and how water moves through the garden.'])
+    hasSpeech = fs.existsSync(SPEECH)
+  } catch (err) {}
+}
+
 test.use({
   ...media,
-  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }
+  launchOptions: {
+    args: [
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+      ...(hasSpeech ? [`--use-file-for-fake-audio-capture=${SPEECH}`] : [])
+    ]
+  }
 })
 
 function sql (query) {
@@ -91,6 +111,14 @@ test.describe('live rooms, real provider', () => {
     await page.getByTestId('room-chat-input').press('Enter')
     await expect(other.getByTestId('room-message').filter({ hasText: 'Hello from the first browser' })).toBeVisible(uiTimeout)
 
+    // Captions: what the first person says arrives as text in the second browser
+    if (hasSpeech) {
+      await expect(other.getByTestId('room-captions-on')).toBeVisible()
+      await other.getByRole('button', { name: 'Transcript' }).click()
+      await expect(other.getByTestId('room-transcript-line').first()).toBeVisible({ timeout: 90000 })
+      await expect(other.getByTestId('room-caption')).toBeVisible({ timeout: 30000 })
+    }
+
     await other.screenshot({ path: 'e2e-screenshots/live-room-video.png' })
 
     // Leaving takes you back to the list, and the other person sees you go
@@ -109,5 +137,8 @@ test.describe('live rooms, real provider', () => {
     await expect(page.getByTestId('room-speaker')).toHaveCount(1, uiTimeout)
     await expect(page.getByTestId('room-listener')).toHaveCount(0)
     await page.screenshot({ path: 'e2e-screenshots/live-room-audio.png' })
+    // Leave properly, so the provider's session ends and stops counting time
+    await page.getByTestId('room-leave').click()
+    await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
   })
 })
