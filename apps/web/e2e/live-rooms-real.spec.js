@@ -235,6 +235,7 @@ test.describe('live rooms, real provider', () => {
     sql(`UPDATE groups SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{liveRooms}', '{"recording": true}'::jsonb) WHERE slug = '${GROUP_SLUG}'`)
 
     await openRoom(page, 'Recorded session', 'video')
+    const roomUrl = page.url()
     await page.getByTestId('room-camera').click()
     await page.getByTestId('room-mic').click()
     await expect(page.getByTestId('room-recording-on')).toHaveCount(0)
@@ -269,6 +270,16 @@ test.describe('live rooms, real provider', () => {
     expect(served.headers()['content-type']).toContain('video')
     const unsigned = await page.request.get(url.split('?')[0])
     expect(unsigned.status()).toBe(403)
+
+    // The room's own post offers the recording: its play button plays it there
+    await page.goto(roomUrl)
+    await waitPastRootSessionLoading(page)
+    await inPost(page).getByTestId('live-room-watch').click()
+    const player = page.getByTestId('live-room-recording-player').locator('video')
+    await expect.poll(() => player.evaluate(video => video.readyState), uiTimeout).toBeGreaterThan(0)
+    await page.screenshot({ path: 'e2e-screenshots/live-room-post-recording.png' })
+    await page.goto(`/groups/${GROUP_SLUG}/rooms`)
+    await waitPastRootSessionLoading(page)
 
     // A steward deletes it: it leaves the list, and the link stops working
     page.once('dialog', dialog => dialog.accept())

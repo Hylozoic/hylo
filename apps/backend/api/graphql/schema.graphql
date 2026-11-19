@@ -2562,7 +2562,8 @@ type Post {
   locationObject: Location
   # For a 'live_room' post, its room: { id, mode: 'video' | 'audio', speakers: 'open' | 'stage',
   # status: 'upcoming' | 'open' | 'live' | 'ended', liveCount, endedAt, stillUrl }. stillUrl is a link, good for
-  # an hour, to a picture of the room taken while it was live. null for any other post.
+  # an hour, to a picture of the room taken while it was live. A member of the room's group also gets
+  # recordingId, transcriptId and groupSlug where the room has a recording or a kept transcript. null for any other post.
   liveRoom: JSON
   # Video call link for online or hybrid events (Zoom, Meet, Jitsi, etc.)
   meetingLink: String

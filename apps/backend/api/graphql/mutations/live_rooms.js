@@ -167,14 +167,31 @@ const statusOf = async (row, post) => {
 
 /**
  * What a live room post says about its room, for anyone who can see the post:
- * { id, mode, speakers, status, liveCount, endedAt }, or null for any other post.
+ * { id, mode, speakers, status, liveCount, endedAt, stillUrl }, or null for any other post.
+ * With deps.userId, a member of the room's group also gets { recordingId, transcriptId, groupSlug }.
  */
 export async function liveRoomForPost (post, deps = {}) {
   if (!post || post.get('type') !== LIVE_ROOM_POST_TYPE) return null
   const row = await roomOfPost(post.id)
   if (!row) return null
   const { id, mode, speakers, endedAt } = presentRoom(row)
-  return { id, mode, speakers, endedAt, stillUrl: await stillUrlFor(row, deps), ...(await statusOf(row, post)) }
+  return { id, mode, speakers, endedAt, stillUrl: await stillUrlFor(row, deps), ...(await recordsFor(row, deps.userId)), ...(await statusOf(row, post)) }
+}
+
+// The room's latest recording and kept transcript, for a member of the room's group, who is who
+// may open them: { recordingId, transcriptId, groupSlug }. Nothing for anyone else.
+async function recordsFor (row, userId) {
+  if (!userId) return {}
+  const recording = await bookshelf.knex('live_room_recordings').where({ room_id: row.id, status: 'ready' }).whereNotNull('storage_key').orderBy('id', 'desc').first('id')
+  const transcript = await bookshelf.knex('live_room_transcripts').where({ room_id: row.id }).orderBy('started_at', 'desc').first('id')
+  if (!recording && !transcript) return {}
+  const group = await Group.find(row.group_id)
+  if (!group || !(await GroupMembership.hasActiveMembership(userId, group))) return {}
+  return {
+    recordingId: recording ? String(recording.id) : null,
+    transcriptId: transcript ? String(transcript.id) : null,
+    groupSlug: group.get('slug')
+  }
 }
 
 // A link to the room's picture that works for an hour, for someone who can see the post

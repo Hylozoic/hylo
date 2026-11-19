@@ -1,10 +1,13 @@
-import { Video, Volume2 } from 'lucide-react'
+import { FileText, Play, Video, Volume2 } from 'lucide-react'
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDispatch } from 'react-redux'
+import { Link } from 'react-router-dom'
+import { groupUrl } from '@hylo/navigation'
 import { useTranslation } from 'react-i18next'
 import Loading from 'components/Loading'
 import fetchPost from 'store/actions/fetchPost'
+import { fetchLiveRoomRecordingUrl } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
 import LivePreview from './LivePreview'
 import { getLocaleFromLocalStorage } from 'util/locale'
@@ -29,6 +32,8 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
   const dispatch = useDispatch()
   const [inRoom, setInRoom] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  // A past room's recording, once someone asks to watch it: { url } or { error }
+  const [recording, setRecording] = useState(null)
   const room = post?.liveRoom
   const slotRef = useRef(null)
   const host = useMemo(() => document.createElement('div'), [])
@@ -96,6 +101,21 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
   }
 
   const canComeIn = status !== 'ended'
+  // A room nobody is in can be watched again, by a member of its group, if it was recorded
+  const canWatch = !!room.recordingId && status !== 'live'
+  const watch = async () => {
+    const response = await dispatch(fetchLiveRoomRecordingUrl(room.recordingId))
+    const url = response?.payload?.data?.liveRoomRecordingUrl?.url
+    setRecording(url && !response?.error ? { url } : { error: response?.payload?.message || t('Something went wrong. Please try again.') })
+  }
+
+  if (recording?.url && variant === 'detail') {
+    return (
+      <div className={cn('aspect-video w-full overflow-hidden bg-neutral-900 rounded-t-lg', className)} data-testid='live-room-recording-player'>
+        <video src={recording.url} controls autoPlay playsInline className='w-full h-full' />
+      </div>
+    )
+  }
   // On its card, a live video room is looked into: muted, for a short while (see LivePreview)
   const looksIn = variant === 'card' && status === 'live' && !isAudio
   const act = variant === 'detail' ? () => setInRoom(true) : onOpen
@@ -130,8 +150,21 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
         </span>
       </div>
       <div className={cn('flex items-center px-4 text-center', looksIn ? 'absolute bottom-3 inset-x-0 justify-center gap-3 pointer-events-none [&>button]:pointer-events-auto' : 'relative flex-col gap-3')}>
-        {!looksIn && <ModeIcon className='w-10 h-10 opacity-80' />}
+        {!looksIn && !canWatch && <ModeIcon className='w-10 h-10 opacity-80' />}
         <p className={cn('m-0 text-sm font-semibold', looksIn && 'px-2 py-1 rounded-md bg-neutral-900/60')}>{statusLine}</p>
+        {canWatch && (
+          <button
+            type='button'
+            onClick={event => { event.stopPropagation(); variant === 'detail' ? watch() : onOpen?.() }}
+            aria-label={t('Watch the recording')}
+            title={t('Watch the recording')}
+            className='grid place-items-center w-14 h-14 rounded-full bg-white/90 text-neutral-900 shadow-lg hover:scale-105 transition-transform'
+            data-testid='live-room-watch'
+          >
+            <Play className='w-6 h-6 ml-0.5' />
+          </button>
+        )}
+        {recording?.error && <p className='m-0 text-xs font-semibold' role='alert'>{recording.error}</p>}
         {canComeIn && (
           <button
             type='button'
@@ -143,6 +176,15 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
           </button>
         )}
       </div>
+      {variant === 'detail' && room.transcriptId && room.groupSlug && (
+        <Link
+          to={groupUrl(room.groupSlug, `rooms/transcripts/${room.transcriptId}`)}
+          className='absolute bottom-3 right-3 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-neutral-900/60 text-xs font-semibold text-white hover:text-white'
+          data-testid='live-room-transcript-link'
+        >
+          <FileText className='w-3.5 h-3.5' />{t('Read the transcript')}
+        </Link>
+      )}
     </div>
   )
 }

@@ -280,6 +280,22 @@ describe('live rooms', () => {
     await expect(look(member.id, audio.room.id)).to.be.rejectedWith(/Only a video room/)
   })
 
+  it('says on the post that the room has a recording and a transcript, to members of its group only', async () => {
+    const { post, room } = await open({ isPublic: true })
+    const shown = userId => Post.find(post.id).then(found => liveRoomForPost(found, { userId }))
+    expect(await shown(member.id)).not.to.have.property('recordingId')
+
+    const [recording] = await bookshelf.knex('live_room_recordings').insert({ room_id: room.id, group_id: group.id, provider_recording_id: `rec-on-post-${room.id}`, status: 'ready', storage_key: 'live-room-recordings/x.mp4', started_at: new Date() }).returning('id')
+    await bookshelf.knex('live_room_transcripts').insert({ room_id: room.id, group_id: group.id, provider_session_id: `session-on-post-${room.id}`, started_at: new Date(), ended_at: new Date() })
+    const forMember = await shown(member.id)
+    expect(forMember.recordingId).to.equal(String(recording.id || recording))
+    expect(forMember.transcriptId).to.be.a('string')
+    expect(forMember.groupSlug).to.equal(group.get('slug'))
+    // Someone who can see a public post but is not in the group is not pointed at either
+    expect(await shown(outsider.id)).not.to.have.property('recordingId')
+    expect(await shown(null)).not.to.have.property('transcriptId')
+  })
+
   it('gives an audio room a stage: hosts speak, everyone else comes in as a listener', async () => {
     await expect(open({ liveRoomSpeakers: 'stage' })).to.be.rejectedWith(/Only an audio room/)
     await expect(open({ liveRoomMode: 'audio', liveRoomSpeakers: 'podium' })).to.be.rejectedWith(/open for anyone to speak or has a stage/)
