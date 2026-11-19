@@ -1,29 +1,31 @@
-/* global bookshelf, Group, GroupMembership, Responsibility, sails */
+/* global bookshelf, Group, GroupMembership, Post, Responsibility, sails */
 import { GraphQLError } from 'graphql'
 import { addProviderParticipant, createProviderMeeting, getProviderLiveCount, isLiveRoomProviderConfigured } from '../../../lib/liveRoomProvider'
 import { canUse, requireAllowance } from '../../../lib/metering'
 
 /**
- * Live rooms (Hylo Pro): audio and video rooms in a group. See
+ * Live rooms (Hylo Pro): audio and video rooms. A live room is a post of type
+ * 'live_room', so it is scheduled, shared, listed and commented on like any
+ * post; the live_rooms table keeps what a post has no place for. See
  * lib/liveRoomProvider.js for the media provider behind them.
  *
  * The rules that hold here, in code:
- * - Members only. Every call checks the caller is an active member of the
- *   room's group now, so someone who has left cannot list or join its rooms.
- * - Hylo Pro, per group, to open a room or to join one.
- * - Stewards decide whether the group has rooms at all, and whether any
- *   member may open one or only stewards (groups.settings.liveRooms).
- *   A room is closed by a steward or by whoever opened it.
- * - A join token is asked for on each join, for the person joining, with the
- *   host role only if they are a steward. The browser never sees the
- *   provider's API token.
+ * - Anyone who can see the post can come into its room, checked on every join.
+ * - The first group a live room post goes to is the room's group. It needs
+ *   Hylo Pro to make the post and to join the room, and the room's minutes
+ *   come out of its allowance.
+ * - Stewards of that group decide whether it has rooms at all, and whether
+ *   any member may make one or only stewards (groups.settings.liveRooms).
+ * - A room's hosts are whoever made the post and the stewards of its group.
+ *   A host can end the room.
+ * - A join token is asked for on each join, for the person joining. The
+ *   browser never sees the provider's API token.
  */
 
 export const HYLO_PRO_REQUIRED_FOR_ROOMS = 'Live rooms are part of Hylo Pro. This group needs Hylo Pro to use them.'
+export const LIVE_ROOM_POST_TYPE = 'live_room'
 export const LIVE_ROOM_MODES = ['video', 'audio']
-const MAX_ROOMS_PER_GROUP = 20
 const MAX_NAME_LENGTH = 80
-const MAX_TOPIC_LENGTH = 200
 
 const METER_FOR_MODE = { video: 'room_video_seconds', audio: 'room_audio_seconds' }
 
@@ -72,20 +74,19 @@ const requireEnabled = group => {
 
 const presentRoom = row => ({
   id: String(row.id),
+  postId: row.post_id ? String(row.post_id) : null,
   groupId: String(row.group_id),
   name: row.name,
-  mode: row.mode,
-  topic: row.topic || '',
+  mode: row.mode === 'audio' ? 'audio' : 'video',
   // 'open': anyone in the room may speak. 'stage': hosts speak, the rest ask to.
   speakers: row.speakers === 'stage' ? 'stage' : 'open',
   createdById: row.created_by_id ? String(row.created_by_id) : null,
-  createdAt: new Date(row.created_at).toISOString()
+  createdAt: new Date(row.created_at).toISOString(),
+  endedAt: row.ended_at ? new Date(row.ended_at).toISOString() : null
 })
 
-const roomsOf = groupId => bookshelf.knex('live_rooms').where({ group_id: groupId, active: true }).orderBy('id', 'asc')
-
 // How many people are in each room now. Asked of the provider, and remembered for a few
-// seconds so a menu that every member has open does not ask once per member.
+// seconds so a list that every member has open does not ask once per member.
 const LIVE_COUNT_SECONDS = 15
 const liveCounts = new Map()
 let liveCountSource = null
@@ -97,14 +98,16 @@ export function setLiveCountSource (source) {
 }
 
 async function liveCountFor (row) {
-  if (!row.provider_meeting_id) return 0
+  // A room nobody has come into yet has no meeting at the provider, and an ended one is not asked about
+  if (!row.provider_meeting_id || row.ended_at) return 0
+  if (!liveCountSource && !isLiveRoomProviderConfigured()) return 0
   const known = liveCounts.get(row.provider_meeting_id)
   if (known && known.until > Date.now()) return known.count
   let count = 0
   try {
     count = await (liveCountSource || getProviderLiveCount)({ meetingId: row.provider_meeting_id })
   } catch (err) {
-    // A room list is still worth showing when the provider cannot be reached
+    // A post is still worth showing when the provider cannot be reached
     sails.log.error(`Live count failed for room ${row.id}: ${err.message}`)
     count = known?.count || 0
   }
@@ -112,30 +115,126 @@ async function liveCountFor (row) {
   return count
 }
 
+/**
+ * Where a room is in its life:
+ * - 'ended': a host ended it, or its post's end time has passed and nobody is still in it
+ * - 'live': someone is in it now
+ * - 'upcoming': its post's start time is still ahead
+ * - 'open': none of those; anyone who can see the post can come in
+ * A room whose post has no end time is a standing room: it goes between open and live for
+ * as long as no host ends it.
+ */
+export function liveRoomStatus ({ endedAt, startTime, endTime, liveCount = 0, now = new Date() }) {
+  if (endedAt) return 'ended'
+  if (liveCount > 0) return 'live'
+  if (endTime && new Date(endTime) <= now) return 'ended'
+  if (startTime && new Date(startTime) > now) return 'upcoming'
+  return 'open'
+}
+
+const roomOfPost = (postId, { transacting } = {}) => bookshelf.knex('live_rooms')
+  .where({ post_id: postId, active: true })
+  .modify(q => { if (transacting) q.transacting(transacting) })
+  .first()
+
+const statusOf = async (row, post) => {
+  const liveCount = await liveCountFor(row)
+  return { liveCount, status: liveRoomStatus({ endedAt: row.ended_at, startTime: post.get('start_time'), endTime: post.get('end_time'), liveCount }) }
+}
+
+/**
+ * What a live room post says about its room, for anyone who can see the post:
+ * { id, mode, speakers, status, liveCount, endedAt }, or null for any other post.
+ */
+export async function liveRoomForPost (post) {
+  if (!post || post.get('type') !== LIVE_ROOM_POST_TYPE) return null
+  const row = await roomOfPost(post.id)
+  if (!row) return null
+  const { id, mode, speakers, endedAt } = presentRoom(row)
+  return { id, mode, speakers, endedAt, ...(await statusOf(row, post)) }
+}
+
+// The room's options as they arrive with a post: liveRoomMode and liveRoomSpeakers.
+// What is left out keeps the room's value, or the default for a new room.
+function roomOptions (params, existing) {
+  const mode = params.liveRoomMode ?? existing?.mode ?? 'video'
+  const speakers = params.liveRoomSpeakers ?? existing?.speakers ?? 'open'
+  if (!LIVE_ROOM_MODES.includes(mode)) throw new GraphQLError('A room is either video or audio')
+  if (!['open', 'stage'].includes(speakers)) throw new GraphQLError('A room is either open for anyone to speak or has a stage')
+  if (speakers === 'stage' && mode !== 'audio') throw new GraphQLError('Only an audio room can have a stage')
+  return { mode, speakers }
+}
+
+/**
+ * Whether this person may make a live room post with these params. The first group the
+ * post goes to is the room's group: it needs Hylo Pro and rooms turned on, its settings
+ * say who may open one, and its allowance is what the room's minutes come out of.
+ * Does nothing for any other post type.
+ */
+export async function assertCanCreateLiveRoomPost (userId, params) {
+  if (params.type !== LIVE_ROOM_POST_TYPE) return
+  const group = await requireMember(userId, (params.group_ids || [])[0])
+  await requirePro(group)
+  requireEnabled(group)
+  if (liveRoomSettings(group).starters !== 'members' && !(await isSteward(userId, group))) {
+    throw new GraphQLError('Only stewards of this group can open a room')
+  }
+  roomOptions(params)
+}
+
+/**
+ * Makes the room for a new live room post, or brings a room up to date with its post after
+ * an edit (its name, and the mode and speakers if they were sent). A post that becomes a
+ * live room in an edit is checked the way a new one is. Does nothing for any other post.
+ */
+export async function saveLiveRoomForPost (post, params, { transacting, userId } = {}) {
+  if (post.get('type') !== LIVE_ROOM_POST_TYPE) return null
+  const existing = await roomOfPost(post.id, { transacting })
+  const name = (post.get('name') || '').trim().slice(0, MAX_NAME_LENGTH) || 'Live room'
+  const query = bookshelf.knex('live_rooms').modify(q => { if (transacting) q.transacting(transacting) })
+  if (existing) {
+    await query.where('id', existing.id).update({ name, ...roomOptions(params, existing), updated_at: new Date() })
+    return existing.id
+  }
+  const groupIds = params.group_ids?.length
+    ? params.group_ids
+    : await bookshelf.knex('groups_posts').where('post_id', post.id).orderBy('id', 'asc').pluck('group_id').modify(q => { if (transacting) q.transacting(transacting) })
+  if (userId) await assertCanCreateLiveRoomPost(userId, { ...params, type: LIVE_ROOM_POST_TYPE, group_ids: groupIds })
+  const [row] = await query
+    .insert({ group_id: groupIds[0], post_id: post.id, name, ...roomOptions(params), created_by_id: post.get('user_id') })
+    .returning('id')
+  return row.id || row
+}
+
 async function presentRooms (group, userId) {
   const hasPro = await group.hasPro()
   const settings = liveRoomSettings(group)
   const canManage = await isSteward(userId, group)
-  const configured = isLiveRoomProviderConfigured()
-  const rows = hasPro && settings.enabled ? await roomsOf(group.id) : []
-  const counts = configured || liveCountSource ? await Promise.all(rows.map(liveCountFor)) : rows.map(() => 0)
+  const rows = hasPro && settings.enabled
+    ? await bookshelf.knex('live_rooms')
+      .join('posts', 'posts.id', 'live_rooms.post_id')
+      .where({ 'live_rooms.group_id': group.id, 'live_rooms.active': true, 'posts.active': true, 'posts.type': LIVE_ROOM_POST_TYPE })
+      .whereNull('live_rooms.ended_at')
+      .whereNotNull('live_rooms.provider_meeting_id')
+      .select('live_rooms.*')
+    : []
+  const counts = await Promise.all(rows.map(liveCountFor))
   return {
     hasPro,
-    configured,
+    configured: isLiveRoomProviderConfigured(),
     settings,
     canManage,
     canOpen: hasPro && settings.enabled && (canManage || settings.starters === 'members'),
     modes: LIVE_ROOM_MODES,
-    // How many people are in the group's rooms now, in all and room by room
-    liveCount: counts.reduce((sum, count) => sum + count, 0),
-    rooms: rows.map((row, index) => ({ ...presentRoom(row), liveCount: counts[index] }))
+    // How many people are in the group's rooms now
+    liveCount: counts.reduce((sum, count) => sum + count, 0)
   }
 }
 
 /**
- * A group's rooms, for its members: { hasPro, configured, settings, canManage, canOpen, modes, liveCount, rooms }.
- * Works without Hylo Pro, so the menu can show what Pro would add; it lists no rooms then,
- * nor when the stewards have turned rooms off.
+ * A group's rooms, for its members: { hasPro, configured, settings, canManage, canOpen, modes, liveCount }.
+ * The rooms themselves are posts and are listed like posts. Works without Hylo Pro, so the
+ * settings can show what Pro would add.
  */
 export async function groupLiveRooms ({ userId, groupId }) {
   const group = await requireMember(userId, groupId)
@@ -176,79 +275,74 @@ export async function updateLiveRoomSettings ({ userId, groupId, settings }) {
   return presentRooms(await group.refresh(), userId)
 }
 
-/**
- * Opens a room in a group: stewards, or any member if the group allows that.
- * The group needs Hylo Pro. Returns the room.
- */
-export async function createLiveRoom ({ userId, groupId, name, mode = 'video', topic = '', speakers = 'open' }, deps = {}) {
-  const group = await requireMember(userId, groupId)
-  await requirePro(group)
-  requireEnabled(group)
-  if (liveRoomSettings(group).starters !== 'members' && !(await isSteward(userId, group))) {
-    throw new GraphQLError('Only stewards of this group can open a room')
+// The room, its post and its group, for someone who can see the post. Anything else is "not found",
+// so nobody learns that a room exists from being refused.
+async function roomForViewer (userId, roomId) {
+  if (!userId) throw new GraphQLError('No userId passed into function')
+  if (!/^[1-9][0-9]{0,18}$/.test(String(roomId))) throw new GraphQLError('Room not found')
+  const row = await bookshelf.knex('live_rooms').where({ id: roomId, active: true }).whereNotNull('post_id').first()
+  const post = row ? await Post.find(row.post_id) : null
+  if (!post || !post.get('active') || post.get('type') !== LIVE_ROOM_POST_TYPE || !(await Post.isVisibleToUser(post.id, userId))) {
+    throw new GraphQLError('Room not found')
   }
-  if (!(deps.isConfigured || isLiveRoomProviderConfigured)()) throw new GraphQLError('Live rooms are not set up on this server')
-
-  const cleanName = typeof name === 'string' ? name.trim() : ''
-  const cleanTopic = typeof topic === 'string' ? topic.trim() : ''
-  if (!cleanName) throw new GraphQLError('Give the room a name')
-  if (cleanName.length > MAX_NAME_LENGTH) throw new GraphQLError(`A room name can be up to ${MAX_NAME_LENGTH} characters`)
-  if (cleanTopic.length > MAX_TOPIC_LENGTH) throw new GraphQLError(`A room topic can be up to ${MAX_TOPIC_LENGTH} characters`)
-  if (!LIVE_ROOM_MODES.includes(mode)) throw new GraphQLError('A room is either video or audio')
-  if (!['open', 'stage'].includes(speakers)) throw new GraphQLError('A room is either open for anyone to speak or has a stage')
-  if (speakers === 'stage' && mode !== 'audio') throw new GraphQLError('Only an audio room can have a stage')
-  if ((await roomsOf(group.id)).length >= MAX_ROOMS_PER_GROUP) throw new GraphQLError(`A group can have up to ${MAX_ROOMS_PER_GROUP} rooms`)
-
-  let meetingId
-  try {
-    // The provider is given the room's name only, not the group's
-    meetingId = await (deps.createMeeting || createProviderMeeting)({ title: cleanName })
-  } catch (err) {
-    sails.log.error(`createLiveRoom failed for group ${group.id}: ${err.message}`)
-    throw new GraphQLError(`The room could not be opened: ${err.message}`)
-  }
-
-  const [row] = await bookshelf.knex('live_rooms')
-    .insert({ group_id: group.id, name: cleanName, mode, topic: cleanTopic, speakers, provider_meeting_id: meetingId, created_by_id: userId })
-    .returning('*')
-  return presentRoom(row)
+  const group = await Group.find(row.group_id)
+  if (!group) throw new GraphQLError('Room not found')
+  return { row, post, group }
 }
 
-/** Closes a room: it leaves the menu and can no longer be joined. For stewards and whoever opened it. */
-export async function closeLiveRoom ({ userId, roomId }) {
-  const row = roomId ? await bookshelf.knex('live_rooms').where({ id: roomId, active: true }).first() : null
-  if (!row) throw new GraphQLError('Room not found')
-  const group = await requireMember(userId, row.group_id)
-  if (String(row.created_by_id) !== String(userId) && !(await isSteward(userId, group))) {
-    throw new GraphQLError('Only stewards of this group, or the person who opened a room, can close it')
-  }
-  await bookshelf.knex('live_rooms').where('id', row.id).update({ active: false, updated_at: new Date() })
+// A room's hosts are the stewards of its group and whoever made the post
+const hostsRoom = async (userId, { post, group }) =>
+  String(post.get('user_id')) === String(userId) || isSteward(userId, group)
+
+/**
+ * Ends a room for good: nobody new can come in, and it shows as past. For the room's hosts.
+ * People still in it are sent out by the host's browser, which asked for this.
+ */
+export async function endLiveRoom ({ userId, roomId }) {
+  const found = await roomForViewer(userId, roomId)
+  if (!(await hostsRoom(userId, found))) throw new GraphQLError('Only the hosts of a room can end it')
+  if (!found.row.ended_at) await bookshelf.knex('live_rooms').where('id', found.row.id).update({ ended_at: new Date(), updated_at: new Date() })
   return { success: true }
 }
 
 /**
- * Lets the caller into a room. Returns { room, authToken, role, me }: the
- * token is for their browser to join the provider's meeting with, as a host
- * if they are a steward and as a participant otherwise.
+ * Lets the caller into a room. Returns { room, authToken, role, me, … }: the token is for
+ * their browser to join the provider's meeting with, as a host if they made the post or are
+ * a steward of the room's group. Anyone who can see the post may come in.
  */
 export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
-  if (!/^[1-9][0-9]{0,18}$/.test(String(roomId))) throw new GraphQLError('Room not found')
-  const row = await bookshelf.knex('live_rooms').where({ id: roomId, active: true }).first()
-  if (!row) throw new GraphQLError('Room not found')
-  const group = await requireMember(userId, row.group_id)
+  const found = await roomForViewer(userId, roomId)
+  const { post, group } = found
+  let { row } = found
   await requirePro(group)
   requireEnabled(group)
   if (!(deps.isConfigured || isLiveRoomProviderConfigured)()) throw new GraphQLError('Live rooms are not set up on this server')
-  if (!row.provider_meeting_id) throw new GraphQLError('This room is not ready yet')
+  if ((await statusOf(row, post)).status === 'ended') throw new GraphQLError('This room has ended')
   // Nobody new comes in once the group's minutes are used up; people already in a room stay
   await requireAllowance(group.id, METER_FOR_MODE[row.mode] || METER_FOR_MODE.video)
+
+  if (!row.provider_meeting_id) {
+    // The meeting at the provider is made when the first person comes in, so a room scheduled
+    // for next month asks nothing of the provider until then
+    let meetingId
+    try {
+      // The provider is given the room's name only, not the group's
+      meetingId = await (deps.createMeeting || createProviderMeeting)({ title: row.name })
+    } catch (err) {
+      sails.log.error(`joinLiveRoom could not make a meeting for room ${row.id}: ${err.message}`)
+      throw new GraphQLError(`The room could not be opened: ${err.message}`)
+    }
+    // Two people arriving at once: the first to save wins, and both use that meeting
+    await bookshelf.knex('live_rooms').where('id', row.id).whereNull('provider_meeting_id').update({ provider_meeting_id: meetingId, updated_at: new Date() })
+    row = await bookshelf.knex('live_rooms').where('id', row.id).first()
+  }
 
   const user = await bookshelf.knex('users').where('id', userId).first('name', 'avatar_url')
   const mode = row.mode === 'audio' ? 'audio' : 'video'
   const stage = mode === 'audio' && row.speakers === 'stage'
-  // Stewards host every room. On a stage, whoever opened the room hosts it too, so a member
-  // who opens one can speak in it and let others up; everyone else there listens until asked up.
-  const hosts = (await isSteward(userId, group)) || (stage && String(row.created_by_id) === String(userId))
+  const steward = await isSteward(userId, group)
+  const hosts = steward || String(post.get('user_id')) === String(userId)
+  // On a stage, everyone who is not a host listens until a host lets them up
   const role = hosts ? 'host' : stage ? 'listener' : 'participant'
   // Captions stop when the group's caption time is used up; the room itself carries on
   const captions = liveRoomSettings(group).captions && (await canUse(group.id, 'caption_seconds')).allowed
@@ -275,8 +369,8 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
     captions,
     // Whether what is said will be kept afterwards, so the room can say so to everyone in it
     transcriptKept: captions && liveRoomSettings(group).keepTranscripts,
-    // Whether this person is offered the record button; the server checks again when they press it
-    canRecord: role === 'host' && liveRoomSettings(group).recording,
+    // Whether this person is offered the record button: recording is for stewards. The server checks again when they press it
+    canRecord: steward && liveRoomSettings(group).recording,
     me: { id: String(userId), name: user?.name || '' }
   }
 }

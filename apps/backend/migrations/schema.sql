@@ -7978,7 +7978,9 @@ CREATE TABLE public.live_rooms (
     active boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    speakers character varying(16) DEFAULT 'open'::character varying NOT NULL
+    speakers character varying(16) DEFAULT 'open'::character varying NOT NULL,
+    post_id bigint,
+    ended_at timestamp with time zone
 );
 
 CREATE SEQUENCE public.live_rooms_id_seq
@@ -8002,6 +8004,12 @@ ALTER TABLE ONLY public.live_rooms
 
 ALTER TABLE ONLY public.live_rooms
     ADD CONSTRAINT live_rooms_created_by_id_foreign FOREIGN KEY (created_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.live_rooms
+    ADD CONSTRAINT live_rooms_post_id_unique UNIQUE (post_id);
+
+ALTER TABLE ONLY public.live_rooms
+    ADD CONSTRAINT live_rooms_post_id_foreign FOREIGN KEY (post_id) REFERENCES public.posts(id) ON DELETE CASCADE;
 
 
 --

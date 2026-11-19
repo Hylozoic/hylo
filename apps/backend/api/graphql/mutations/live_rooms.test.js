@@ -1,28 +1,38 @@
 /* eslint-disable no-unused-expressions */
-/* global HyloProSubscription, bookshelf */
+/* global HyloProSubscription, Post, bookshelf */
 import factories from '../../../test/setup/factories'
-import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom, setLiveCountSource, updateLiveRoomSettings } from './live_rooms'
+import createPost from '../../models/post/createPost'
+import updatePost from '../../models/post/updatePost'
+import { endLiveRoom, groupLiveRooms, joinLiveRoom, liveRoomForPost, liveRoomStatus, setLiveCountSource, updateLiveRoomSettings } from './live_rooms'
 import { addProviderParticipant, createProviderMeeting, providerRoleDefinition, providerRoleName } from '../../../lib/liveRoomProvider'
 
 describe('live rooms', () => {
-  let steward, member, outsider, group
+  let steward, member, author, outsider, group, other
 
   const grantPro = () => HyloProSubscription.forge({ group_id: group.id, source: 'manual', status: 'active' }).save()
   const removePro = () => bookshelf.knex('hylo_pro_subscriptions').where('group_id', group.id).del()
   const deps = (seen = {}) => ({
     isConfigured: () => true,
-    createMeeting: async request => { seen.meeting = request; return 'meeting-1' },
+    createMeeting: async request => { seen.meeting = request; seen.meetings = (seen.meetings || 0) + 1; return 'meeting-1' },
     addParticipant: async request => { seen.participant = request; return { token: 'join-token', participantId: 'p-1' } }
   })
-  const open = (extra = {}, d = deps()) => createLiveRoom({ userId: steward.id, groupId: group.id, name: 'Main Studio', ...extra }, d)
+  // A live room is a post; `open` makes one and gives back the post and its room
+  const open = async (extra = {}, userId = steward.id) => {
+    const post = await createPost(userId, { name: 'Main Studio', type: 'live_room', group_ids: [group.id], ...extra })
+    return { post, room: await liveRoomForPost(await Post.find(post.id)) }
+  }
 
   before(async () => {
     steward = await factories.user({ name: 'Maria Steward', avatar_url: 'https://example.com/maria.png' }).save()
     member = await factories.user({ name: 'Ned Member' }).save()
+    author = await factories.user({ name: 'Ada Author' }).save()
     outsider = await factories.user().save()
     group = await factories.group({ name: 'Regen Studio' }).save()
+    other = await factories.group({ name: 'Other group' }).save()
     await steward.joinGroup(group, { assignAdministrator: true })
     await member.joinGroup(group)
+    await author.joinGroup(group)
+    await author.joinGroup(other)
   })
 
   // Nothing here asks the real provider who is in a room
@@ -37,44 +47,74 @@ describe('live rooms', () => {
     await bookshelf.knex('usage_totals').where('group_id', group.id).del()
   })
 
-  it('lets stewards open a room, and gives the provider the room name only', async () => {
-    const seen = {}
-    const room = await open({ mode: 'audio', topic: ' Quiet co-working ' }, deps(seen))
-    expect(room).to.include({ name: 'Main Studio', mode: 'audio', topic: 'Quiet co-working', groupId: String(group.id) })
-    expect(seen.meeting).to.deep.equal({ title: 'Main Studio' })
+  it('makes a room with a live room post, and asks nothing of the provider until someone comes in', async () => {
+    const { post, room } = await open({ liveRoomMode: 'audio' })
+    expect(post.get('type')).to.equal('live_room')
+    expect(room).to.include({ mode: 'audio', speakers: 'open', status: 'open', liveCount: 0, endedAt: null })
+    const row = await bookshelf.knex('live_rooms').where('post_id', post.id).first()
+    expect(row).to.include({ name: 'Main Studio', provider_meeting_id: null })
+    expect(String(row.group_id)).to.equal(String(group.id))
 
-    await expect(createLiveRoom({ userId: member.id, groupId: group.id, name: 'Mine' }, deps())).to.be.rejectedWith(/Only stewards/)
-    await expect(open({ name: '  ' })).to.be.rejectedWith(/Give the room a name/)
-    await expect(open({ mode: 'hologram' })).to.be.rejectedWith(/either video or audio/)
+    // The provider is given the room's name only, once, by whoever comes in first
+    const seen = {}
+    await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
+    await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps(seen))
+    expect(seen.meeting).to.deep.equal({ title: 'Main Studio' })
+    expect(seen.meetings).to.equal(1)
+
+    await expect(open({ liveRoomMode: 'hologram' })).to.be.rejectedWith(/either video or audio/)
+    // No other kind of post has a room
+    const discussion = await createPost(steward.id, { name: 'Hello', type: 'discussion', group_ids: [group.id] })
+    expect(await liveRoomForPost(discussion)).to.be.null
   })
 
-  it('needs Hylo Pro to open or join, and lists no rooms without it', async () => {
-    const room = await open()
+  it('follows its post when the post is edited', async () => {
+    const { post, room } = await open()
+    await updatePost(steward.id, post.id, { name: 'Evening Studio', liveRoomMode: 'audio', liveRoomSpeakers: 'stage' })
+    expect(await liveRoomForPost(await Post.find(post.id))).to.include({ id: room.id, mode: 'audio', speakers: 'stage' })
+    // An edit that says nothing about the room leaves it as it was
+    await updatePost(steward.id, post.id, { name: 'Night Studio' })
+    expect(await bookshelf.knex('live_rooms').where('post_id', post.id).first()).to.include({ name: 'Night Studio', mode: 'audio', speakers: 'stage' })
+  })
+
+  it('needs Hylo Pro to make a room or to join one', async () => {
+    const { room } = await open()
     await removePro()
     await expect(open()).to.be.rejectedWith(/Hylo Pro/)
     await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/Hylo Pro/)
-    const listed = await groupLiveRooms({ userId: member.id, groupId: group.id })
-    expect(listed.hasPro).to.be.false
-    expect(listed.rooms).to.deep.equal([])
+    expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).hasPro).to.be.false
+    // The first group a post goes to is the room's group, and that is the one that needs Pro
+    await grantPro()
+    await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { starters: 'members' } })
+    await expect(open({ group_ids: [other.id, group.id] }, author.id)).to.be.rejectedWith(/Hylo Pro/)
+    expect((await open({ group_ids: [group.id, other.id] }, author.id)).room.status).to.equal('open')
   })
 
-  it('is for members of the group only', async () => {
-    const room = await open()
+  it('lets in anyone who can see the post, and nobody else', async () => {
+    const { post, room } = await open()
+    await expect(joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps())).to.be.rejectedWith(/Room not found/)
     await expect(groupLiveRooms({ userId: outsider.id, groupId: group.id })).to.be.rejectedWith(/Only members/)
-    await expect(joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps())).to.be.rejectedWith(/Only members/)
-    const listed = await groupLiveRooms({ userId: member.id, groupId: group.id })
-    expect(listed.rooms.map(r => r.name)).to.deep.equal(['Main Studio'])
-    expect(listed.canManage).to.be.false
-    expect((await groupLiveRooms({ userId: steward.id, groupId: group.id })).canManage).to.be.true
+    expect((await joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).role).to.equal('participant')
+
+    // A post that has been removed takes its room with it
+    await bookshelf.knex('posts').where('id', post.id).update({ active: false })
+    await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/Room not found/)
+    await expect(joinLiveRoom({ userId: member.id, roomId: 'abc' }, deps())).to.be.rejectedWith(/Room not found/)
   })
 
-  it('asks for a join token for the person joining: host for a steward, participant for a member', async () => {
-    const room = await open()
+  it('asks for a join token for the person joining: host for a steward or the author, participant for anyone else', async () => {
+    await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { starters: 'members', recording: true } })
+    const { room } = await open({}, author.id)
     const seen = {}
     const asMember = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
-    expect(asMember).to.include({ authToken: 'join-token', role: 'participant' })
+    expect(asMember).to.include({ authToken: 'join-token', role: 'participant', canRecord: false })
     expect(asMember.me).to.deep.equal({ id: String(member.id), name: 'Ned Member' })
     expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: false, stage: false })
+
+    // Whoever made the post hosts its room; recording stays with stewards
+    expect(await joinLiveRoom({ userId: author.id, roomId: room.id }, deps(seen))).to.include({ role: 'host', canRecord: false })
+    expect(await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps(seen))).to.include({ role: 'host', canRecord: true })
+    expect(seen.participant.picture).to.equal('https://example.com/maria.png')
 
     // Captions are off until a steward turns them on, and stop when the group's caption time is used up
     await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { captions: true } })
@@ -86,30 +126,53 @@ describe('live rooms', () => {
     } finally {
       delete process.env.USAGE_ALLOWANCE_CAPTION_SECONDS
     }
-
-    const asSteward = await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps(seen))
-    expect(asSteward.role).to.equal('host')
-    expect(seen.participant.picture).to.equal('https://example.com/maria.png')
   })
 
-  it('says how many people are in each room now, and still lists rooms when the provider cannot be asked', async () => {
-    const room = await open()
-    const quiet = await open({ name: 'Quiet room' }, { ...deps(), createMeeting: async () => 'meeting-2' })
-    const live = { 'meeting-1': 3, 'meeting-2': 0 }
-    setLiveCountSource(async ({ meetingId }) => live[meetingId])
-    const listed = await groupLiveRooms({ userId: member.id, groupId: group.id })
-    expect(listed.liveCount).to.equal(3)
-    expect(listed.rooms.map(r => [r.id, r.liveCount])).to.deep.equal([[room.id, 3], [quiet.id, 0]])
+  it('says where a room is in its life', () => {
+    const now = new Date('2026-11-18T12:00:00Z')
+    const at = hours => new Date(now.getTime() + hours * 3600000)
+    expect(liveRoomStatus({ now })).to.equal('open')
+    expect(liveRoomStatus({ startTime: at(2), endTime: at(3), now })).to.equal('upcoming')
+    expect(liveRoomStatus({ startTime: at(-1), endTime: at(1), now })).to.equal('open')
+    expect(liveRoomStatus({ startTime: at(-1), endTime: at(1), liveCount: 2, now })).to.equal('live')
+    // A room that runs over its end time is live until the last person leaves
+    expect(liveRoomStatus({ startTime: at(-3), endTime: at(-1), liveCount: 1, now })).to.equal('live')
+    expect(liveRoomStatus({ startTime: at(-3), endTime: at(-1), now })).to.equal('ended')
+    // A standing room has no end time: it is never past unless a host ends it
+    expect(liveRoomStatus({ startTime: at(-300), now })).to.equal('open')
+    expect(liveRoomStatus({ endedAt: at(-1), liveCount: 4, now })).to.equal('ended')
+  })
+
+  it('shows who is in a room on its post, and still shows the post when the provider cannot be asked', async () => {
+    const { post, room } = await open()
+    await joinLiveRoom({ userId: member.id, roomId: room.id }, deps())
+    setLiveCountSource(async ({ meetingId }) => meetingId === 'meeting-1' ? 3 : 0)
+    expect(await liveRoomForPost(await Post.find(post.id))).to.include({ status: 'live', liveCount: 3 })
+    expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).liveCount).to.equal(3)
 
     setLiveCountSource(async () => { throw new Error('unreachable') })
-    const down = await groupLiveRooms({ userId: member.id, groupId: group.id })
-    expect(down.rooms.map(r => r.liveCount)).to.deep.equal([0, 0])
+    expect(await liveRoomForPost(await Post.find(post.id))).to.include({ status: 'open', liveCount: 0 })
+  })
+
+  it('is over when its end time passes or a host ends it, and then lets nobody in', async () => {
+    const past = await open({ startTime: Date.now() - 3 * 3600000, endTime: Date.now() - 3600000 })
+    expect(past.room.status).to.equal('ended')
+    await expect(joinLiveRoom({ userId: member.id, roomId: past.room.id }, deps())).to.be.rejectedWith(/has ended/)
+
+    const { post, room } = await open()
+    await expect(endLiveRoom({ userId: member.id, roomId: room.id })).to.be.rejectedWith(/Only the hosts/)
+    await expect(endLiveRoom({ userId: outsider.id, roomId: room.id })).to.be.rejectedWith(/Room not found/)
+    await endLiveRoom({ userId: steward.id, roomId: room.id })
+    const ended = await liveRoomForPost(await Post.find(post.id))
+    expect(ended.status).to.equal('ended')
+    expect(ended.endedAt).to.be.a('string')
+    await expect(joinLiveRoom({ userId: steward.id, roomId: room.id }, deps())).to.be.rejectedWith(/has ended/)
   })
 
   it('gives an audio room a stage: hosts speak, everyone else comes in as a listener', async () => {
-    await expect(open({ speakers: 'stage' })).to.be.rejectedWith(/Only an audio room/)
-    await expect(open({ mode: 'audio', speakers: 'podium' })).to.be.rejectedWith(/open for anyone to speak or has a stage/)
-    const room = await open({ mode: 'audio', speakers: 'stage' })
+    await expect(open({ liveRoomSpeakers: 'stage' })).to.be.rejectedWith(/Only an audio room/)
+    await expect(open({ liveRoomMode: 'audio', liveRoomSpeakers: 'podium' })).to.be.rejectedWith(/open for anyone to speak or has a stage/)
+    const { room } = await open({ liveRoomMode: 'audio', liveRoomSpeakers: 'stage' })
     expect(room.speakers).to.equal('stage')
 
     const seen = {}
@@ -117,18 +180,10 @@ describe('live rooms', () => {
     expect(seen.participant).to.include({ role: 'host', mode: 'audio', stage: true })
     expect((await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))).role).to.equal('listener')
     expect(seen.participant).to.include({ role: 'listener', stage: true })
-
-    // A member who opens a stage room hosts it; in an open room they are a participant like anyone
-    await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { starters: 'members' } })
-    const theirs = await createLiveRoom({ userId: member.id, groupId: group.id, name: 'Member stage', mode: 'audio', speakers: 'stage' }, deps())
-    expect((await joinLiveRoom({ userId: member.id, roomId: theirs.id }, deps(seen))).role).to.equal('host')
-    const open2 = await createLiveRoom({ userId: member.id, groupId: group.id, name: 'Member room', mode: 'audio' }, deps())
-    expect((await joinLiveRoom({ userId: member.id, roomId: open2.id }, deps(seen))).role).to.equal('participant')
-    expect(seen.participant.stage).to.be.false
   })
 
   it('lets nobody new in once the group has no minutes left', async () => {
-    const room = await open()
+    const { room } = await open()
     process.env.USAGE_ALLOWANCE_ROOM_VIDEO_SECONDS = '0'
     try {
       const error = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps()).catch(err => err)
@@ -138,34 +193,24 @@ describe('live rooms', () => {
     }
   })
 
-  it('lets stewards choose who may open a room, and turn rooms off', async () => {
+  it('lets stewards choose who may make a room, and turn rooms off', async () => {
     const change = settings => updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings })
     await expect(updateLiveRoomSettings({ userId: member.id, groupId: group.id, settings: { starters: 'members' } })).to.be.rejectedWith(/Only stewards/)
     await expect(change({ starters: 'everyone' })).to.be.rejectedWith(/Invalid room settings/)
     expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.false
+    await expect(open({}, member.id)).to.be.rejectedWith(/Only stewards/)
 
     const opened = await change({ starters: 'members' })
     expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null })
     expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.true
-    const mine = await createLiveRoom({ userId: member.id, groupId: group.id, name: 'Member room' }, deps())
-    // Whoever opened a room can close it
-    await closeLiveRoom({ userId: member.id, roomId: mine.id })
+    expect((await open({}, member.id)).room.status).to.equal('open')
 
-    const room = await open()
+    const { room } = await open()
     const off = await change({ enabled: false })
-    expect(off.settings).to.deep.equal({ enabled: false, starters: 'members', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null })
-    expect(off.rooms).to.deep.equal([])
+    expect(off.settings.enabled).to.be.false
     await expect(open()).to.be.rejectedWith(/turned off/)
     await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/turned off/)
     await change({ enabled: true, starters: 'stewards' })
-  })
-
-  it('closes a room, for stewards only, after which it cannot be joined', async () => {
-    const room = await open()
-    await expect(closeLiveRoom({ userId: member.id, roomId: room.id })).to.be.rejectedWith(/Only stewards/)
-    await closeLiveRoom({ userId: steward.id, roomId: room.id })
-    await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/Room not found/)
-    expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).rooms).to.deep.equal([])
   })
 
   describe('the provider', () => {

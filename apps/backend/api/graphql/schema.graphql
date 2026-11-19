@@ -110,9 +110,8 @@ type Query {
   # allowance and percent are null where there is no limit.
   groupUsage(groupId: ID!): JSON
 
-  # A group's live rooms, for its members: { hasPro, configured, settings: { enabled, starters }, canManage, canOpen, modes,
-  # rooms: [{ id, groupId, name, mode, topic, createdById, createdAt }] }. No rooms come back without Hylo Pro,
-  # or when the stewards have turned rooms off.
+  # What a group's members need to know about its live rooms: { hasPro, configured, settings: { enabled, starters, … },
+  # canManage, canOpen, modes, liveCount }. The rooms themselves are posts of type 'live_room'.
   groupLiveRooms(groupId: ID!): JSON
 
   # A group's room recordings, newest first, for its members: { canRecord,
@@ -2561,6 +2560,9 @@ type Post {
   location: String
   # Object with geocoded location deatils
   locationObject: Location
+  # For a 'live_room' post, its room: { id, mode: 'video' | 'audio', speakers: 'open' | 'stage',
+  # status: 'upcoming' | 'open' | 'live' | 'ended', liveCount, endedAt }. null for any other post.
+  liveRoom: JSON
   # Video call link for online or hybrid events (Zoom, Meet, Jitsi, etc.)
   meetingLink: String
   # Logged in user's attendance response to an event post: 'yes', 'maybe' or 'no'
@@ -3590,11 +3592,10 @@ type Mutation {
   # chose. Returns { messages: [the steward's message, the assistant's answer], usage }.
   askGroupAssistant(groupId: ID!, text: String!): JSON
 
-  # Live rooms (Hylo Pro). Stewards open and close rooms; any member of the group can join one.
-  # createLiveRoom returns the room. mode is 'video' or 'audio'. speakers is 'open' (anyone in the room
-  # may speak) or 'stage' (audio rooms only: hosts speak and everyone else asks a host first).
-  createLiveRoom(groupId: ID!, name: String!, mode: String, topic: String, speakers: String): JSON
-  closeLiveRoom(roomId: ID!): JSON
+  # Live rooms (Hylo Pro). A live room is a post of type 'live_room' (see createPost); roomId is its
+  # liveRoom.id. Anyone who can see the post can join. A host (whoever made the post, or a steward of
+  # the room's group) can end it, after which nobody can come in.
+  endLiveRoom(roomId: ID!): JSON
   # Saves a group's room settings: { enabled, starters: 'stewards' | 'members' }. Stewards only.
   # Returns the same shape as the groupLiveRooms query.
   updateLiveRoomSettings(groupId: ID!, settings: JSON!): JSON
@@ -4958,6 +4959,10 @@ input PostInput {
   location: String
   # Id to location object with geocoded location deatils
   locationId: ID
+  # For a 'live_room' post: 'video' (the default) or 'audio'
+  liveRoomMode: String
+  # For a 'live_room' post: 'open' (anyone in the room may speak, the default) or 'stage' (audio only: hosts speak, the rest ask to)
+  liveRoomSpeakers: String
   # Video call link for online or hybrid events (Zoom, Meet, Jitsi, etc.)
   meetingLink: String
   # Topic name of the chat room the user is currently viewing. When set, that topic follow's last_read_post_id is always updated regardless of new_post_count.
@@ -4984,7 +4989,7 @@ input PostInput {
   trackId: ID
   # The GroupView to add this post to (e.g. track-actions / collection / funding-round-submissions)
   viewId: ID
-  # Post type: 'action', 'chat', 'discussion', 'event', 'offer', 'project', 'proposal', 'request', 'resource', 'submission'
+  # Post type: 'action', 'chat', 'discussion', 'event', 'offer', 'project', 'proposal', 'request', 'resource', 'submission', 'live_room'
   type: String
 }
 

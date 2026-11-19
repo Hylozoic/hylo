@@ -11,7 +11,7 @@ import { readGroupMetrics, readPlatformMetrics } from '../../lib/analytics/readM
 import { readActivityCounts } from '../../lib/analytics/dailyCounts'
 import { createGroupScope } from '../../lib/scopes'
 import { groupUsage } from '../../lib/metering'
-import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom, updateLiveRoomSettings } from './mutations/live_rooms'
+import { endLiveRoom, groupLiveRooms, joinLiveRoom, updateLiveRoomSettings } from './mutations/live_rooms'
 import { deleteLiveRoomTranscript, groupLiveRoomTranscripts, liveRoomTranscript } from './mutations/live_room_transcripts'
 import { deleteLiveRoomRecording, groupLiveRoomRecordings, liveRoomRecordingUrl, startLiveRoomRecording, stopLiveRoomRecording } from './mutations/live_room_recordings'
 import {
@@ -780,8 +780,7 @@ export function makeMutations ({ fetchOne }) {
     setHomeView: (root, { viewId, groupId }, context) => setHomeView(context.currentUserId, viewId, groupId, context),
     suggestGroupViews: (root, { groupId }, context) => suggestGroupViews({ userId: context.currentUserId, groupId }),
     askGroupAssistant: (root, { groupId, text }, context) => askGroupAssistant({ userId: context.currentUserId, groupId, text }),
-    createLiveRoom: (root, { groupId, name, mode, topic, speakers }, context) => createLiveRoom({ userId: context.currentUserId, groupId, name, mode, topic, speakers: speakers || 'open' }),
-    closeLiveRoom: (root, { roomId }, context) => closeLiveRoom({ userId: context.currentUserId, roomId }),
+    endLiveRoom: (root, { roomId }, context) => endLiveRoom({ userId: context.currentUserId, roomId }),
     updateLiveRoomSettings: (root, { groupId, settings }, context) => updateLiveRoomSettings({ userId: context.currentUserId, groupId, settings }),
     joinLiveRoom: (root, { roomId }, context) => joinLiveRoom({ userId: context.currentUserId, roomId }),
     startLiveRoomRecording: (root, { roomId }, context) => startLiveRoomRecording({ userId: context.currentUserId, roomId }),

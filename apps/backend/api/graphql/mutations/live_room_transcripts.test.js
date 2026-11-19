@@ -29,7 +29,10 @@ describe('live room transcripts', () => {
     await steward.joinGroup(group, { assignAdministrator: true })
     await member.joinGroup(group)
     await HyloProSubscription.forge({ group_id: group.id, source: 'manual', status: 'active' }).save()
-    const [row] = await bookshelf.knex('live_rooms').insert({ group_id: group.id, name: 'Main Studio', mode: 'video', provider_meeting_id: 'meeting-t1' }).returning('id')
+    // A room belongs to a live room post, which is what lets people into it
+    const post = await factories.post({ type: 'live_room', user_id: steward.id }).save()
+    await post.groups().attach(group.id)
+    const [row] = await bookshelf.knex('live_rooms').insert({ group_id: group.id, post_id: post.id, name: 'Main Studio', mode: 'video', provider_meeting_id: 'meeting-t1' }).returning('id')
     room = { id: row.id || row }
   })
 
