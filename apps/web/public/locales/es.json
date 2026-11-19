@@ -3907,7 +3907,7 @@
   "Transcript": "Transcripción",
   "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.": "La transcripción empieza cuando alguien habla. Se muestra mientras estás en la sala y no se guarda.",
   "Live captions": "Subtítulos en vivo",
-  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "Lo que se dice en una sala se muestra como texto mientras se habla, y en una transcripción junto a la sala. No se guarda. Los subtítulos usan los minutos de subtítulos de tu grupo.",
+  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use caption minutes for the whole time each person is in a room, whether or not they speak.": "Lo que se dice en una sala se muestra como texto mientras se habla, y en una transcripción junto a la sala. No se guarda. Los subtítulos usan minutos de subtítulos durante todo el tiempo que cada persona está en una sala, hable o no.",
   "This room is being recorded": "Esta sala se está grabando",
   "Recording": "Grabando",
   "Record": "Grabar",

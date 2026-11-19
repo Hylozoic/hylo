@@ -3896,7 +3896,7 @@
   "Transcript": "Transcript",
   "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.": "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.",
   "Live captions": "Live captions",
-  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.",
+  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use caption minutes for the whole time each person is in a room, whether or not they speak.": "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use caption minutes for the whole time each person is in a room, whether or not they speak.",
   "This room is being recorded": "This room is being recorded",
   "Recording": "Recording",
   "Record": "Record",

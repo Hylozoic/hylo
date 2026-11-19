@@ -196,6 +196,8 @@ test.describe('live rooms, real provider', () => {
   // daily allowance, so a failure here says nothing about the rest of the room.
   test('what someone says arrives as live captions', async ({ page }) => {
     test.skip(!hasSpeech, 'needs the macOS `say` command to give the fake microphone something to say')
+    // Captions are off until a steward turns them on
+    sql(`UPDATE groups SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{liveRooms}', '{"captions": true}'::jsonb) WHERE slug = '${GROUP_SLUG}'`)
     await openRoom(page, 'Captioned room', 'video')
     await expect(page.getByTestId('room-captions-on')).toBeVisible()
     await page.getByTestId('room-mic').click()

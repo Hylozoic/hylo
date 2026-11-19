@@ -43,9 +43,11 @@ const requirePro = async group => {
 }
 
 export const LIVE_ROOM_STARTERS = ['stewards', 'members']
-// captions: what people say in a room is shown as live captions (and costs caption time)
+// captions: what people say in a room is shown as live captions. Off until a steward turns it
+//   on: the provider charges caption time for every minute a person is connected, speaking or
+//   not, which is several times the cost of the room itself.
 // recording: stewards may record a room (everyone in it is told); off until a steward turns it on
-export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: true, recording: false }
+export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: false, recording: false }
 
 /** A group's room settings with every field present and valid; anything else falls back to its default. */
 export function liveRoomSettings (group) {

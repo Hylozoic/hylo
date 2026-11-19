@@ -3900,7 +3900,7 @@
   "Transcript": "Transcription",
   "The transcript starts when someone speaks. It is shown while you are in the room and is not saved.": "La transcription commence quand quelqu'un parle. Elle s'affiche tant que vous êtes dans le salon et n'est pas enregistrée.",
   "Live captions": "Sous-titres en direct",
-  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.": "Ce qui est dit dans un salon s'affiche en texte pendant que les personnes parlent, et dans une transcription à côté du salon. Rien n'est enregistré. Les sous-titres utilisent les minutes de sous-titres de votre groupe.",
+  "What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use caption minutes for the whole time each person is in a room, whether or not they speak.": "Ce qui est dit dans un salon s'affiche en texte pendant que les personnes parlent, et dans une transcription à côté du salon. Rien n'est enregistré. Les sous-titres utilisent des minutes de sous-titres pendant tout le temps où chaque personne est dans un salon, qu'elle parle ou non.",
   "This room is being recorded": "Ce salon est en cours d'enregistrement",
   "Recording": "Enregistrement",
   "Record": "Enregistrer",

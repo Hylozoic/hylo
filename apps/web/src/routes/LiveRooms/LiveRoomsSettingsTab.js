@@ -119,7 +119,7 @@ export default function LiveRoomsSettingsTab ({ group }) {
           <label className='flex items-center justify-between gap-4 rounded-lg border-2 border-foreground/15 bg-card p-3'>
             <span className='min-w-0'>
               <span className='block text-sm font-semibold text-foreground'>{t('Live captions')}</span>
-              <span className='block text-xs text-foreground/60'>{t('What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use your group’s caption minutes.')}</span>
+              <span className='block text-xs text-foreground/60'>{t('What people say in a room is shown as text while they speak, and in a transcript beside the room. It is not saved. Captions use caption minutes for the whole time each person is in a room, whether or not they speak.')}</span>
             </span>
             <Switch checked={!!settings.captions} onCheckedChange={captions => save({ captions })} disabled={saving} data-testid='live-rooms-captions' aria-label={t('Live captions')} />
           </label>

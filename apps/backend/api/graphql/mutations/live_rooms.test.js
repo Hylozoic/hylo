@@ -74,12 +74,11 @@ describe('live rooms', () => {
     const asMember = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
     expect(asMember).to.include({ authToken: 'join-token', role: 'participant' })
     expect(asMember.me).to.deep.equal({ id: String(member.id), name: 'Ned Member' })
-    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: true })
+    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: false })
 
-    // Captions follow the group's setting, and stop when its caption time is used up
-    await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { captions: false } })
-    expect((await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))).captions).to.be.false
+    // Captions are off until a steward turns them on, and stop when the group's caption time is used up
     await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { captions: true } })
+    expect((await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))).captions).to.be.true
     process.env.USAGE_ALLOWANCE_CAPTION_SECONDS = '0'
     try {
       await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
@@ -125,7 +124,7 @@ describe('live rooms', () => {
     expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.false
 
     const opened = await change({ starters: 'members' })
-    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members', captions: true, recording: false })
+    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members', captions: false, recording: false })
     expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.true
     const mine = await createLiveRoom({ userId: member.id, groupId: group.id, name: 'Member room' }, deps())
     // Whoever opened a room can close it
@@ -133,7 +132,7 @@ describe('live rooms', () => {
 
     const room = await open()
     const off = await change({ enabled: false })
-    expect(off.settings).to.deep.equal({ enabled: false, starters: 'members', captions: true, recording: false })
+    expect(off.settings).to.deep.equal({ enabled: false, starters: 'members', captions: false, recording: false })
     expect(off.rooms).to.deep.equal([])
     await expect(open()).to.be.rejectedWith(/turned off/)
     await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/turned off/)
