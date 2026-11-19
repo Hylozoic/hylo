@@ -7843,3 +7843,120 @@ ALTER TABLE ONLY public.group_assistant_messages
 
 ALTER TABLE ONLY public.group_assistant_messages
     ADD CONSTRAINT group_assistant_messages_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: usage_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.usage_events (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    meter character varying(32) NOT NULL,
+    quantity bigint NOT NULL,
+    feature character varying(48) NOT NULL,
+    user_id bigint,
+    reference character varying(128),
+    cost_usd numeric(14,6),
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    occurred_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.usage_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.usage_events_id_seq OWNED BY public.usage_events.id;
+
+ALTER TABLE ONLY public.usage_events ALTER COLUMN id SET DEFAULT nextval('public.usage_events_id_seq'::regclass);
+
+ALTER TABLE ONLY public.usage_events
+    ADD CONSTRAINT usage_events_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.usage_events
+    ADD CONSTRAINT usage_events_meter_reference_unique UNIQUE (meter, reference);
+
+CREATE INDEX usage_events_group_id_meter_occurred_at_index ON public.usage_events USING btree (group_id, meter, occurred_at);
+
+ALTER TABLE ONLY public.usage_events
+    ADD CONSTRAINT usage_events_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.usage_events
+    ADD CONSTRAINT usage_events_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: usage_totals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.usage_totals (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    meter character varying(32) NOT NULL,
+    period date NOT NULL,
+    quantity bigint DEFAULT '0'::bigint NOT NULL,
+    notified_percent integer DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.usage_totals_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.usage_totals_id_seq OWNED BY public.usage_totals.id;
+
+ALTER TABLE ONLY public.usage_totals ALTER COLUMN id SET DEFAULT nextval('public.usage_totals_id_seq'::regclass);
+
+ALTER TABLE ONLY public.usage_totals
+    ADD CONSTRAINT usage_totals_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.usage_totals
+    ADD CONSTRAINT usage_totals_group_id_meter_period_unique UNIQUE (group_id, meter, period);
+
+ALTER TABLE ONLY public.usage_totals
+    ADD CONSTRAINT usage_totals_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
+-- Name: usage_allowance_grants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.usage_allowance_grants (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    meter character varying(32) NOT NULL,
+    quantity bigint NOT NULL,
+    period date,
+    granted_by_id bigint,
+    note text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.usage_allowance_grants_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.usage_allowance_grants_id_seq OWNED BY public.usage_allowance_grants.id;
+
+ALTER TABLE ONLY public.usage_allowance_grants ALTER COLUMN id SET DEFAULT nextval('public.usage_allowance_grants_id_seq'::regclass);
+
+ALTER TABLE ONLY public.usage_allowance_grants
+    ADD CONSTRAINT usage_allowance_grants_pkey PRIMARY KEY (id);
+
+CREATE INDEX usage_allowance_grants_group_id_meter_index ON public.usage_allowance_grants USING btree (group_id, meter);
+
+ALTER TABLE ONLY public.usage_allowance_grants
+    ADD CONSTRAINT usage_allowance_grants_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.usage_allowance_grants
+    ADD CONSTRAINT usage_allowance_grants_granted_by_id_foreign FOREIGN KEY (granted_by_id) REFERENCES public.users(id) ON DELETE SET NULL;

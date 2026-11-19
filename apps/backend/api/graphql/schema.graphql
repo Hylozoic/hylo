@@ -105,6 +105,11 @@ type Query {
   # unless the group has Hylo Pro and the assistant is turned on.
   groupAssistant(groupId: ID!): JSON
 
+  # What a group has used of the things Hylo Pro meters, for its stewards:
+  # { thresholds: [90, 95, 99], meters: [{ meter, unit, label, cumulative, period, used, allowance, percent }] }.
+  # allowance and percent are null where there is no limit.
+  groupUsage(groupId: ID!): JSON
+
   # Check if a user has access to content
   checkContentAccess(
     userId: ID!,

@@ -11,6 +11,7 @@ import {
 } from '../../../lib/designedViewDesign'
 import { buildGroupDigest, describePickedPosts, digestPostIds, formatGroupDigest, formatPickedPosts, postIdsInGroup } from '../../../lib/groupDigest'
 import { isHyloHostedUrl } from '../../../lib/uploader/rehostRemoteMedia'
+import { recordAiUsage, requireAllowance } from '../../../lib/metering'
 import RedisClient from '../../services/RedisClient'
 
 // Spaces & Views mutations — see docs/spaces-and-views-engineering-spec.md section 4.4
@@ -566,11 +567,13 @@ export async function designGroupViewTurn ({ userId, groupId, messages, currentV
     throw new GraphQLError('This group has used a lot of AI design in the last hour. Please try again later.')
   }
 
+  await requireAllowance(group.id, 'ai_tokens')
+
   const digest = await (deps.buildDigest || buildGroupDigest)(group)
   const pickedPosts = await (deps.describePosts || describePickedPosts)(group.id, postIds || [])
 
   try {
-    return await (deps.designTurn || designViewTurnInChildProcess)({
+    const result = await (deps.designTurn || designViewTurnInChildProcess)({
       group: { name: group.get('name'), description: group.get('description') || group.get('purpose') || '' },
       // What the group is for and what it holds, so the page fits it (titles and counts only)
       groupSummary: formatGroupDigest(digest),
@@ -582,6 +585,8 @@ export async function designGroupViewTurn ({ userId, groupId, messages, currentV
       images: availableImages,
       documents: attachedDocuments
     })
+    await recordAiUsage({ groupId: group.id, userId, feature: 'designed_views', usage: result?.usage })
+    return result
   } catch (err) {
     sails.log.error(`designGroupViewTurn failed for group ${group.id}: ${err.message}`)
     throw new GraphQLError(`The design could not be made: ${err.message}`)
@@ -610,9 +615,13 @@ export async function suggestGroupViews ({ userId, groupId }, deps = {}) {
     throw new GraphQLError('This group has used a lot of AI design in the last hour. Please try again later.')
   }
 
+  await requireAllowance(group.id, 'ai_tokens')
+
   try {
     const groupSummary = formatGroupDigest(await (deps.buildDigest || buildGroupDigest)(group))
-    return await (deps.suggestTurn || suggestViewsTurnInChildProcess)({ groupSummary })
+    const result = await (deps.suggestTurn || suggestViewsTurnInChildProcess)({ groupSummary })
+    await recordAiUsage({ groupId: group.id, userId, feature: 'designed_views', usage: result?.usage })
+    return result
   } catch (err) {
     sails.log.error(`suggestGroupViews failed for group ${group.id}: ${err.message}`)
     throw new GraphQLError(`Suggestions could not be made: ${err.message}`)

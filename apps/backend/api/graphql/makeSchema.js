@@ -10,6 +10,7 @@ import mixpanel from '../../lib/mixpanel'
 import { readGroupMetrics, readPlatformMetrics } from '../../lib/analytics/readMetrics'
 import { readActivityCounts } from '../../lib/analytics/dailyCounts'
 import { createGroupScope } from '../../lib/scopes'
+import { groupUsage } from '../../lib/metering'
 import {
   saveDraft,
   deleteDraft,
@@ -527,6 +528,7 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
     activity: (root, { id }) => fetchOne('Activity', id),
     checkContentAccess: (root, args, context) => checkContentAccess(context.currentUserId, args),
     groupAssistant: (root, { groupId }, context) => groupAssistant({ userId: context.currentUserId, groupId }),
+    groupUsage: (root, { groupId }, context) => groupUsage({ userId: context.currentUserId, groupId }),
     checkInvitation: (root, { invitationToken, accessCode }) =>
       InvitationService.check(invitationToken, accessCode),
     comment: (root, { id }) => fetchOne('Comment', id),
