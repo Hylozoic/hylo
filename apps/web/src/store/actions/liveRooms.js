@@ -1,15 +1,14 @@
 /**
- * Live rooms (Hylo Pro): audio and video rooms in a group. The server refuses
- * every request from someone who is not an active member of the group.
+ * Live rooms (Hylo Pro): audio and video rooms. A room belongs to a post of type
+ * 'live_room' and is made and edited with it; these are the things only a room does.
+ * The server lets in whoever can see the post.
  */
 export const FETCH_GROUP_LIVE_ROOMS = 'FETCH_GROUP_LIVE_ROOMS'
-export const CREATE_LIVE_ROOM = 'CREATE_LIVE_ROOM'
-export const CLOSE_LIVE_ROOM = 'CLOSE_LIVE_ROOM'
+export const END_LIVE_ROOM = 'END_LIVE_ROOM'
 export const JOIN_LIVE_ROOM = 'JOIN_LIVE_ROOM'
 
 /**
- * payload.data.groupLiveRooms: { hasPro, configured, settings: { enabled, starters }, canManage, canOpen, modes,
- *   rooms: [{ id, groupId, name, mode, topic, createdById }] }
+ * payload.data.groupLiveRooms: { hasPro, configured, settings: { enabled, starters, … }, canManage, canOpen, modes, liveCount }
  */
 export function fetchGroupLiveRooms (groupId) {
   return {
@@ -172,27 +171,13 @@ export function updateLiveRoomSettings (groupId, settings) {
   }
 }
 
-/** Opens a room. payload.data.createLiveRoom is the room. */
-export function createLiveRoom (groupId, { name, mode, topic, speakers }) {
+/** Ends a room for good (its hosts). roomId is the live room post's liveRoom.id. */
+export function endLiveRoom (roomId) {
   return {
-    type: CREATE_LIVE_ROOM,
+    type: END_LIVE_ROOM,
     graphql: {
-      query: `mutation CreateLiveRoom ($groupId: ID!, $name: String!, $mode: String, $topic: String, $speakers: String) {
-        createLiveRoom(groupId: $groupId, name: $name, mode: $mode, topic: $topic, speakers: $speakers)
-      }`,
-      variables: { groupId, name, mode, topic, speakers: mode === 'audio' && speakers === 'stage' ? 'stage' : 'open' }
-    },
-    meta: { groupId }
-  }
-}
-
-/** Closes a room (stewards). */
-export function closeLiveRoom (roomId) {
-  return {
-    type: CLOSE_LIVE_ROOM,
-    graphql: {
-      query: `mutation CloseLiveRoom ($roomId: ID!) {
-        closeLiveRoom(roomId: $roomId)
+      query: `mutation EndLiveRoom ($roomId: ID!) {
+        endLiveRoom(roomId: $roomId)
       }`,
       variables: { roomId }
     },

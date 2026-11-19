@@ -1146,6 +1146,7 @@ export default function AuthLayoutRouter (props) {
                             <Route path='stream/*' element={<RedirectStreamToAll basePath={`/groups/${currentGroupSlug}`} />} />
                             <Route path='discussions/*' element={<ViewContent context='groups' view='discussions' />} />
                             <Route path='events/*' element={<ViewContent context='groups' view='events' />} />
+                            <Route path='live-rooms/*' element={<ViewContent context='groups' view='live-rooms' />} />
                             <Route path='resources/*' element={<ViewContent context='groups' view='resources' />} />
                             <Route path='projects/*' element={<ViewContent context='groups' view='projects' />} />
                             <Route path='proposals/*' element={<ViewContent context='groups' view='proposals' />} />

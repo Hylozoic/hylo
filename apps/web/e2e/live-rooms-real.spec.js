@@ -9,9 +9,9 @@ import { ensureHyloCookieConsent } from './helpers/sessionAuth.js'
 import { canSeedHyloPro, grantHyloPro, revokeHyloPro } from './helpers/hyloProGrant.js'
 
 /**
- * Live rooms against the real media provider: a steward opens a room, two
- * browsers join it, and one's camera, microphone and chat message reach the
- * other. The browsers use Chromium's fake camera and microphone.
+ * Live rooms against the real media provider: a steward makes a live room
+ * post, two browsers come into its room from the post, and one's camera,
+ * microphone and comment reach the other. The browsers use Chromium's fake camera and microphone.
  *
  * This creates real meetings and uses real (if tiny) minutes on the provider's
  * account, so it only runs when asked for:
@@ -51,21 +51,40 @@ test.use({
 function sql (query) {
   return execFileSync('psql', [process.env.E2E_DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-tAc', query], { encoding: 'utf8' }).trim()
 }
-const clearRooms = () => sql(`DELETE FROM live_rooms WHERE group_id = (SELECT id FROM groups WHERE slug = '${GROUP_SLUG}')`)
+const GROUP_ID = `(SELECT id FROM groups WHERE slug = '${GROUP_SLUG}')`
+const clearRooms = () => {
+  sql(`UPDATE posts SET active = false WHERE type = 'live_room' AND id IN (SELECT post_id FROM groups_posts WHERE group_id = ${GROUP_ID})`)
+  sql(`DELETE FROM live_rooms WHERE group_id = ${GROUP_ID}`)
+  sql(`DELETE FROM group_views WHERE type = 'live-rooms' AND group_id = ${GROUP_ID}`)
+}
 
-const openRoom = async (page, name, mode, { stage = false } = {}) => {
-  await page.goto(`/groups/${GROUP_SLUG}/rooms`)
-  await waitPastRootSessionLoading(page)
-  await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
-  await page.getByTestId('open-room-name').fill(name)
-  await page.getByTestId(`open-room-mode-${mode}`).click()
-  if (stage) await page.getByTestId('open-room-stage').check()
-  await page.getByTestId('open-room-submit').click()
-  const row = page.getByTestId('live-room-row').filter({ hasText: name })
-  await expect(row).toBeVisible(uiTimeout)
-  await row.getByTestId('live-room-join').click()
+// Comes into the room of the live room post that is open on the page
+const inPost = page => page.locator('[data-testid=live-room-media][data-variant=detail]')
+const comeIn = async page => {
+  await inPost(page).getByTestId('live-room-join').click()
   await expect(page.getByTestId('live-room')).toBeVisible(uiTimeout)
 }
+
+// A live room is a post: makes one in the post editor, opens it from the Live rooms view, and comes in
+const openRoom = async (page, name, mode, { stage = false } = {}) => {
+  await page.goto(`/groups/${GROUP_SLUG}/live-rooms?create=post&newPostType=live_room`)
+  await waitPastRootSessionLoading(page)
+  const modal = page.locator('#create-modal-content')
+  await expect(modal.getByTestId('live-room-options')).toBeVisible(uiTimeout)
+  await modal.getByTestId('post-editor-title').fill(name)
+  await modal.getByTestId(`live-room-mode-${mode}`).click()
+  if (stage) await modal.getByTestId('live-room-stage').check()
+  const saved = page.waitForResponse(res => (res.request().postData() || '').includes('CreatePost'))
+  await modal.getByTestId('post-editor-submit').click()
+  const postId = (await (await saved).json()).data.createPost.id
+  await page.goto(`/groups/${GROUP_SLUG}/live-rooms/post/${postId}`)
+  await waitPastRootSessionLoading(page)
+  await expect(inPost(page)).toBeVisible(uiTimeout)
+  await comeIn(page)
+}
+
+// Out of the room, the post shows its way in again
+const expectBackAtPost = page => expect(inPost(page)).toBeVisible(uiTimeout)
 
 test.describe('live rooms, real provider', () => {
   test.skip(({ isMobile }) => isMobile, 'The two-browser room test runs on desktop')
@@ -92,7 +111,7 @@ test.describe('live rooms, real provider', () => {
     const other = await second.newPage()
     await other.goto(roomUrl)
     await waitPastRootSessionLoading(other)
-    await expect(other.getByTestId('live-room')).toBeVisible(uiTimeout)
+    await comeIn(other)
     await expect(page.getByTestId('room-tile')).toHaveCount(2, uiTimeout)
     await expect(other.getByTestId('room-tile')).toHaveCount(2, uiTimeout)
 
@@ -109,10 +128,31 @@ test.describe('live rooms, real provider', () => {
     await expect(page.getByTestId('room-mic')).toHaveAttribute('aria-pressed', 'true', uiTimeout)
     await expect(other.locator('[data-room-audio] audio')).toHaveCount(1, uiTimeout)
 
-    // Chat
-    await page.getByTestId('room-chat-input').fill('Hello from the first browser')
-    await page.getByTestId('room-chat-input').press('Enter')
-    await expect(other.getByTestId('room-message').filter({ hasText: 'Hello from the first browser' })).toBeVisible(uiTimeout)
+    // Inside the post the room has no side panel. Its expand button makes it fill the view, header and all
+    await expect(page.getByTestId('room-side-panel')).toHaveCount(0)
+    await page.getByTestId('room-expand').click()
+    await expect(page.getByTestId('live-room-expanded')).toBeVisible(uiTimeout)
+    await expect(page.getByTestId('room-tile')).toHaveCount(2, uiTimeout)
+    const box = await page.getByTestId('live-room-expanded').boundingBox()
+    const column = await page.locator('#center-column-container').boundingBox()
+    expect(Math.round(box.y)).toBe(Math.round(column.y))
+    expect(Math.round(box.height)).toBe(Math.round(column.height))
+
+    // Chat is the post's comments: written beside the room, it reaches the other person's post as a comment
+    const chat = page.getByTestId('room-side-panel')
+    await chat.locator('[contenteditable=true]').first().click()
+    await page.keyboard.type('Hello from the first browser')
+    await page.keyboard.press('Alt+Enter')
+    await expect(chat).toContainText('Hello from the first browser', uiTimeout)
+    // It is saved as a comment on the post. (Hylo pushes new comments to others viewing a post over its
+    // websocket, which this test setup does not sign in to, so the other browser gets it on reload.)
+    expect(sql("SELECT count(*) FROM comments WHERE text LIKE '%Hello from the first browser%'")).toBe('1')
+    await page.screenshot({ path: 'e2e-screenshots/live-room-expanded.png' })
+    // Back in the post, it is the same room: nothing in it started over
+    await page.getByTestId('room-expand').click()
+    await expect(page.getByTestId('live-room-expanded')).toHaveCount(0)
+    await expect(page.getByTestId('live-room-in-post')).toBeVisible(uiTimeout)
+    await expect(page.getByTestId('room-camera')).toHaveAttribute('aria-pressed', 'true')
 
     // Raise hand: the second person's hand shows in the first browser, and comes down again
     await other.getByTestId('room-hand').click()
@@ -123,16 +163,26 @@ test.describe('live rooms, real provider', () => {
 
     await other.screenshot({ path: 'e2e-screenshots/live-room-video.png' })
 
-    // Leaving takes you back to the list, and the other person sees you go
+    // Leaving takes you back to the post, and the other person sees you go
     await page.getByTestId('room-leave').click()
-    await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
+    await expectBackAtPost(page)
     await expect(other.getByTestId('room-tile')).toHaveCount(1, uiTimeout)
-    // The list and the group menu say someone is still in the room
-    await expect(page.getByTestId('live-room-row').filter({ hasText: 'Main Studio' }).getByTestId('live-room-live')).toBeVisible(uiTimeout)
-    await expect(page.getByTestId('menu-live-rooms-count')).toBeVisible(uiTimeout)
-    await page.screenshot({ path: 'e2e-screenshots/live-rooms-list-live.png' })
-    await other.getByTestId('room-leave').click()
-    await expect(other.getByTestId('live-rooms')).toBeVisible(uiTimeout)
+    // The room's card in the Live rooms view says it is live
+    await page.goto(`/groups/${GROUP_SLUG}/live-rooms`)
+    await waitPastRootSessionLoading(page)
+    const card = page.getByTestId('post-card').filter({ hasText: 'Main Studio' }).first()
+    await expect(card.getByTestId('live-room-live')).toBeVisible(uiTimeout)
+    await page.screenshot({ path: 'e2e-screenshots/live-rooms-view-live.png' })
+
+    // A host ends the room: the other person is sent out, and the post shows it as past
+    await page.goto(roomUrl)
+    await waitPastRootSessionLoading(page)
+    await comeIn(page)
+    page.once('dialog', dialog => dialog.accept())
+    await page.getByTestId('room-end').click()
+    await expectBackAtPost(page)
+    await expect(inPost(page)).toHaveAttribute('data-status', 'ended', uiTimeout)
+    await expect(other.getByTestId('live-room')).toHaveCount(0, uiTimeout)
     await second.close()
   })
 
@@ -154,8 +204,11 @@ test.describe('live rooms, real provider', () => {
     await page.getByTestId('room-record').click()
     await expect(page.getByTestId('room-recording-on')).toHaveCount(0, { timeout: 90000 })
     await page.getByTestId('room-leave').click()
+    await expectBackAtPost(page)
 
     // The file is made by the provider, then copied into Hylo's storage as a private file
+    await page.goto(`/groups/${GROUP_SLUG}/rooms`)
+    await waitPastRootSessionLoading(page)
     const recording = page.getByTestId('live-room-recording').filter({ hasText: 'Recorded session' })
     await expect(recording).toBeVisible(uiTimeout)
     await expect(recording.getByTestId('live-room-recording-open')).toBeVisible({ timeout: 300000 })
@@ -192,7 +245,7 @@ test.describe('live rooms, real provider', () => {
     await page.screenshot({ path: 'e2e-screenshots/live-room-audio.png' })
     // Leave properly, so the provider's session ends and stops counting time
     await page.getByTestId('room-leave').click()
-    await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
+    await expectBackAtPost(page)
   })
 
   test('an audio room with a stage: a listener asks to speak, a host lets them up and moves them back', async ({ page, browser }) => {
@@ -216,7 +269,7 @@ test.describe('live rooms, real provider', () => {
       await expect(other.locator('#center-column-container')).toBeVisible({ timeout: 120000 })
       await other.goto(roomUrl)
       await waitPastRootSessionLoading(other)
-      await expect(other.getByTestId('live-room')).toBeVisible(uiTimeout)
+      await comeIn(other)
       await expect(other.getByTestId('room-ask-to-speak')).toBeVisible(uiTimeout)
       await expect(other.getByTestId('room-mic')).toHaveCount(0)
       await expect(page.getByTestId('room-listener')).toHaveCount(1, uiTimeout)
@@ -240,12 +293,12 @@ test.describe('live rooms, real provider', () => {
       await expect(page.locator('[data-room-audio] audio')).toHaveCount(0, uiTimeout)
 
       await other.getByTestId('room-leave').click()
-      await expect(other.getByTestId('live-rooms')).toBeVisible(uiTimeout)
+      await expectBackAtPost(other)
     } finally {
       await second.close()
     }
     await page.getByTestId('room-leave').click()
-    await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
+    await expectBackAtPost(page)
   })
 
   // Last, and on its own: captions depend on the provider's speech service, which has its own
@@ -262,6 +315,6 @@ test.describe('live rooms, real provider', () => {
     await expect(page.getByTestId('room-caption')).toBeVisible({ timeout: 30000 })
     await page.screenshot({ path: 'e2e-screenshots/live-room-captions.png' })
     await page.getByTestId('room-leave').click()
-    await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
+    await expectBackAtPost(page)
   })
 })

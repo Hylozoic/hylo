@@ -1,6 +1,6 @@
 import { isDrawerNavLayout, isPhoneDevice } from 'util/mobile'
 import { get } from 'lodash/fp'
-import { CircleEllipsis, Info, Pencil, Settings, ShieldCheck, UserPlus, Users, Video } from 'lucide-react'
+import { CircleEllipsis, Info, Pencil, Settings, ShieldCheck, UserPlus, Users } from 'lucide-react'
 import React, { useEffect, useCallback, useState, useMemo } from 'react'
 import { Link, useLocation, useNavigate, Routes, Route } from 'react-router-dom'
 import { replace } from 'redux-first-history'
@@ -28,8 +28,7 @@ import CurrentlyActiveMembers, { MENU_ACTIVE_MAX } from 'components/CurrentlyAct
 import InviteMembersDialog from 'components/InviteMembersDialog/InviteMembersDialog'
 import MenuLink from './MenuLink'
 import { AxlAvatar } from 'routes/GroupAssistant'
-import { GROUP_ASSISTANT, LIVE_ROOMS } from 'config/featureFlags'
-import useLiveRoomCount from 'routes/LiveRooms/useLiveRoomCount'
+import { GROUP_ASSISTANT } from 'config/featureFlags'
 import { hasFeature } from 'store/models/Me'
 import ContextMenuResizer from './ContextMenuResizer'
 import GroupViewIcon from './GroupViewIcon'
@@ -967,37 +966,12 @@ export default function ContextMenu (props) {
       )
     : null
 
-  // Live rooms: shown to every member of a Hylo Pro group. The server decides
-  // again, on each request, whether this person may list or join rooms.
-  const showLiveRooms = !!(!isEditing && isGroupContext && !showingSpaceMenu && hasFeature(LIVE_ROOMS) && group?.hasPro && group?.slug)
-  const liveRoomCount = useLiveRoomCount(group?.id, showLiveRooms)
-  const liveRoomsSection = showLiveRooms
-    ? (
-      <div className='px-1.5 pb-2 border-t border-foreground/10 pt-2' data-testid='menu-live-rooms'>
-        <MenuLink
-          to={groupUrl(group.slug, 'rooms')}
-          className='flex items-center gap-2 text-base font-medium text-foreground hover:text-foreground border-2 border-transparent hover:border-foreground/50 hover:bg-card rounded-md p-1 pl-2 pr-2 w-full transition-all opacity-85 hover:opacity-100'
-        >
-          <Video className='w-4 h-4 shrink-0' />
-          <span>{t('Live rooms')}</span>
-          {liveRoomCount > 0 && (
-            <span className='ml-auto inline-flex items-center gap-1.5 text-xs font-bold text-accent' data-testid='menu-live-rooms-count'>
-              <span className='w-2 h-2 rounded-full bg-accent animate-pulse' />
-              {t('Live · {{count}}', { count: liveRoomCount })}
-            </span>
-          )}
-        </MenuLink>
-      </div>
-      )
-    : null
-
   const menuFooter = (
     <>
       {stickyAlertsSection}
       {/* When the sticky alerts exist they carry the mt-auto (they must be a
           direct flex child for their sticky pinning to span the whole card) */}
       <div className={stickyAlertsSection ? undefined : 'mt-auto'}>
-        {liveRoomsSection}
         {moreSpacesSection}
         {editMenuButton}
       </div>

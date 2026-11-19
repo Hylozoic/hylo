@@ -1,18 +1,20 @@
 /* global MediaStream */
 import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
-import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { ArrowDownToLine, Captions, Circle, Hand, Mic, MicOff, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
-import { groupUrl } from '@hylo/navigation'
+import { ArrowDownToLine, Captions, Circle, Hand, Maximize2, Mic, MicOff, Minimize2, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
 import Loading from 'components/Loading'
-import { joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
+import { endLiveRoom, joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
 import useAloneTimeout from './useAloneTimeout'
 
 /**
  * One live room: a video grid or an audio stage, the controls, and a side
  * panel with the room's chat and who is here.
+ *
+ * A room belongs to a live room post, which is what shows this: small inside
+ * the post (`compact`, no side panel), or filling the view (`expanded`), where
+ * the side panel's chat is the post's comments (`chat`).
  *
  * The server decides who may come in (joinLiveRoom) and hands back a token for
  * this person alone. The media itself goes through the provider's SDK, which
@@ -276,7 +278,7 @@ function useLiveCaptions (meeting, enabled) {
   return { lines, current }
 }
 
-function Room ({ meeting, room, group, role, captionsAvailable, transcriptKept, canRecord, onLeave }) {
+function Room ({ meeting, room, role, captionsAvailable, transcriptKept, canRecord, onLeave, compact, expanded, onToggleExpand, chat }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   useMeetingUpdates(meeting)
@@ -365,6 +367,15 @@ function Room ({ meeting, room, group, role, captionsAvailable, transcriptKept, 
     }
   }
 
+  // A host ends the room for everyone: nobody can come in afterwards, and the people in it are sent out
+  const endRoom = async () => {
+    if (!window.confirm(t('End this room for everyone? Nobody will be able to come back in.'))) return
+    const response = await dispatch(endLiveRoom(room.id))
+    if (response?.error) return setNotice(response?.payload?.message || t('Something went wrong. Please try again.'))
+    try { await meeting.participants.kickAll() } catch (err) {}
+    onLeave('ended')
+  }
+
   // Everyone is told when recording starts, and when they come into a room already being recorded
   useEffect(() => {
     if (isRecording) setNotice(t('This room is being recorded'))
@@ -440,6 +451,25 @@ function Room ({ meeting, room, group, role, captionsAvailable, transcriptKept, 
               <Captions className='w-3.5 h-3.5' />{transcriptKept ? t('Captions on, transcript kept') : t('Captions on')}
             </span>
           )}
+          <span className={cn(!isRecording && !captionsAvailable && 'ml-auto', 'inline-flex items-center gap-1.5 shrink-0')}>
+            {isHost && (
+              <button type='button' onClick={endRoom} className='h-7 px-2.5 rounded-md border border-accent/60 text-xs font-bold text-accent hover:bg-accent/10' data-testid='room-end'>
+                {t('End room')}
+              </button>
+            )}
+            {onToggleExpand && (
+              <button
+                type='button'
+                onClick={onToggleExpand}
+                aria-label={expanded ? t('Back to the post') : t('Fill the view')}
+                title={expanded ? t('Back to the post') : t('Fill the view')}
+                className='grid place-items-center w-7 h-7 rounded-md border border-foreground/20 bg-card text-foreground/75 hover:text-foreground'
+                data-testid='room-expand'
+              >
+                {expanded ? <Minimize2 className='w-3.5 h-3.5' /> : <Maximize2 className='w-3.5 h-3.5' />}
+              </button>
+            )}
+          </span>
         </div>
 
         <div className='relative flex-1 min-h-0 overflow-auto p-4'>
@@ -638,64 +668,67 @@ function Room ({ meeting, room, group, role, captionsAvailable, transcriptKept, 
         </div>
       </div>
 
-      <div className='w-full md:w-80 shrink-0 md:border-l border-t md:border-t-0 border-foreground/10 flex flex-col min-h-0 max-h-[45vh] md:max-h-none bg-card/40'>
-        <div className='flex gap-1 p-2 border-b border-foreground/10'>
-          {[...(captionsAvailable ? [['transcript', t('Transcript')]] : []), ['chat', t('Chat')], ['people', t('People')]].map(([id, label]) => (
-            <button
-              key={id}
-              type='button'
-              onClick={() => setPanel(id)}
-              aria-pressed={panel === id}
-              className={cn('flex-1 h-8 rounded-md text-xs font-bold', panel === id ? 'bg-foreground/15 text-foreground' : 'text-foreground/60')}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div ref={listRef} className='flex-1 min-h-0 overflow-y-auto p-3'>
-          {panel === 'transcript' && (transcriptLines.length > 0
-            ? transcriptLines.map(line => (
-              <div key={line.id} className='mb-3' data-testid='room-transcript-line'>
-                <p className='m-0 text-xs font-bold text-foreground/85'>{line.userId === self.userId ? t('You') : line.name}</p>
-                <p className={cn('m-0 text-sm break-words', line === speaking ? 'text-foreground/55' : 'text-foreground/80')}>{line.text}</p>
-              </div>
-            ))
-            : <p className='m-0 text-sm text-foreground/55'>{transcriptKept ? t('The transcript starts when someone speaks. It is kept for members of this group to read afterwards.') : t('The transcript starts when someone speaks. It is shown while you are in the room and is not saved.')}</p>)}
-          {panel === 'chat' && (messages.length > 0
-            ? messages.map(message => (
-              <div key={message.id} className='mb-3' data-testid='room-message'>
-                <p className='m-0 text-xs font-bold text-foreground/85'>{message.userId === self.userId ? t('You') : message.displayName}</p>
-                <p className='m-0 text-sm text-foreground/80 break-words whitespace-pre-wrap'>{message.message}</p>
-              </div>
-            ))
-            : <p className='m-0 text-sm text-foreground/55'>{t('No messages in this room yet.')}</p>)}
-          {panel === 'people' && [self, ...others].map(person => (
-            <div key={person.id} className='flex items-center gap-2.5 py-1.5'>
-              <Avatar name={person.name} picture={person.picture} size={30} />
-              <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{nameOf(person)}</span>
-              {handUp(person) && <Hand className='w-3.5 h-3.5 text-selected' />}
-              {person.audioEnabled ? <Mic className='w-3.5 h-3.5 text-foreground/60' /> : <MicOff className='w-3.5 h-3.5 text-foreground/40' />}
-            </div>
-          ))}
-        </div>
-        {panel === 'chat' && canChat && (
-          <div className='p-2 border-t border-foreground/10 flex gap-2'>
-            <input
-              value={draft}
-              onChange={event => setDraft(event.target.value)}
-              onKeyDown={event => { if (event.key === 'Enter') send() }}
-              placeholder={t('Message the room')}
-              aria-label={t('Message the room')}
-              maxLength={2000}
-              data-testid='room-chat-input'
-              className='flex-1 min-w-0 h-9 rounded-lg border-2 border-foreground/20 bg-card text-sm text-foreground px-3 outline-none focus:border-focus'
-            />
-            <button type='button' onClick={send} disabled={!draft.trim()} className='h-9 px-3 rounded-lg bg-selected text-white text-sm font-bold disabled:opacity-50'>
-              {t('Send')}
-            </button>
+      {!compact && (
+        <div className='w-full md:w-80 shrink-0 md:border-l border-t md:border-t-0 border-foreground/10 flex flex-col min-h-0 max-h-[45vh] md:max-h-none bg-card/40' data-testid='room-side-panel'>
+          <div className='flex gap-1 p-2 border-b border-foreground/10'>
+            {[...(captionsAvailable ? [['transcript', t('Transcript')]] : []), ['chat', t('Chat')], ['people', t('People')]].map(([id, label]) => (
+              <button
+                key={id}
+                type='button'
+                onClick={() => setPanel(id)}
+                aria-pressed={panel === id}
+                className={cn('flex-1 h-8 rounded-md text-xs font-bold', panel === id ? 'bg-foreground/15 text-foreground' : 'text-foreground/60')}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-        )}
-      </div>
+          <div ref={listRef} className='flex-1 min-h-0 overflow-y-auto p-3'>
+            {panel === 'transcript' && (transcriptLines.length > 0
+              ? transcriptLines.map(line => (
+                <div key={line.id} className='mb-3' data-testid='room-transcript-line'>
+                  <p className='m-0 text-xs font-bold text-foreground/85'>{line.userId === self.userId ? t('You') : line.name}</p>
+                  <p className={cn('m-0 text-sm break-words', line === speaking ? 'text-foreground/55' : 'text-foreground/80')}>{line.text}</p>
+                </div>
+              ))
+              : <p className='m-0 text-sm text-foreground/55'>{transcriptKept ? t('The transcript starts when someone speaks. It is kept for members of this group to read afterwards.') : t('The transcript starts when someone speaks. It is shown while you are in the room and is not saved.')}</p>)}
+            {panel === 'chat' && chat}
+            {panel === 'chat' && !chat && (messages.length > 0
+              ? messages.map(message => (
+                <div key={message.id} className='mb-3' data-testid='room-message'>
+                  <p className='m-0 text-xs font-bold text-foreground/85'>{message.userId === self.userId ? t('You') : message.displayName}</p>
+                  <p className='m-0 text-sm text-foreground/80 break-words whitespace-pre-wrap'>{message.message}</p>
+                </div>
+              ))
+              : <p className='m-0 text-sm text-foreground/55'>{t('No messages in this room yet.')}</p>)}
+            {panel === 'people' && [self, ...others].map(person => (
+              <div key={person.id} className='flex items-center gap-2.5 py-1.5'>
+                <Avatar name={person.name} picture={person.picture} size={30} />
+                <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{nameOf(person)}</span>
+                {handUp(person) && <Hand className='w-3.5 h-3.5 text-selected' />}
+                {person.audioEnabled ? <Mic className='w-3.5 h-3.5 text-foreground/60' /> : <MicOff className='w-3.5 h-3.5 text-foreground/40' />}
+              </div>
+            ))}
+          </div>
+          {panel === 'chat' && !chat && canChat && (
+            <div className='p-2 border-t border-foreground/10 flex gap-2'>
+              <input
+                value={draft}
+                onChange={event => setDraft(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Enter') send() }}
+                placeholder={t('Message the room')}
+                aria-label={t('Message the room')}
+                maxLength={2000}
+                data-testid='room-chat-input'
+                className='flex-1 min-w-0 h-9 rounded-lg border-2 border-foreground/20 bg-card text-sm text-foreground px-3 outline-none focus:border-focus'
+              />
+              <button type='button' onClick={send} disabled={!draft.trim()} className='h-9 px-3 rounded-lg bg-selected text-white text-sm font-bold disabled:opacity-50'>
+                {t('Send')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div data-room-audio className='hidden'>
         {others.map(person => person.audioEnabled && person.audioTrack
@@ -709,9 +742,8 @@ function Room ({ meeting, room, group, role, captionsAvailable, transcriptKept, 
   )
 }
 
-export default function RoomScreen ({ group, roomId }) {
+export default function RoomScreen ({ roomId, onLeft, compact, expanded, onToggleExpand, chat }) {
   const dispatch = useDispatch()
-  const navigate = useNavigate()
   const { t } = useTranslation()
   const [meeting, setMeeting] = useState(null)
   const [room, setRoom] = useState(null)
@@ -721,7 +753,6 @@ export default function RoomScreen ({ group, roomId }) {
   const [role, setRole] = useState('participant')
   const [status, setStatus] = useState({ state: 'joining' })
   const [attempt, setAttempt] = useState(0)
-  const roomsUrl = groupUrl(group.slug, 'rooms')
 
   useEffect(() => {
     let cancelled = false
@@ -777,10 +808,10 @@ export default function RoomScreen ({ group, roomId }) {
       setStatus({ state: 'left', reason: 'alone' })
       return
     }
-    navigate(roomsUrl)
-  }, [meeting, navigate, roomsUrl])
+    if (onLeft) onLeft(reason)
+  }, [meeting, onLeft])
 
-  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} group={group} role={role} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} canRecord={canRecord} onLeave={leave} />
+  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} role={role} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} canRecord={canRecord} onLeave={leave} compact={compact} expanded={expanded} onToggleExpand={onToggleExpand} chat={chat} />
 
   const leftMessage = {
     kicked: t('You were removed from the room.'),
@@ -803,7 +834,7 @@ export default function RoomScreen ({ group, roomId }) {
               <button type='button' onClick={() => setAttempt(count => count + 1)} className='h-9 px-4 rounded-md bg-selected text-white text-sm font-bold'>
                 {status.state === 'error' ? t('Try again') : t('Rejoin')}
               </button>
-              <Link to={roomsUrl} className='text-sm font-bold text-selected'>{t('Back to rooms')}</Link>
+              {onLeft && <button type='button' onClick={() => onLeft()} className='text-sm font-bold text-selected'>{t('Close')}</button>}
             </div>
           </div>
           )}

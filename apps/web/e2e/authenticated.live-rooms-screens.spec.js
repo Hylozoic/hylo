@@ -102,7 +102,7 @@ test.describe('live rooms screens', () => {
   test('members find, read and search a kept transcript, and a steward deletes it', async ({ page }) => {
     await page.goto(`/groups/${GROUP_SLUG}/rooms`)
     await waitPastRootSessionLoading(page)
-    await expect(page.getByTestId('live-room-row').filter({ hasText: 'Main Studio' })).toBeVisible(uiTimeout)
+    await expect(page.getByTestId('live-rooms')).toBeVisible(uiTimeout)
     const transcripts = page.getByTestId('live-room-transcripts')
     await expect(transcripts.getByTestId('live-room-transcript')).toHaveCount(1, uiTimeout)
 
