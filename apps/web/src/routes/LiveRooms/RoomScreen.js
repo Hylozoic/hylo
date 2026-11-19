@@ -8,6 +8,7 @@ import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
 import { joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
+import useAloneTimeout from './useAloneTimeout'
 
 /**
  * One live room: a video grid or an audio stage, the controls, and a side
@@ -317,6 +318,10 @@ function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRec
     if (response?.error) setNotice(response?.payload?.message || t('Something went wrong. Please try again.'))
   }
 
+  // Someone left alone for a long time is asked if they are still there, then leaves
+  const leaveAlone = useCallback(() => onLeave('alone'), [onLeave])
+  const aloneCheck = useAloneTimeout(others.length === 0, leaveAlone)
+
   const onHandRaised = useCallback(peerId => {
     const person = meeting.participants.joined.toArray().find(other => other.id === peerId)
     if (person) setNotice(t('{{name}} raised their hand', { name: person.name }))
@@ -432,6 +437,19 @@ function Room ({ meeting, room, group, captionsAvailable, transcriptKept, canRec
               <p className='m-0 max-w-2xl rounded-lg bg-neutral-900/85 text-white text-sm leading-snug px-3.5 py-2'>
                 <b>{captionShown.name.split(' ')[0]}:</b> {captionShown.text}
               </p>
+            </div>
+          )}
+
+          {aloneCheck.asking && (
+            <div className='absolute inset-0 grid place-items-center bg-background/80 p-4' role='alertdialog' aria-label={t('Are you still here?')} data-testid='room-alone-check'>
+              <div className='max-w-sm rounded-xl border-2 border-foreground/20 bg-card p-4 text-center shadow-lg'>
+                <p className='m-0 text-base font-bold text-foreground'>{t('Are you still here?')}</p>
+                <p className='m-0 mt-1 text-sm text-foreground/70'>{t('You are the only one in this room. You will leave it in {{seconds}} seconds.', { seconds: aloneCheck.secondsLeft })}</p>
+                <div className='mt-3 flex justify-center gap-2'>
+                  <button type='button' onClick={() => aloneCheck.stay()} className='h-9 px-4 rounded-md bg-selected text-white text-sm font-bold'>{t('I’m still here')}</button>
+                  <button type='button' onClick={onLeave} className='h-9 px-4 rounded-md border-2 border-foreground/20 text-sm font-bold text-foreground'>{t('Leave')}</button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -637,8 +655,14 @@ export default function RoomScreen ({ group, roomId }) {
     }
   }, [dispatch, roomId, attempt, t])
 
-  const leave = useCallback(async () => {
+  const leave = useCallback(async reason => {
     if (meeting) await meeting.leave().catch(() => {})
+    // Someone taken out for being alone is told why, and can come straight back
+    if (reason === 'alone') {
+      setMeeting(null)
+      setStatus({ state: 'left', reason: 'alone' })
+      return
+    }
     navigate(roomsUrl)
   }, [meeting, navigate, roomsUrl])
 
@@ -648,7 +672,8 @@ export default function RoomScreen ({ group, roomId }) {
     kicked: t('You were removed from the room.'),
     ended: t('This room was ended.'),
     disconnected: t('You were disconnected from the room.'),
-    failed: t('You were disconnected from the room.')
+    failed: t('You were disconnected from the room.'),
+    alone: t('You left the room because nobody else was there.')
   }[status.reason] || t('You left the room.')
 
   return (

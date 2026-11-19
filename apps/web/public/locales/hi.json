@@ -3954,5 +3954,9 @@
   "When a room ends, what the captions heard is kept for members of this group to read and search. Everyone in the room is told. Only rooms that start after you turn this on are kept.": "जब रूम खत्म होता है, तो कैप्शन ने जो सुना वह इस समूह के सदस्यों के पढ़ने और खोजने के लिए रखा जाता है। रूम में मौजूद सभी को बताया जाता है। केवल वे रूम रखे जाते हैं जो इसे चालू करने के बाद शुरू होते हैं।",
   "What is said here is kept as a transcript": "यहाँ जो कहा जाता है वह ट्रांसक्रिप्ट के रूप में रखा जाता है",
   "Captions on, transcript kept": "कैप्शन चालू, ट्रांसक्रिप्ट रखी जा रही है",
-  "The transcript starts when someone speaks. It is kept for members of this group to read afterwards.": "जब कोई बोलता है तब ट्रांसक्रिप्ट शुरू होती है। इसे इस समूह के सदस्यों के बाद में पढ़ने के लिए रखा जाता है।"
+  "The transcript starts when someone speaks. It is kept for members of this group to read afterwards.": "जब कोई बोलता है तब ट्रांसक्रिप्ट शुरू होती है। इसे इस समूह के सदस्यों के बाद में पढ़ने के लिए रखा जाता है।",
+  "Are you still here?": "क्या आप अभी भी यहाँ हैं?",
+  "You are the only one in this room. You will leave it in {{seconds}} seconds.": "इस रूम में केवल आप हैं। आप {{seconds}} सेकंड में इससे बाहर हो जाएँगे।",
+  "I’m still here": "मैं अभी यहाँ हूँ",
+  "You left the room because nobody else was there.": "आप रूम से बाहर हो गए क्योंकि वहाँ और कोई नहीं था।"
 }

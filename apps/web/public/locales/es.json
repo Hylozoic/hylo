@@ -3962,5 +3962,9 @@
   "When a room ends, what the captions heard is kept for members of this group to read and search. Everyone in the room is told. Only rooms that start after you turn this on are kept.": "Cuando termina una sala, lo que oyeron los subtítulos se guarda para que los miembros de este grupo lo lean y lo busquen. Se avisa a todas las personas de la sala. Solo se guardan las salas que empiezan después de activar esto.",
   "What is said here is kept as a transcript": "Lo que se dice aquí se guarda como transcripción",
   "Captions on, transcript kept": "Subtítulos activados, transcripción guardada",
-  "The transcript starts when someone speaks. It is kept for members of this group to read afterwards.": "La transcripción empieza cuando alguien habla. Se guarda para que los miembros de este grupo la lean después."
+  "The transcript starts when someone speaks. It is kept for members of this group to read afterwards.": "La transcripción empieza cuando alguien habla. Se guarda para que los miembros de este grupo la lean después.",
+  "Are you still here?": "¿Sigues aquí?",
+  "You are the only one in this room. You will leave it in {{seconds}} seconds.": "Eres la única persona en esta sala. Saldrás de ella en {{seconds}} segundos.",
+  "I’m still here": "Sigo aquí",
+  "You left the room because nobody else was there.": "Saliste de la sala porque no había nadie más."
 }
