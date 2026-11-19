@@ -1,7 +1,7 @@
 /* eslint-disable no-unused-expressions */
 /* global HyloProSubscription, bookshelf */
 import factories from '../../../test/setup/factories'
-import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom, updateLiveRoomSettings } from './live_rooms'
+import { closeLiveRoom, createLiveRoom, groupLiveRooms, joinLiveRoom, setLiveCountSource, updateLiveRoomSettings } from './live_rooms'
 import { addProviderParticipant, createProviderMeeting, providerRoleDefinition, providerRoleName } from '../../../lib/liveRoomProvider'
 
 describe('live rooms', () => {
@@ -25,7 +25,11 @@ describe('live rooms', () => {
     await member.joinGroup(group)
   })
 
+  // Nothing here asks the real provider who is in a room
+  after(() => setLiveCountSource(null))
+
   beforeEach(async () => {
+    setLiveCountSource(async () => 0)
     await removePro()
     await grantPro()
     await bookshelf.knex('live_rooms').where('group_id', group.id).del()
@@ -87,6 +91,20 @@ describe('live rooms', () => {
     const asSteward = await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps(seen))
     expect(asSteward.role).to.equal('host')
     expect(seen.participant.picture).to.equal('https://example.com/maria.png')
+  })
+
+  it('says how many people are in each room now, and still lists rooms when the provider cannot be asked', async () => {
+    const room = await open()
+    const quiet = await open({ name: 'Quiet room' }, { ...deps(), createMeeting: async () => 'meeting-2' })
+    const live = { 'meeting-1': 3, 'meeting-2': 0 }
+    setLiveCountSource(async ({ meetingId }) => live[meetingId])
+    const listed = await groupLiveRooms({ userId: member.id, groupId: group.id })
+    expect(listed.liveCount).to.equal(3)
+    expect(listed.rooms.map(r => [r.id, r.liveCount])).to.deep.equal([[room.id, 3], [quiet.id, 0]])
+
+    setLiveCountSource(async () => { throw new Error('unreachable') })
+    const down = await groupLiveRooms({ userId: member.id, groupId: group.id })
+    expect(down.rooms.map(r => r.liveCount)).to.deep.equal([0, 0])
   })
 
   it('lets nobody new in once the group has no minutes left', async () => {

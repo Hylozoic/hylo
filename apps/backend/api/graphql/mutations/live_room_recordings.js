@@ -3,7 +3,7 @@ import { GraphQLError } from 'graphql'
 import { Readable } from 'stream'
 import { getProviderRecording, isLiveRoomProviderConfigured, startProviderRecording, stopProviderRecording } from '../../../lib/liveRoomProvider'
 import { recordUsage, requireAllowance } from '../../../lib/metering'
-import { signedPrivateUrl, uploadPrivateStream } from '../../../lib/uploader/storage'
+import { deleteFromS3, signedPrivateUrl, uploadPrivateStream } from '../../../lib/uploader/storage'
 import { liveRoomSettings } from './live_rooms'
 
 /**
@@ -204,10 +204,41 @@ export async function groupLiveRoomRecordings ({ userId, groupId }, deps = {}) {
   const rows = hasPro
     ? await recordingsQuery().where('live_room_recordings.group_id', group.id).whereNot('live_room_recordings.status', 'failed').orderBy('live_room_recordings.id', 'desc').limit(100)
     : []
+  const steward = await isSteward(userId, group)
   return {
-    canRecord: hasPro && liveRoomSettings(group).recording && await isSteward(userId, group),
+    canRecord: hasPro && liveRoomSettings(group).recording && steward,
+    // Stewards may delete a recording
+    canManage: steward,
     recordings: rows.map(presentRecording)
   }
+}
+
+/**
+ * Deletes a finished recording for good: the file, and its place in the list.
+ * Stewards only. The storage it took is given back to the group; the
+ * recording time it used is not, since that was spent making it.
+ */
+export async function deleteLiveRoomRecording ({ userId, recordingId }, deps = {}) {
+  if (!userId) throw new GraphQLError('No userId passed into function')
+  const row = /^[1-9][0-9]{0,18}$/.test(String(recordingId)) ? await bookshelf.knex('live_room_recordings').where('id', recordingId).first() : null
+  if (!row) throw new GraphQLError('Recording not found')
+  const group = await Group.find(row.group_id)
+  if (!group || !(await isSteward(userId, group))) throw new GraphQLError('Only stewards of this group can delete a recording')
+  if (row.status !== 'ready') throw new GraphQLError('This recording is not finished yet')
+
+  if (row.storage_key) {
+    try {
+      await (deps.deleteFile || deleteFromS3)(row.storage_key)
+    } catch (err) {
+      sails.log.error(`Deleting the file of room recording ${row.id} failed: ${err.message}`)
+      throw new GraphQLError('The recording could not be deleted. Please try again.')
+    }
+  }
+  await bookshelf.knex('live_room_recordings').where('id', row.id).del()
+  if (row.file_size) {
+    await recordUsage({ groupId: row.group_id, meter: 'storage_bytes', quantity: -Number(row.file_size), feature: 'live_rooms', userId, reference: `rtk-rec-deleted:${row.provider_recording_id}`, detail: { roomId: String(row.room_id), recordingId: String(row.id) } })
+  }
+  return { success: true }
 }
 
 /**

@@ -1,8 +1,8 @@
 /* eslint-disable no-unused-expressions */
 /* global HyloProSubscription, bookshelf */
 import factories from '../../../test/setup/factories'
-import { updateLiveRoomSettings } from './live_rooms'
-import { groupLiveRoomRecordings, liveRoomRecordingUrl, refreshLiveRoomRecordings, startLiveRoomRecording, stopLiveRoomRecording } from './live_room_recordings'
+import { setLiveCountSource, updateLiveRoomSettings } from './live_rooms'
+import { deleteLiveRoomRecording, groupLiveRoomRecordings, liveRoomRecordingUrl, refreshLiveRoomRecordings, startLiveRoomRecording, stopLiveRoomRecording } from './live_room_recordings'
 import { canUse } from '../../../lib/metering'
 
 describe('live room recordings', () => {
@@ -32,7 +32,11 @@ describe('live room recordings', () => {
     room = { id: row.id || row }
   })
 
+  // Saving settings lists the rooms, which must not ask the real provider who is in them
+  after(() => setLiveCountSource(null))
+
   beforeEach(async () => {
+    setLiveCountSource(async () => 0)
     await bookshelf.knex('live_room_recordings').where('group_id', group.id).del()
     await bookshelf.knex('usage_events').where('group_id', group.id).del()
     await bookshelf.knex('usage_totals').where('group_id', group.id).del()
@@ -106,6 +110,26 @@ describe('live room recordings', () => {
     expect(state.signed.key).to.equal(state.copied.key)
     await expect(liveRoomRecordingUrl({ userId: outsider.id, recordingId: recording.id }, provider(state))).to.be.rejectedWith(/Only members/)
     await expect(groupLiveRoomRecordings({ userId: outsider.id, groupId: group.id }, provider(state))).to.be.rejectedWith(/Only members/)
+  })
+
+  it('lets a steward delete a recording, which removes the file and gives the storage back', async () => {
+    await turnOn(true)
+    const state = { remote: { status: 'UPLOADED', downloadUrl: 'https://provider.example/file.mp4', fileSize: 7000, durationSeconds: 60 } }
+    const recording = await start(state)
+    await expect(deleteLiveRoomRecording({ userId: steward.id, recordingId: recording.id })).to.be.rejectedWith(/not finished/)
+    await refreshLiveRoomRecordings({ groupId: group.id, wait: true }, provider(state))
+    expect((await canUse(group.id, 'storage_bytes')).used).to.equal(7000)
+
+    await expect(deleteLiveRoomRecording({ userId: member.id, recordingId: recording.id })).to.be.rejectedWith(/Only stewards/)
+    let deleted
+    await deleteLiveRoomRecording({ userId: steward.id, recordingId: recording.id }, { deleteFile: async key => { deleted = key } })
+    expect(deleted).to.equal(state.copied.key)
+    expect((await canUse(group.id, 'storage_bytes')).used).to.equal(0)
+    // The time spent recording was still spent
+    expect((await canUse(group.id, 'recording_seconds')).used).to.equal(60)
+    const listed = await groupLiveRoomRecordings({ userId: steward.id, groupId: group.id }, provider(state))
+    expect(listed.recordings).to.deep.equal([])
+    expect(listed.canManage).to.be.true
   })
 
   it('tries again when a copy fails, and drops a recording the provider lost', async () => {

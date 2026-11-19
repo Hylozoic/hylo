@@ -3594,6 +3594,8 @@ type Mutation {
   # Start and stop recording a room. Stewards only, and only if the group has recording turned on. Return the recording.
   startLiveRoomRecording(roomId: ID!): JSON
   stopLiveRoomRecording(roomId: ID!): JSON
+  # Deletes a finished recording and its file for good. Stewards only.
+  deleteLiveRoomRecording(recordingId: ID!): JSON
   # Saves the assistant's settings: { enabled, followUps, shareLoad, summarize, answerMembers, readMembers, readableGroupIds }.
   # Fields left out keep their value. Returns the same shape as the groupAssistant query.
   updateGroupAssistantSettings(groupId: ID!, settings: JSON!): JSON

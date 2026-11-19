@@ -208,6 +208,18 @@ export async function ensureProviderRoles (deps) {
   return result
 }
 
+/** How many people are in a meeting right now; 0 when nobody is. */
+export async function getProviderLiveCount ({ meetingId }, deps) {
+  try {
+    const session = await request('GET', `/meetings/${encodeURIComponent(meetingId)}/active-session`, null, deps)
+    return Number(session?.live_participants) || 0
+  } catch (err) {
+    // The provider answers "not found" for a meeting nobody is in
+    if (/no active session/i.test(err.message)) return 0
+    throw err
+  }
+}
+
 const presentRecording = recording => ({
   id: recording.id,
   // INVOKED | RECORDING | UPLOADING | UPLOADED | ERRORED | PAUSED

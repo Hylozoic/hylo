@@ -1,6 +1,6 @@
 /* global bookshelf, Group, GroupMembership, Responsibility, sails */
 import { GraphQLError } from 'graphql'
-import { addProviderParticipant, createProviderMeeting, isLiveRoomProviderConfigured } from '../../../lib/liveRoomProvider'
+import { addProviderParticipant, createProviderMeeting, getProviderLiveCount, isLiveRoomProviderConfigured } from '../../../lib/liveRoomProvider'
 import { canUse, requireAllowance } from '../../../lib/metering'
 
 /**
@@ -75,23 +75,56 @@ const presentRoom = row => ({
 
 const roomsOf = groupId => bookshelf.knex('live_rooms').where({ group_id: groupId, active: true }).orderBy('id', 'asc')
 
+// How many people are in each room now. Asked of the provider, and remembered for a few
+// seconds so a menu that every member has open does not ask once per member.
+const LIVE_COUNT_SECONDS = 15
+const liveCounts = new Map()
+let liveCountSource = null
+
+/** For tests: what answers "how many are in this meeting" in place of the provider, and forgets what was remembered. */
+export function setLiveCountSource (source) {
+  liveCountSource = source
+  liveCounts.clear()
+}
+
+async function liveCountFor (row) {
+  if (!row.provider_meeting_id) return 0
+  const known = liveCounts.get(row.provider_meeting_id)
+  if (known && known.until > Date.now()) return known.count
+  let count = 0
+  try {
+    count = await (liveCountSource || getProviderLiveCount)({ meetingId: row.provider_meeting_id })
+  } catch (err) {
+    // A room list is still worth showing when the provider cannot be reached
+    sails.log.error(`Live count failed for room ${row.id}: ${err.message}`)
+    count = known?.count || 0
+  }
+  liveCounts.set(row.provider_meeting_id, { count, until: Date.now() + LIVE_COUNT_SECONDS * 1000 })
+  return count
+}
+
 async function presentRooms (group, userId) {
   const hasPro = await group.hasPro()
   const settings = liveRoomSettings(group)
   const canManage = await isSteward(userId, group)
+  const configured = isLiveRoomProviderConfigured()
+  const rows = hasPro && settings.enabled ? await roomsOf(group.id) : []
+  const counts = configured || liveCountSource ? await Promise.all(rows.map(liveCountFor)) : rows.map(() => 0)
   return {
     hasPro,
-    configured: isLiveRoomProviderConfigured(),
+    configured,
     settings,
     canManage,
     canOpen: hasPro && settings.enabled && (canManage || settings.starters === 'members'),
     modes: LIVE_ROOM_MODES,
-    rooms: hasPro && settings.enabled ? (await roomsOf(group.id)).map(presentRoom) : []
+    // How many people are in the group's rooms now, in all and room by room
+    liveCount: counts.reduce((sum, count) => sum + count, 0),
+    rooms: rows.map((row, index) => ({ ...presentRoom(row), liveCount: counts[index] }))
   }
 }
 
 /**
- * A group's rooms, for its members: { hasPro, configured, settings, canManage, canOpen, modes, rooms }.
+ * A group's rooms, for its members: { hasPro, configured, settings, canManage, canOpen, modes, liveCount, rooms }.
  * Works without Hylo Pro, so the menu can show what Pro would add; it lists no rooms then,
  * nor when the stewards have turned rooms off.
  */
