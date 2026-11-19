@@ -1,4 +1,4 @@
-/* global bookshelf, Group, GroupMembership, Post, Responsibility, sails */
+/* global bookshelf, Group, GroupMembership, GroupView, Post, Responsibility, sails */
 import { GraphQLError } from 'graphql'
 import { addProviderParticipant, createProviderMeeting, getProviderLiveCount, isLiveRoomProviderConfigured } from '../../../lib/liveRoomProvider'
 import { canUse, requireAllowance } from '../../../lib/metering'
@@ -11,7 +11,8 @@ import { canUse, requireAllowance } from '../../../lib/metering'
  *
  * The rules that hold here, in code:
  * - Anyone who can see the post can come into its room, checked on every join.
- * - The first group a live room post goes to is the room's group. It needs
+ * - The first group a live room post goes to is the room's group (for a space,
+ *   its parent group). It needs
  *   Hylo Pro to make the post and to join the room, and the room's minutes
  *   come out of its allowance.
  * - Stewards of that group decide whether it has rooms at all, and whether
@@ -165,6 +166,10 @@ function roomOptions (params, existing) {
   return { mode, speakers }
 }
 
+// A space has no Hylo Pro, settings or allowance of its own: a room posted in a space is its parent group's
+const roomGroupFor = async group =>
+  (group.get('type') === 'space' && group.get('parent_id') && await Group.find(group.get('parent_id'))) || group
+
 /**
  * Whether this person may make a live room post with these params. The first group the
  * post goes to is the room's group: it needs Hylo Pro and rooms turned on, its settings
@@ -173,7 +178,7 @@ function roomOptions (params, existing) {
  */
 export async function assertCanCreateLiveRoomPost (userId, params) {
   if (params.type !== LIVE_ROOM_POST_TYPE) return
-  const group = await requireMember(userId, (params.group_ids || [])[0])
+  const group = await roomGroupFor(await requireMember(userId, (params.group_ids || [])[0]))
   await requirePro(group)
   requireEnabled(group)
   if (liveRoomSettings(group).starters !== 'members' && !(await isSteward(userId, group))) {
@@ -200,10 +205,25 @@ export async function saveLiveRoomForPost (post, params, { transacting, userId }
     ? params.group_ids
     : await bookshelf.knex('groups_posts').where('post_id', post.id).orderBy('id', 'asc').pluck('group_id').modify(q => { if (transacting) q.transacting(transacting) })
   if (userId) await assertCanCreateLiveRoomPost(userId, { ...params, type: LIVE_ROOM_POST_TYPE, group_ids: groupIds })
+  const group = await roomGroupFor(await Group.find(groupIds[0]))
   const [row] = await query
-    .insert({ group_id: groupIds[0], post_id: post.id, name, ...roomOptions(params), created_by_id: post.get('user_id') })
+    .insert({ group_id: group.id, post_id: post.id, name, ...roomOptions(params), created_by_id: post.get('user_id') })
     .returning('id')
+  await addLiveRoomsViewOnce(groupIds[0], group.id, { transacting })
   return row.id || row
+}
+
+// "Live rooms" joins the menu of the place a first room is posted in, so people can find it. Once:
+// a steward who takes it out of the menu does not get it back with the next room.
+async function addLiveRoomsViewOnce (postedInGroupId, roomGroupId, { transacting } = {}) {
+  const inTrx = q => { if (transacting) q.transacting(transacting) }
+  const [{ count }] = await bookshelf.knex('live_rooms').where('group_id', roomGroupId).count('id').modify(inTrx)
+  if (Number(count) !== 1) return
+  const type = GroupView.Type.LIVE_ROOMS
+  const views = await bookshelf.knex('group_views').where({ group_id: postedInGroupId }).whereNotNull('order').pluck('type').modify(inTrx)
+  // A menu with nothing in it is left alone: the first view in a menu is the group's home
+  if (views.length === 0 || views.includes(type)) return
+  await GroupView.appendToMenu({ group_id: postedInGroupId, type }, { transacting })
 }
 
 async function presentRooms (group, userId) {

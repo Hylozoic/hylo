@@ -68,6 +68,31 @@ describe('live rooms', () => {
     expect(await liveRoomForPost(discussion)).to.be.null
   })
 
+  it('puts "Live rooms" in the menu with the first room, once, and uses the parent group for a room in a space', async () => {
+    const viewsOf = groupId => bookshelf.knex('group_views').where('group_id', groupId).orderBy('order').pluck('type')
+    await bookshelf.knex('group_views').where('group_id', group.id).del()
+    // A group with no saved menu is left alone
+    await open()
+    expect(await viewsOf(group.id)).to.deep.equal([])
+
+    await bookshelf.knex('live_rooms').where('group_id', group.id).del()
+    await bookshelf.knex('group_views').insert({ group_id: group.id, type: 'all', order: 0 })
+    await open()
+    expect(await viewsOf(group.id)).to.deep.equal(['all', 'live-rooms'])
+    // Taken out of the menu by a steward, it does not come back with the next room
+    await bookshelf.knex('group_views').where({ group_id: group.id, type: 'live-rooms' }).del()
+    await open()
+    expect(await viewsOf(group.id)).to.deep.equal(['all'])
+
+    // A space has no Hylo Pro of its own; a room posted there is its parent's
+    const space = await factories.group({ name: 'Studio space', type: 'space', parent_id: group.id }).save()
+    await steward.joinGroup(space)
+    const { post } = await open({ group_ids: [space.id] })
+    const row = await bookshelf.knex('live_rooms').where('post_id', post.id).first()
+    expect(String(row.group_id)).to.equal(String(group.id))
+    await bookshelf.knex('group_views').where('group_id', group.id).del()
+  })
+
   it('follows its post when the post is edited', async () => {
     const { post, room } = await open()
     await updatePost(steward.id, post.id, { name: 'Evening Studio', liveRoomMode: 'audio', liveRoomSpeakers: 'stage' })

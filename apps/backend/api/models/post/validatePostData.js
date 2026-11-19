@@ -2,8 +2,11 @@ import { GraphQLError } from 'graphql'
 import { includes, isEmpty, sortBy, uniq } from 'lodash'
 import { POST_TYPE_TO_TYPED_VIEW } from '@hylo/shared'
 
-/** Steward-configured types that `accepted_post_types` can restrict. Chat/action/submission are not in this set. */
-const RESTRICTED_POST_TYPES = Object.keys(POST_TYPE_TO_TYPED_VIEW)
+/**
+ * Steward-configured types that `accepted_post_types` can restrict. Chat/action/submission are not in this set.
+ * Nor is live_room: whether a group has live rooms is its own setting (groups.settings.liveRooms), with Hylo Pro.
+ */
+const RESTRICTED_POST_TYPES = Object.keys(POST_TYPE_TO_TYPED_VIEW).filter(type => type !== 'live_room')
 
 /**
  * Parses a group's `accepted_post_types` jsonb value to an array or null.
