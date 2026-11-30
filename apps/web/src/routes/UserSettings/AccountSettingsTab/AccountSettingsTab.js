@@ -232,9 +232,10 @@ function AccountSettingsTab ({
   }
 
   const { updateCookieConsent } = useCookieConsent()
+  // Off until the person opts in, matching the cookie banner
   const [cookieSettings, setCookieSettings] = useState({
-    analytics: true,
-    support: true
+    analytics: false,
+    support: false
   })
 
   useEffect(() => {

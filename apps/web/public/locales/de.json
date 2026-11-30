@@ -3541,5 +3541,9 @@
   "Log in to change your notification settings": "Melde dich an, um deine Benachrichtigungseinstellungen zu ändern",
   "Your notification settings could not be loaded. Please try again later.": "Deine Benachrichtigungseinstellungen konnten nicht geladen werden. Bitte versuche es später erneut.",
   "Your notification settings have been saved.": "Deine Benachrichtigungseinstellungen wurden gespeichert.",
-  "Your notification settings could not be saved. Please try again.": "Deine Benachrichtigungseinstellungen konnten nicht gespeichert werden. Bitte versuche es erneut."
+  "Your notification settings could not be saved. Please try again.": "Deine Benachrichtigungseinstellungen konnten nicht gespeichert werden. Bitte versuche es erneut.",
+  "About analytics cookies": "Über Analyse-Cookies",
+  "About support cookies": "Über Support-Cookies",
+  "Accept analytics": "Analyse akzeptieren",
+  "cookieConsentAnalyticsInfo": "Bitte hilf uns, unsere Dienste für dich zu verbessern, indem du unseren Analysen zustimmst. <1>Klicke hier</1>, um zu sehen, welche Daten erfasst und wie sie verwendet werden."
 }
