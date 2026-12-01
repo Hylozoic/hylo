@@ -265,8 +265,9 @@ async function presentAssistant (group, userId, { withThread = true } = {}) {
     hasPro,
     hasFeature,
     configured: isGroupAssistantConfigured(),
-    // How many members have agreed to share with the assistant, of how many
-    consent: settings.enabled ? await consentCounts(group.id) : null,
+    // How many members have agreed to share with the assistant, of how many. Not while the group
+    // isn't entitled to it: members aren't asked then (their answers are kept for when it is again)
+    consent: settings.enabled && hasFeature ? await consentCounts(group.id) : null,
     settings,
     spaces,
     stewards: await stewardNames(group),

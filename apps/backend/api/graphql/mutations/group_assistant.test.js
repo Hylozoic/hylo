@@ -1,10 +1,12 @@
 /* eslint-disable no-unused-expressions */
 /* global Group, GroupMembership, HyloProSubscription, Queue, bookshelf */
+import { GROUP_ASSISTANT_PRO_FEATURE } from '@hylo/shared'
 import factories from '../../../test/setup/factories'
 import { askGroupAssistant, askGroupQuestion, assistantForMember, groupAssistant, markGroupAssistantDraftPosted, saveGroupAssistantVoiceNote, setGroupAssistantConsent, summarizeGroupChat, updateGroupAssistantSettings, updateGroupAssistantVoice } from './group_assistant'
 import { fetchAssistantContent, fetchAssistantMembers, formatAssistantContent, memberAliases, summarizeAssistantMembers } from '../../../lib/groupAssistantContent'
 import { assistantTurn, formatThreadForModel, memberAnswer } from '../../../lib/groupAssistant'
-import { addAssistantAgreement, assistantAgreementRowId, assistantConsentFor, groupAssistantAgreementId, setAssistantConsent } from '../../../lib/groupAssistantConsent'
+import { addAssistantAgreement, assistantAgreementRowId, assistantConsentFor, consentingMemberIds, groupAssistantAgreementId, setAssistantConsent } from '../../../lib/groupAssistantConsent'
+import makeModels from '../makeModels'
 
 describe('group assistant', () => {
   let steward, member, group, space, otherSpace, otherGroup, postInGroup, postInSpace, postInOtherSpace, postElsewhere, directMessage
@@ -42,7 +44,9 @@ describe('group assistant', () => {
     directMessage = await makePost('', [], { type: 'thread', description: 'a private message' })
     await factories.comment({ post_id: postInSpace.id, user_id: member.id, text: '<p>Open on Saturdays</p>' }).save()
     await factories.comment({ post_id: postInOtherSpace.id, user_id: member.id, text: '<p>secret reply</p>' }).save()
-    // Both have agreed to share with the assistant (the consent tests below change this)
+    // Both have agreed to share with the assistant (the consent tests below change this).
+    // Answers can only be given while the group is entitled to the assistant
+    await grantPro()
     await addAssistantAgreement(group)
     await setAssistantConsent(member.id, group.id, true)
     await setAssistantConsent(steward.id, group.id, true)
@@ -495,6 +499,7 @@ describe('group assistant', () => {
 
     it('records the other agreements as accepted when the assistant\'s is the only one', async () => {
       const lone = await factories.group({ name: 'Lone' }).save()
+      await HyloProSubscription.forge({ group_id: lone.id, source: 'manual', status: 'active' }).save()
       await addAssistantAgreement(lone)
       const person = await factories.user().save()
       const membership = await person.joinGroup(lone)
@@ -508,6 +513,97 @@ describe('group assistant', () => {
       await expect(setGroupAssistantConsent({ userId: outsider.id, groupId: group.id, accepted: true })).to.be.rejectedWith(/Only members/)
       await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { enabled: false } })
       await expect(setGroupAssistantConsent({ userId: member.id, groupId: group.id, accepted: true })).to.be.rejectedWith(/not sharing/)
+    })
+
+    describe('only while the group is entitled to the assistant (X-17, X-07)', () => {
+      const AGREED_BEFORE = '2020-01-01T00:00:00.000Z'
+      let groupResolvers
+
+      // What the web gets: the group's agreements and when they last changed, through the GraphQL resolvers
+      const seenByMembers = async () => {
+        const fresh = await Group.find(group.id)
+        const agreements = await groupResolvers.agreements(fresh)
+        const settings = await groupResolvers.settings(fresh)
+        return { titles: agreements.items.map(a => a.get('title')), total: agreements.total, agreementsLastUpdatedAt: settings.agreementsLastUpdatedAt }
+      }
+
+      before(async () => {
+        groupResolvers = (await makeModels(member.id, false)).Group.getters
+      })
+
+      beforeEach(async () => {
+        // The agreements last changed when the assistant was turned on; before that, in 2020
+        await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { enabled: false } })
+        await bookshelf.knex('groups').where('id', group.id).update({ settings: JSON.stringify({ agreements_last_updated_at: AGREED_BEFORE }) })
+        await turnOn([group.id])
+        await setAssistantConsent(member.id, group.id, true)
+        await bookshelf.knex('users_groups_agreements').where({ user_id: other.id, group_id: group.id, agreement_id: await assistantAgreementRowId() }).del()
+      })
+
+      const expectAssistantOn = async () => {
+        expect(await assistantConsentFor(member.id, group.id)).to.equal('accepted')
+        expect(await assistantConsentFor(other.id, group.id)).to.equal('pending')
+        expect((await assistantForMember(other.id, group)).consent).to.equal('pending')
+        expect(await consentingMemberIds(group.id)).to.include(String(member.id))
+        const seen = await seenByMembers()
+        expect(seen.titles).to.include('Sharing member content with a third-party AI')
+        expect(seen.agreementsLastUpdatedAt).not.to.equal(AGREED_BEFORE)
+        expect((await groupAssistant({ userId: steward.id, groupId: group.id })).consent.agreed).to.be.above(0)
+      }
+
+      const expectAssistantOff = async () => {
+        // Members aren't asked, and the agreement isn't shown or counted as a change
+        expect(await assistantConsentFor(member.id, group.id)).to.be.null
+        expect(await assistantConsentFor(other.id, group.id)).to.be.null
+        expect(await assistantForMember(other.id, group)).to.deep.equal({ consent: null, summarize: false, answerMembers: false })
+        const seen = await seenByMembers()
+        expect(seen.titles).not.to.include('Sharing member content with a third-party AI')
+        expect(seen.total).to.equal(seen.titles.length)
+        expect(seen.agreementsLastUpdatedAt).to.equal(AGREED_BEFORE)
+        await expect(setGroupAssistantConsent({ userId: other.id, groupId: group.id, accepted: true })).to.be.rejectedWith(/not sharing/)
+        // Nothing of anyone is sent
+        expect(await consentingMemberIds(group.id)).to.be.empty
+        const text = formatAssistantContent(await chosen())
+        expect(text).not.to.contain('Seed swap question')
+        // The steward's settings are kept, and no consent count is shown
+        const forSteward = await groupAssistant({ userId: steward.id, groupId: group.id })
+        expect(forSteward.settings.enabled).to.be.true
+        expect(forSteward.consent).to.be.null
+      }
+
+      it('asks members and sends what they agreed to while the group has the feature', async () => {
+        await expectAssistantOn()
+        expect(formatAssistantContent(await chosen())).to.contain('Seed swap question')
+      })
+
+      it('treats the assistant as off once Pro has lapsed, and brings everything back with Pro', async () => {
+        await removePro()
+        await grantPro({ expires_at: new Date(Date.now() - 60 * 1000) })
+        expect(await (await Group.find(group.id)).proState()).to.equal('lapsed')
+        await expectAssistantOff()
+
+        // Members' answers and the agreement are kept for when the group has Pro again
+        await removePro()
+        await grantPro()
+        await expectAssistantOn()
+      })
+
+      it('treats the assistant as off in any state without the feature, such as a plan that leaves it out', async () => {
+        await removePro()
+        await grantPro({ features: { [GROUP_ASSISTANT_PRO_FEATURE]: false } })
+        expect(await (await Group.find(group.id)).hasPro()).to.be.true
+        await expectAssistantOff()
+      })
+
+      it('keeps the assistant\'s agreement through an agreements edit while not entitled', async () => {
+        await removePro()
+        const g = await Group.find(group.id)
+        await g.update({ agreements: [{ title: 'Be kind', description: 'To everyone' }] }, steward.id)
+        expect((await seenByMembers()).titles).to.deep.equal(['Be kind'])
+        await grantPro()
+        expect((await seenByMembers()).titles).to.deep.equal(['Be kind', 'Sharing member content with a third-party AI'])
+        expect(await assistantConsentFor(member.id, group.id)).to.equal('accepted')
+      })
     })
 
     it('tells every member but the steward who turned it on', async () => {

@@ -399,3 +399,43 @@ it('asks a member about sharing with the Group Assistant, and lets them say no a
   await userEvent.click(jumpIn)
   await waitFor(() => expect(consentVariables).toEqual({ groupId: '7', accepted: false }))
 })
+
+it('does not ask about the Group Assistant when the group is not entitled to it (X-17)', async () => {
+  // As the server sends a group whose Pro has lapsed: the assistant's agreement left out, no answer
+  // to give, and the agreements last changed before this member accepted them
+  const testGroup = {
+    id: '8',
+    name: 'Lapsed Group',
+    slug: 'lapsed-group',
+    bannerUrl: 'anything',
+    settings: { agreementsLastUpdatedAt: '2020-01-01T00:00:00.000Z' },
+    assistantForMe: { consent: null, summarize: false, answerMembers: false },
+    agreements: [{ id: '81', description: 'Do good stuff always', title: 'Be cool' }]
+  }
+  const testMembership = {
+    id: '8',
+    person: { id: '1' },
+    settings: { agreementsAcceptedAt: '2021-06-01T00:00:00.000Z', joinQuestionsAnsweredAt: '2021-06-01T00:00:00.000Z' },
+    agreements: [{ id: '81', accepted: true }],
+    group: testGroup
+  }
+
+  function testProviders () {
+    const ormSession = orm.mutableSession(orm.getEmptyState())
+    const reduxState = { orm: ormSession.state }
+    extractModelsForTest({ me: { id: '1', memberships: { items: [testMembership] } } }, 'Me', ormSession)
+    extractModelsForTest({ groups: [testGroup] }, 'Group', ormSession)
+    return AllTheProviders(reduxState)
+  }
+
+  const welcomeQuery = jest.fn(() => HttpResponse.json({ data: { group: { id: testGroup.id } } }))
+  mockGraphqlServer.use(graphql.query('GroupWelcomeQuery', welcomeQuery))
+  jest.spyOn(reactRouterDom, 'useParams').mockReturnValue({ groupSlug: testGroup.slug })
+
+  render(<GroupWelcomeModal />, { wrapper: testProviders() })
+
+  await new Promise(resolve => setTimeout(resolve, 100))
+  expect(screen.queryByTestId('assistant-agreement')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('jump-in')).not.toBeInTheDocument()
+  expect(welcomeQuery).not.toHaveBeenCalled()
+})
