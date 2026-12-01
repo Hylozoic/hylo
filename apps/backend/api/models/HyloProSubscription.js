@@ -108,9 +108,10 @@ function featureOverrides (row) {
  * for each active row, its tier's features plus/minus its overrides; the union across rows.
  * Works on models or plain row objects.
  *
- * Follows the group's Pro state (proState): features work in 'active' and in 'grace' (a failed
- * payment within the grace period), and are all off in 'lapsed' and 'none'. Once Pro has lapsed,
- * what the group made with Pro stays, but gates using these features refuse to change it.
+ * Follows the group's Pro state (proState): features work in 'active', 'cancelled' (set to cancel,
+ * paid until the period ends) and 'grace' (a failed payment within the grace period), and are all
+ * off in 'lapsed' and 'none'. Once Pro has lapsed, what the group made with Pro stays, but gates
+ * using these features refuse to change it.
  */
 function effectiveFeatures (rows, now = new Date()) {
   if (!stateHasPro(proState(rows, now))) return noProFeatures()
