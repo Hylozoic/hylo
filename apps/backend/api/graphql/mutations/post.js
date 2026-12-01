@@ -35,9 +35,14 @@ export async function completePost (userId, postId, completionResponse) {
   return Post.find(postId)
 }
 
+// Project stays a post type (Q-74), but new project posts are refused (X-12): a project is now
+// a task, or a space for a larger project. Existing project posts can still be read and edited.
+export const NO_NEW_PROJECTS_MESSAGE = 'Projects can no longer be created. Create a task, or a space for a larger project.'
+
 export function createPost (userId, data) {
-  // Project stays a post type (Q-74). The web editor no longer offers it, but a project post
-  // sent by an older client is still saved as a project, never silently turned into a task.
+  // Only an older client still sends the project type: refuse it rather than save it as a
+  // project or silently turn it into a task
+  if (data?.type === Post.Type.PROJECT) return Promise.reject(new GraphQLError(NO_NEW_PROJECTS_MESSAGE))
   return convertGraphqlPostData(data)
     .tap(convertedData => validatePostData(userId, convertedData))
     .tap(convertedData => convertedData.groupAdminsCanEdit && assertCanAllowGroupAdminEdits(userId, convertedData.group_ids))

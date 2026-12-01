@@ -77,13 +77,34 @@ describe('tasks', () => {
       expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(String(review.id))
     })
 
-    it('keeps a new post sent with the project type (an older client) a project, off the board', async () => {
-      const post = await newTask(steward.id, { type: 'project', memberIds: [member.id] })
-      const saved = await Post.find(post.id)
-      expect(saved.get('type')).to.equal('project')
-      expect(saved.get('task_category')).to.not.exist
-      expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(null)
-      expect((await saved.members().fetch()).map(m => m.id)).to.deep.equal([member.id])
+    it('refuses a new post sent with the project type (an older client), and saves nothing', async () => {
+      const title = `Old client project ${Math.random()}`
+      await expect(newTask(steward.id, { type: 'project', title, memberIds: [member.id] }))
+        .to.be.rejectedWith('Projects can no longer be created. Create a task, or a space for a larger project.')
+      expect(await Post.where({ name: title }).fetch()).to.not.exist
+    })
+
+    it('gives an older client calling createProject or createPost with type project the same clear error', async () => {
+      const title = `Old client project ${Math.random()}`
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: steward.id, destroy: () => {} }
+      req.user = steward
+      const send = async document => (await createRequestHandler().inject({
+        document,
+        serverContext: { req, res: factories.mock.response() }
+      })).executionResult
+
+      for (const mutation of ['createProject', 'createPost']) {
+        const result = await send(`mutation {
+          ${mutation}(data: { type: "project", title: "${title}", groupIds: ["${group.id}"], memberIds: ["${member.id}"] }) { id }
+        }`)
+        expect(result.errors.map(e => e.message)).to.deep.equal(['Projects can no longer be created. Create a task, or a space for a larger project.'])
+        expect(result.data[mutation]).to.equal(null)
+      }
+      expect(await Post.where({ name: title }).fetch()).to.not.exist
     })
 
     it('leaves an existing project post a project when it is edited', async () => {

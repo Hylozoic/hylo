@@ -3720,6 +3720,8 @@ type Mutation {
   createModerationAction(data: ModerationActionInput): ModerationAction
   # Create a new Post
   createPost(data: PostInput): Post
+  # Deprecated: projects can no longer be created, so this always returns an error. Kept so older clients get a clear message
+  createProject(data: PostInput): Post
   # NOT USED RIGHT NOW
   createProjectRole(projectId: ID, roleName: String): GenericResult
   # Create a new Saved Search for the map

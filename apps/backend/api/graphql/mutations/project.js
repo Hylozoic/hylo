@@ -1,11 +1,18 @@
 import { GraphQLError } from 'graphql'
 import { EVENT_TYPES } from '../../../lib/analytics/trackActivity'
 import { groupIdsForPost, track } from '../../../lib/analytics/track'
+import { NO_NEW_PROJECTS_MESSAGE } from './post'
 
 const Stripe = require('stripe')
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
   : null
+
+// Older web and mobile clients create projects with this mutation. It stays in the schema
+// only so they get a clear error instead of an unknown-field one.
+export function createProject () {
+  return Promise.reject(new GraphQLError(NO_NEW_PROJECTS_MESSAGE))
+}
 
 async function getModeratedProject (userId, projectId) {
   const project = await Post.find(projectId, { withRelated: 'user' })

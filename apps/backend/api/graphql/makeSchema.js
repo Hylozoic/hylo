@@ -51,6 +51,7 @@ import {
   createMessage,
   createModerationAction,
   createPost,
+  createProject,
   createProjectRole,
   createSavedSearch,
   createSpace,
@@ -805,6 +806,7 @@ export function makeMutations ({ fetchOne }) {
 
     createPost: (root, { data }, context) => createPost(context.currentUserId, data, context),
 
+    createProject: () => createProject(),
     createProjectRole: (root, { projectId, roleName }, context) => createProjectRole(context.currentUserId, projectId, roleName),
 
     createSavedSearch: (root, { data }, context) => createSavedSearch(context.currentUserId, data),
