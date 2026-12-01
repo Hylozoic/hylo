@@ -856,6 +856,22 @@ describe('mutations/group', () => {
         expect((await savedSettings()).theme).to.deep.equal(theme)
       })
 
+      it('still lets a group whose subscription is set to cancel save a theme', async () => {
+        await removePro()
+        await HyloProSubscription.forge({
+          group_id: group.id,
+          source: 'stripe',
+          status: 'active',
+          stripe_subscription_id: 'sub_theme_cancelling',
+          cancel_at_period_end: true,
+          current_period_start: new Date(Date.now() - 86400000),
+          current_period_end: new Date('2099-01-01T00:00:00Z')
+        }).save()
+        expect(await group.proState()).to.equal('cancelled')
+        await updateGroupTheme(admin.id, group.id, theme)
+        expect((await savedSettings()).theme).to.deep.equal(theme)
+      })
+
       it('refuses to import a theme, before doing any work', async () => {
         await removePro()
         let called = false

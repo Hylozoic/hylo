@@ -236,6 +236,13 @@ describe('AppearanceTab group theme editor', () => {
       expect(mockDispatch.mock.calls[0][0].graphql.variables).toEqual({ groupId: '42', theme: null })
     })
 
+    it('keeps the feature for a group whose subscription is set to cancel', () => {
+      renderTab(savedTheme, { hasGroupThemes: true, proState: 'cancelled' })
+      expect(screen.queryByTestId('group-theme-pro-notice')).toBeNull()
+      fireEvent.click(screen.getByTestId('group-theme-preset-snow'))
+      expect(saveButton()).toBeEnabled()
+    })
+
     it('lets Hylo staff save and import a theme even where Hylo Pro cannot be bought', async () => {
       isHyloProEnabled.mockReturnValue(false)
       getMe.mockReturnValue({ id: '1', isAdmin: true })
