@@ -420,6 +420,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
         name: p => p.get('name') || '',
         pendingEmail: u => getPendingEmail(u),
         url: firstProfileLinkUrl,
+        ...fieldsReturning(null, ['facebookUrl', 'linkedinUrl', 'twitterName']),
         rsvpCalendarUrl: u => u.rsvpCalendarUrl(),
         settings: u => mapKeys(camelCase, u.get('settings'))
       }
@@ -593,6 +594,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
         enrolledAt: p => p.pivot && p.pivot.get('created_at'),
         location: p => (userId || p.get('is_profile_public')) ? p.get('location') : null,
         url: firstProfileLinkUrl,
+        ...fieldsReturning(null, ['facebookUrl', 'linkedinUrl', 'twitterName']),
         locationObject: async p => {
           if (!userId && !p.get('is_profile_public')) return null
           await p.load('locationObject')
@@ -1323,8 +1325,9 @@ export default function makeModels (userId, isAdmin, apiClient) {
         },
         proState: async g => {
           const state = await g.proState()
-          // A failed payment is the group's billing business: only stewards with Administration see 'grace'
-          if (state !== HyloProSubscription.PRO_STATE_GRACE) return state
+          // A failed payment or a cancellation is the group's billing business: only stewards with
+          // Administration see 'grace' or 'cancelled'; to others Pro is simply on
+          if (![HyloProSubscription.PRO_STATE_GRACE, HyloProSubscription.PRO_STATE_CANCELLED].includes(state)) return state
           return userId && await GroupMembership.hasResponsibility(userId, g, Responsibility.constants.RESP_ADMINISTRATION)
             ? state
             : HyloProSubscription.PRO_STATE_ACTIVE

@@ -975,11 +975,12 @@ type Group {
   createdAt: Date
   # Group description text
   description: String
-  # Whether this group currently has Hylo Pro (a paid subscription or a manual grant), at any tier: proState is 'active' or 'grace'.
+  # Whether this group currently has Hylo Pro (a paid subscription or a manual grant), at any tier: proState is 'active', 'cancelled' or 'grace'.
   # Not enough to gate a feature: see proFeatures
   hasPro: Boolean
-  # This group's Hylo Pro state: 'active' (paid up or granted), 'grace' (payment failed, Pro still on for a few days;
-  # only shown to stewards with Administration, others see 'active'), 'lapsed' (had Pro, no longer does) or 'none' (never had Pro)
+  # This group's Hylo Pro state: 'active' (paid up or granted), 'cancelled' (set to cancel, Pro on until the period ends),
+  # 'grace' (payment failed, Pro still on for a few days), 'lapsed' (had Pro, no longer does) or 'none' (never had Pro).
+  # 'cancelled' and 'grace' are only shown to stewards with Administration; others see 'active'
   proState: String
   # Which Hylo Pro features this group has now (all false without Pro, so all false once Pro has lapsed)
   proFeatures: HyloProFeatures
@@ -1953,6 +1954,8 @@ type Me {
   email: String
   # Whether the logged in user has validated their email address or not
   emailValidated: Boolean
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
+  facebookUrl: String
  # DEPRECATED: Whether the logged in user is using the Hylo app on any mobile devices
   hasDevice: Boolean  # False for new users who have not completed the registration process
   hasRegistered: Boolean
@@ -1964,6 +1967,8 @@ type Me {
   isAdmin: Boolean
   # Whether this user's profile is publicly viewable without logging in
   isProfilePublic: Boolean
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
+  linkedinUrl: String
   # String representing the logged in user's physical location
   location: String
   # Object with the geocoded details of the logged in user's physical location
@@ -1986,6 +1991,8 @@ type Me {
   settings: UserSettings
   # Short tagline
   tagline: String
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
+  twitterName: String
   # The number of message threads with unread content
   unseenThreadCount: Int
   # When this record was last updated
@@ -2364,12 +2371,16 @@ type Person {
   contactPhone: String
   # When loading through a track: membership created_at (join space = enroll)
   enrolledAt: Date
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
+  facebookUrl: String
   # False for new users who have not completed the registration process
   hasRegistered: Boolean
   # Whether this person's profile is publicly viewable without logging in
   isProfilePublic: Boolean
   # When this person last viewed Hylo
   lastActiveAt: String
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
+  linkedinUrl: String
   # String representing this person's physical location
   location: String
   # Object with the geocoded details of this person's physical location
@@ -2384,6 +2395,8 @@ type Person {
   name: String
   # Short tagline
   tagline: String
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
+  twitterName: String
   # DEPRECATED: returns the first profile link url
   url: String
 
@@ -3996,7 +4009,7 @@ type Mutation {
   # Save a post to your saved posts list
   savePost(postId: ID): Post
   # When a new person signs up, send them an email to verify their email address so they can finish registering
-  sendEmailVerification(email: String!): GenericResult,
+  sendEmailVerification(email: String!, returnToUrl: String): GenericResult,
   # Send a password reset email
   sendPasswordReset(email: String!): GenericResult,
   # set options for a proposal
@@ -4158,7 +4171,8 @@ type Mutation {
   # Give a Stripe subscription `days` free days by pushing its next payment back (trial_end)
   extendHyloProSubscription(id: ID!, days: Int!): HyloProAdminSubscription
   # Refund a Hylo Pro payment (a charge on the group's platform customer), in full or `amount` cents.
-  # cancelSubscriptionId (a HyloProAdminSubscription id of the group's) also cancels that subscription immediately once the refund succeeds
+  # A full refund (all that is left of the payment) also cancels the subscription it paid for, immediately.
+  # cancelSubscriptionId (a HyloProAdminSubscription id of the group's, the subscription this payment paid for) also cancels it after a partial refund
   refundHyloProPayment(groupId: ID!, chargeId: String!, amount: Int, cancelSubscriptionId: ID): HyloProRefund
 
   # Stripe Connect mutations
@@ -4336,7 +4350,7 @@ type HyloProSubscription {
 type HyloProBilling {
   # Whether the group currently has Hylo Pro (a paid subscription or a manual grant)
   hasPro: Boolean
-  # The group's Hylo Pro state: 'active', 'grace', 'lapsed' or 'none' (see Group.proState)
+  # The group's Hylo Pro state: 'active', 'cancelled', 'grace', 'lapsed' or 'none' (see Group.proState)
   state: String
   # In the 'grace' state: when Pro stops unless the failed payment goes through
   graceEndsAt: Date
@@ -4593,7 +4607,7 @@ type HyloProRefund {
   amount: Int
   currency: String
   status: String
-  # Whether the subscription was also cancelled (only when cancelSubscriptionId was passed)
+  # Whether this refund ended the subscription the payment paid for (a full refund, or cancelSubscriptionId)
   subscriptionCanceled: Boolean
   # Why cancelling failed after a successful refund; the refund still stands
   cancelError: String
