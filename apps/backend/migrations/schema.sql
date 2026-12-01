@@ -2098,12 +2098,20 @@ CREATE TABLE public.moderation_actions (
     id integer NOT NULL,
     text text,
     reporter_id bigint NOT NULL,
-    post_id bigint NOT NULL,
+    post_id bigint,
     status text,
     anonymous text,
     created_at timestamp with time zone,
     updated_at timestamp with time zone,
-    group_id bigint
+    group_id bigint,
+    comment_id bigint,
+    reported_user_id bigint,
+    message_thread_id bigint,
+    queue character varying(16) DEFAULT 'group'::character varying NOT NULL,
+    category character varying(32),
+    resolved_by_id bigint,
+    resolved_at timestamp with time zone,
+    CONSTRAINT moderation_actions_queue_check CHECK (((queue)::text = ANY (ARRAY['group'::text, 'staff'::text])))
 );
 
 
@@ -2636,9 +2644,6 @@ CREATE TABLE public.users (
     date_deactivated timestamp with time zone,
     bio text,
     banner_url character varying(255),
-    twitter_name character varying(255),
-    linkedin_url character varying(255),
-    facebook_url character varying(255),
     work text,
     intention text,
     extra_info text,
@@ -2646,7 +2651,6 @@ CREATE TABLE public.users (
     updated_at timestamp with time zone,
     settings jsonb DEFAULT '{}'::jsonb,
     location character varying(255),
-    url character varying(255),
     tagline character varying(255),
     location_id bigint,
     contact_email character varying(255),
@@ -2655,6 +2659,64 @@ CREATE TABLE public.users (
     calendar_token character varying(255),
     is_profile_public boolean DEFAULT false
 );
+
+
+--
+-- Name: user_profile_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_profile_links (
+    id integer NOT NULL,
+    user_id bigint NOT NULL,
+    url character varying(255) NOT NULL,
+    title character varying(255),
+    icon_url character varying(255),
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: user_profile_links_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.user_profile_links_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: user_profile_links_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.user_profile_links_id_seq OWNED BY public.user_profile_links.id;
+
+
+--
+-- Name: user_profile_links id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profile_links ALTER COLUMN id SET DEFAULT nextval('public.user_profile_links_id_seq'::regclass);
+
+
+--
+-- Name: user_profile_links user_profile_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profile_links
+    ADD CONSTRAINT user_profile_links_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: user_profile_links_user_id_sort_order_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX user_profile_links_user_id_sort_order_index ON public.user_profile_links USING btree (user_id, sort_order);
 
 
 --
@@ -4234,6 +4296,14 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: user_profile_links user_profile_links_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profile_links
+    ADD CONSTRAINT user_profile_links_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: search_index; Type: MATERIALIZED VIEW; Schema: public; Owner: -
 --
 
@@ -4255,7 +4325,7 @@ UNION
     COALESCE(( SELECT max(gm.created_at) AS max
            FROM public.group_memberships gm
           WHERE ((gm.user_id = u.id) AND (gm.active = true))), u.last_active_at, u.updated_at, u.created_at) AS sort_ts,
-    ((setweight(to_tsvector('english'::regconfig, (u.name)::text), 'A'::"char") || setweight(to_tsvector('english'::regconfig, COALESCE(string_agg(replace((s.name)::text, '-'::text, ' '::text), ' '::text), ''::text)), 'C'::"char")) || setweight(to_tsvector('english'::regconfig, COALESCE(u.bio, ''::text)), 'C'::"char")) AS document
+    (((setweight(to_tsvector('english'::regconfig, (u.name)::text), 'A'::"char") || setweight(to_tsvector('english'::regconfig, COALESCE(string_agg(replace((s.name)::text, '-'::text, ' '::text), ' '::text) FILTER (WHERE (su.type = 0)), ''::text)), 'C'::"char")) || setweight(to_tsvector('english'::regconfig, COALESCE(string_agg(replace((s.name)::text, '-'::text, ' '::text), ' '::text) FILTER (WHERE (su.type = 1)), ''::text)), 'D'::"char")) || setweight(to_tsvector('english'::regconfig, COALESCE(u.bio, ''::text)), 'C'::"char")) AS document
    FROM ((public.users u
      LEFT JOIN public.skills_users su ON ((u.id = su.user_id)))
      LEFT JOIN public.skills s ON ((su.skill_id = s.id)))
@@ -5629,6 +5699,20 @@ CREATE INDEX idx_gvu_user_id_view_id ON public.group_views_users USING btree (us
 --
 
 CREATE INDEX idx_gvu_updated_at_unread ON public.group_views_users USING btree (updated_at) WHERE (new_post_count > 0);
+
+
+--
+-- Name: moderation_actions_comment_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX moderation_actions_comment_id_index ON public.moderation_actions USING btree (comment_id) WHERE (comment_id IS NOT NULL);
+
+
+--
+-- Name: moderation_actions_staff_queue_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX moderation_actions_staff_queue_index ON public.moderation_actions USING btree (status, created_at) WHERE ((queue)::text = 'staff'::text);
 
 
 --
@@ -7065,6 +7149,38 @@ ALTER TABLE ONLY public.moderation_actions
 
 ALTER TABLE ONLY public.moderation_actions
     ADD CONSTRAINT moderation_actions_reporter_id_foreign FOREIGN KEY (reporter_id) REFERENCES public.users(id);
+
+
+--
+-- Name: moderation_actions moderation_actions_comment_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_comment_id_foreign FOREIGN KEY (comment_id) REFERENCES public.comments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: moderation_actions moderation_actions_message_thread_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_message_thread_id_foreign FOREIGN KEY (message_thread_id) REFERENCES public.posts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: moderation_actions moderation_actions_reported_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_reported_user_id_foreign FOREIGN KEY (reported_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: moderation_actions moderation_actions_resolved_by_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_resolved_by_id_foreign FOREIGN KEY (resolved_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
 
 
 --

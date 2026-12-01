@@ -34,6 +34,7 @@ import useRouteParams from 'hooks/useRouteParams'
 import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
 import { locationObjectToViewport, shapeCenter } from 'util/geo'
+import { getBrowserPosition } from 'util/browserPosition'
 import { isMobileDevice } from 'util/mobile'
 import { generateViewParams } from 'util/savedSearch'
 import { updateUserSettings } from 'routes/UserSettings/UserSettings.store'
@@ -288,16 +289,13 @@ function MapExplorer (props) {
         !(scopedMapState && reduxState.centerLocation) &&
         !getGroupMapCenter(group) &&
         !getLocationCenter(currentUser)) {
-      navigator.geolocation.getCurrentPosition((position) => {
-        setBrowserLocation({
-          lat: position.coords.latitude,
-          lng: position.coords.longitude
-        })
+      getBrowserPosition(({ lat, lng }) => {
+        setBrowserLocation({ lat, lng })
         setViewport({
           ...viewport,
           zoom: 10,
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude
+          latitude: lat,
+          longitude: lng
         })
       })
     }
@@ -341,9 +339,10 @@ function MapExplorer (props) {
     setBaseLayerStyle('satellite-streets-v12')
   }
 
-  const possibleFeatureTypes = useMemo(() => context === 'public'
-    ? ['discussion', 'request', 'offer', 'resource', 'project', 'proposal', 'event', 'group']
-    : ['discussion', 'request', 'offer', 'resource', 'project', 'proposal', 'event', 'member', 'group'], [context])
+  // Members can only be loaded for a single group
+  const possibleFeatureTypes = useMemo(() => context === 'groups'
+    ? ['discussion', 'request', 'offer', 'resource', 'project', 'proposal', 'event', 'member', 'group']
+    : ['discussion', 'request', 'offer', 'resource', 'project', 'proposal', 'event', 'group'], [context])
 
   const groupPending = useSelector(state => state.pending[FETCH_FOR_GROUP])
   const pendingPostsMap = useSelector(state => state.pending[FETCH_POSTS_MAP])
@@ -991,7 +990,7 @@ function MapExplorer (props) {
         })}
       >
         <div className='flex flex-col pb-2 border-b-2 border-foreground/20 mb-2'>
-          <span className='text-sm font-medium text-foreground/60'>{t('Base Layer')}</span>
+          <span className='text-sm font-medium text-foreground-muted'>{t('Base Layer')}</span>
           <Dropdown
             id='map-explorer-base-layer-dropdown'
             className={classes.layersDropdown}
@@ -1010,7 +1009,7 @@ function MapExplorer (props) {
         </div>
 
         <div>
-          <span className='text-sm gap-1 font-medium mb-2 text-foreground/60'>{t('Other Layers')}</span>
+          <span className='text-sm gap-1 font-medium mb-2 text-foreground-muted'>{t('Other Layers')}</span>
           <div className='flex flex-row gap-1'>
             <SwitchStyled
               backgroundColor='rgb(0, 163, 227)'

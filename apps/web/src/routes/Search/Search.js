@@ -25,7 +25,7 @@ import {
   getSearchError,
   formatSearchErrorMessage
 } from './Search.store'
-import { groupUrl, personUrl } from '@hylo/navigation'
+import { groupUrl, myHomeLandingUrl, personUrl } from '@hylo/navigation'
 import changeQuerystringParam from 'store/actions/changeQuerystringParam'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
@@ -165,7 +165,9 @@ export default function Search (props) {
       centered: true,
       backButton: true,
       mobileBackButton: true,
-      backTo: backDestination,
+      // With no page outside search to return to (e.g. a /search/post/:id link
+      // opened directly), the previous location is the post: going there loops.
+      backTo: backDestination || myHomeLandingUrl(),
       icon: undefined,
       search: false
     })
@@ -258,7 +260,7 @@ function SearchStatus ({ imageSrc, message, subtitle, variant = 'empty' }) {
         {message}
       </p>
       {subtitle && (
-        <p className='text-sm text-foreground/60 mt-2 max-w-md'>
+        <p className='text-sm text-foreground-muted mt-2 max-w-md'>
           {subtitle}
         </p>
       )}
@@ -350,7 +352,7 @@ function PersonCard ({ person, showPerson, highlightProps }) {
         <Highlight {...highlightProps}>
           <div className='text-lg font-bold text-base'>{person.name}</div>
         </Highlight>
-        <div className='text-sm text-foreground/50'>{person.location}</div>
+        <div className='text-sm text-foreground-muted'>{person.location}</div>
       </div>
       {matchingSkill && <Pill label={matchingSkill} className={classes.personSkill} small />}
     </div>

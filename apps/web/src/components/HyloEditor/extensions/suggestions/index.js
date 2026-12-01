@@ -25,6 +25,7 @@ export default {
     let component
     let popup
     let exited = false
+    let repositionTimeout = null
 
     const createPopup = clientRect => {
       const tippyOptions = {
@@ -137,9 +138,14 @@ export default {
             return
           }
 
-          if (!popup[0].state.isDestroyed) {
-            setTimeout(() => {
-              popup[0].setProps({
+          const instance = popup[0]
+          if (!instance.state.isDestroyed) {
+            clearTimeout(repositionTimeout)
+            repositionTimeout = setTimeout(() => {
+              repositionTimeout = null
+              // The suggestion may have closed (onExit sets popup to null) before this runs
+              if (exited || instance.state.isDestroyed) return
+              instance.setProps({
                 getReferenceClientRect: props.clientRect
               })
             }, 100)
@@ -159,6 +165,8 @@ export default {
 
       onExit () {
         exited = true
+        clearTimeout(repositionTimeout)
+        repositionTimeout = null
         if (popup) {
           popup[0].destroy()
           popup = null

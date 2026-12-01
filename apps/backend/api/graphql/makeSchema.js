@@ -39,6 +39,9 @@ import {
   convertGroupToSpace,
   convertSpaceToChildGroup,
   createAffiliation,
+  createUserProfileLink,
+  updateUserProfileLink,
+  reorderUserProfileLinks,
   createComment,
   createFundingRound,
   createGroup,
@@ -71,6 +74,7 @@ import {
   reviewPublicListingRequest,
   publicListingRequests,
   deleteAffiliation,
+  deleteUserProfileLink,
   deleteComment,
   deleteFundingRound,
   deleteGroup,
@@ -210,6 +214,8 @@ import {
   membershipChangeInvoicePreview
 } from './queries'
 import peopleTyping from './mutations/peopleTyping'
+import { leaveMessageThread } from './mutations/messageThread'
+import { reportToStaff, resolveStaffReport } from './mutations/moderation_actions'
 import InvitationService from '../services/InvitationService'
 import makeModels from './makeModels'
 import makeSubscriptions from './makeSubscriptions'
@@ -579,6 +585,13 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
       return fetchOne('MessageThread', id)
     },
     moderationActions: (root, args) => fetchMany('ModerationAction', args),
+    // Reports to Hylo staff about people and conversations, for Management
+    staffReports: async (root, { first = 20, offset = 0, status = 'active' }, context) => {
+      if (!(await Admin.isSuperAdmin(context.currentUserId))) {
+        throw new GraphQLError('Unauthorized: Admin access required')
+      }
+      return fetchMany('ModerationAction', { first, offset, queue: ModerationAction.QUEUE_STAFF, status })
+    },
     notifications: async (root, { first, offset, resetCount, order = 'desc' }, context) => {
       const notifications = await fetchMany('Notification', { first, offset, order })
       resetCount && await User.resetNewNotificationCount(context.currentUserId)
@@ -717,6 +730,8 @@ export function makeMutations ({ fetchOne }) {
 
     createAffiliation: (root, { data }, context) => createAffiliation(context.currentUserId, data),
 
+    createUserProfileLink: (root, { data }, context) => createUserProfileLink(context.currentUserId, data),
+
     createComment: (root, { data }, context) => createComment(context.currentUserId, data, context),
 
     createFundingRound: (root, { data }, context) => createFundingRound(context.currentUserId, data),
@@ -802,6 +817,12 @@ export function makeMutations ({ fetchOne }) {
 
     deleteAffiliation: (root, { id }, context) => deleteAffiliation(context.currentUserId, id),
 
+    updateUserProfileLink: (root, { id, data }, context) => updateUserProfileLink(context.currentUserId, id, data),
+
+    reorderUserProfileLinks: (root, { ids }, context) => reorderUserProfileLinks(context.currentUserId, ids),
+
+    deleteUserProfileLink: (root, { id }, context) => deleteUserProfileLink(context.currentUserId, id),
+
     deleteComment: (root, { id }, context) => deleteComment(context.currentUserId, id),
 
     deleteDraft: (root, { id }, context) => deleteDraft(context.currentUserId, id),
@@ -871,6 +892,12 @@ export function makeMutations ({ fetchOne }) {
     muteMessageThread: (root, { messageThreadId }, context) => muteMessageThread(context.currentUserId, messageThreadId),
 
     unmuteMessageThread: (root, { messageThreadId }, context) => unmuteMessageThread(context.currentUserId, messageThreadId),
+
+    leaveMessageThread: (root, { messageThreadId }, context) => leaveMessageThread(context.currentUserId, messageThreadId),
+
+    reportToStaff: (root, { data }, context) => reportToStaff({ userId: context.currentUserId, data }),
+
+    resolveStaffReport: (root, { id }, context) => resolveStaffReport({ userId: context.currentUserId, id }),
 
     leaveProject: (root, { id }, context) => leaveProject(id, context.currentUserId),
 

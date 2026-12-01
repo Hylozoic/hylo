@@ -1,18 +1,12 @@
 import React from 'react'
+import { toast } from 'sonner'
 import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import FlagContent from './FlagContent'
+import { flagReportMessage } from './flagReportMessage'
 
-// Plain elements stand in for the Radix select, which jsdom can't open
-jest.mock('@/components/ui/select', () => {
-  const React = require('react')
-  return {
-    Select: ({ children }) => React.createElement('div', { 'data-testid': 'reason-select' }, children),
-    SelectTrigger: ({ children }) => React.createElement('span', null, children),
-    SelectContent: ({ className, children }) =>
-      React.createElement('div', { className, 'data-testid': 'reason-options' }, children),
-    SelectItem: ({ children }) => React.createElement('div', null, children)
-  }
-})
+jest.mock('sonner', () => ({
+  toast: { success: jest.fn() }
+}))
 
 describe('FlagContent', () => {
   const mockOnClose = jest.fn()
@@ -22,6 +16,12 @@ describe('FlagContent', () => {
     onClose: mockOnClose,
     linkData: { id: 33, type: 'post' }
   }
+
+  beforeAll(() => {
+    window.HTMLElement.prototype.scrollIntoView = jest.fn()
+    window.HTMLElement.prototype.hasPointerCapture = jest.fn()
+    window.HTMLElement.prototype.releasePointerCapture = jest.fn()
+  })
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -42,19 +42,33 @@ describe('FlagContent', () => {
     })
   })
 
-  it('opens the reason list above the dialog, not behind it', () => {
-    // SelectContent's own layer in components/ui/select.jsx, used when no class overrides it
-    const SELECT_CONTENT_Z = 1200
-    const zIndexOf = el => Number((el.getAttribute('class') || '').match(/\bz-\[(\d+)\]/)?.[1] || 0)
-    render(<FlagContent {...defaultProps} />)
-    const dialogZ = zIndexOf(screen.getByRole('heading', { name: 'Explanation for Flagging' }).closest('.fixed'))
-    const listZ = zIndexOf(screen.getByTestId('reason-options')) || SELECT_CONTENT_Z
-    expect(dialogZ).toBeGreaterThan(0)
-    expect(listZ).toBeGreaterThan(dialogZ)
-  })
-
   it('disables submit until a reason is selected', () => {
     render(<FlagContent {...defaultProps} />)
     expect(screen.getByRole('button', { name: /submit/i })).toBeDisabled()
+  })
+
+  it('names the post groups in the confirmation toast', () => {
+    const t = (key, params) => key.replace('{{groups}}', params?.groups || '')
+    expect(flagReportMessage(t, 'en', ['Garden Club'])).toBe('Your report has been sent to moderators of the Garden Club')
+    expect(flagReportMessage(t, 'en', ['Garden Club', 'River Collective'])).toBe('Your report has been sent to moderators of the Garden Club and River Collective')
+    expect(flagReportMessage(t, 'en', [])).toBe('Your report has been sent to moderators')
+  })
+
+  it('shows a toast naming the post groups when submitted', () => {
+    render(<FlagContent {...defaultProps} groupNames={['Garden Club', 'River Collective']} />)
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' })
+    fireEvent.click(screen.getByRole('option', { name: 'Spam' }))
+    fireEvent.click(screen.getByRole('button', { name: /submit/i }))
+
+    expect(toast.success).toHaveBeenCalledWith('Your report has been sent to moderators of the Garden Club and River Collective')
+    expect(mockOnClose).toHaveBeenCalled()
+  })
+
+  it('opens the reason list above the flagging overlay', () => {
+    render(<FlagContent {...defaultProps} />)
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' })
+
+    expect(screen.getByRole('option', { name: 'Spam' })).toBeInTheDocument()
+    expect(screen.getByRole('listbox').className).toEqual(expect.stringContaining('z-[1200]'))
   })
 })

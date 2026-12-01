@@ -21,7 +21,7 @@ import Tooltip from 'components/Tooltip'
 import PostCompletion from '../PostCompletion'
 import { getPostTypeIcon, PROPOSAL_STATUS_CASUAL, PROPOSAL_STATUS_COMPLETED } from 'store/models/Post'
 import { RESP_ADMINISTRATION, RESP_MANAGE_CONTENT } from 'store/constants'
-import { removePostFromUrl, editPostUrl, duplicatePostUrl, postUrl, groupUrl, personUrl, tagSearchUrl, spaceUrl } from '@hylo/navigation'
+import { removePostFromUrl, editPostUrl, duplicatePostUrl, postUrl as buildPostUrl, groupUrl, personUrl, tagSearchUrl, spaceUrl } from '@hylo/navigation'
 import getMe from 'store/selectors/getMe'
 import deletePostAction from 'store/actions/deletePost'
 import removePostAction from 'store/actions/removePost'
@@ -70,7 +70,7 @@ const selectPostHeaderStateProps = createSelector(
     currentUser,
     group,
     moderationActionsGroupUrl: group && groupUrl(group.slug, 'moderation'),
-    postUrl: postUrl(postId, routeParams),
+    postUrl: buildPostUrl(postId, routeParams),
     responsibilities,
     roles
   })
@@ -325,7 +325,11 @@ function PostHeader (props) {
   if (!creator) return null
 
   const copyLink = () => {
-    navigator.clipboard.writeText(`${window.location.protocol}//${window.location.host}${postUrl}`)
+    // A link copied while the post is open over search is /search/post/:id.
+    // Opening that later shows the post on a blank search page, and leaving
+    // the post returns to it. Share the standalone post URL instead.
+    const sharePath = routeParams.context === 'search' ? buildPostUrl(id, { context: '' }) : postUrl
+    navigator.clipboard.writeText(`${window.location.protocol}//${window.location.host}${sharePath}`)
     dispatch(trackAnalyticsEvent(AnalyticsEvents.POST_SHARED, { postId: id, type, source: 'copy_link' }))
   }
 
@@ -443,14 +447,14 @@ function PostHeader (props) {
                 </Link>
                 {/* Where a child post lives, under the author — replaces the tab that floated above the card */}
                 {childGroupLabel && (
-                  <span className='text-xs text-foreground/50 truncate leading-tight'>{childGroupLabel}</span>
+                  <span className='text-xs text-foreground-muted truncate leading-tight'>{childGroupLabel}</span>
                 )}
               </div>
             </Highlight>
             {/* Wraps rather than clips: on phones the badge drops to the next
                 line instead of getting cropped by the header's overflow-hidden */}
             <div className='flex items-center flex-wrap gap-y-1 ml-2'>
-              <span className='text-foreground/50 text-2xs whitespace-nowrap mr-3' data-tooltip-id={`dateTip-${id}`} data-tooltip-content={exactCreatedTimestamp}>
+              <span className='text-foreground-muted text-2xs whitespace-nowrap mr-3' data-tooltip-id={`dateTip-${id}`} data-tooltip-content={exactCreatedTimestamp}>
                 {createdTimestamp}
               </span>
               {/* Phones keep just the gold pin square; the label returns at xs */}
@@ -537,6 +541,7 @@ function PostHeader (props) {
           <FlagContent
             type='post'
             linkData={flagPostData}
+            groupNames={(postGroups || []).map(postGroup => postGroup.name)}
             onClose={() => setFlaggingVisible(false)}
           />,
           document.body
@@ -547,6 +552,7 @@ function PostHeader (props) {
           <FlagGroupContent
             type='post'
             linkData={flagPostData}
+            groupNames={(postGroups || []).map(postGroup => postGroup.name)}
             onClose={() => setFlaggingVisible(false)}
           />,
           document.body
