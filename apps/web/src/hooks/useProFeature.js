@@ -1,9 +1,10 @@
 import { assertProFeature } from '@hylo/shared'
 
 // Hylo Pro states in which Pro features work (the server decides the state: HyloProSubscription.proState).
-// 'grace' is a failed payment within its grace period; in 'lapsed' and 'none' every feature is off, and
+// 'cancelled' is set to cancel but paid until the period ends; 'grace' is a failed payment within its
+// grace period. In 'lapsed' and 'none' every feature is off, and
 // what a group made with Pro stays but can't be changed with Pro features.
-export const PRO_FEATURE_STATES = ['active', 'grace']
+export const PRO_FEATURE_STATES = ['active', 'cancelled', 'grace']
 
 /**
  * Whether a group has one Hylo Pro feature now, from the `proFeatures` the group query fetches

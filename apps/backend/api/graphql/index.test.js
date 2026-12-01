@@ -185,9 +185,10 @@ describe('graphql request handler', () => {
       expect(executionResult.errors).to.be.undefined
       const { hasPro, proState, proFeatures, proBilling } = executionResult.data.group
       expect(hasPro).to.equal(true)
-      expect(proState).to.equal('active')
+      // The subscription is set to cancel at the period end, so stewards see 'cancelled'; Pro and its features stay on until then
+      expect(proState).to.equal('cancelled')
       expect(proFeatures).to.deep.equal({ designedViews: true, recording: false })
-      expect(proBilling).to.deep.include({ hasPro: true, state: 'active', graceEndsAt: null, canUpgrade: false, canManage: true, needsPaymentUpdate: false, grant: null, tier: 'pro' })
+      expect(proBilling).to.deep.include({ hasPro: true, state: 'cancelled', graceEndsAt: null, canUpgrade: false, canManage: true, needsPaymentUpdate: false, grant: null, tier: 'pro' })
       expect(proBilling.features).to.deep.equal({ designedViews: true, recording: false })
       expect(proBilling.subscription).to.deep.include({
         source: 'stripe',
@@ -203,7 +204,7 @@ describe('graphql request handler', () => {
       ])
     })
 
-    it('hides billing details from other members', async () => {
+    it("hides billing details, and the 'cancelled' state, from other members", async () => {
       req.session.userId = member.id
       req.user = member
       const { executionResult } = await handler.inject({ document: query(proGroup.id), serverContext: { req, res } })
@@ -322,6 +323,21 @@ describe('graphql request handler', () => {
       expect(executionResult.data.hyloProMetrics.activeGroups).to.be.at.least(1)
       expect(executionResult.data.hyloProMetrics.months).to.have.length(6)
       expect(executionResult.data.hyloProSubscriptions).to.deep.equal({ total: 1, items: [{ note: 'pilot', group: { slug: proGroup.get('slug') } }] })
+    })
+  })
+
+  describe('deprecated social profile fields', () => {
+    it('still resolves to null on Me and Person for older mobile app builds', async () => {
+      const { executionResult } = await handler.inject({
+        document: `{
+          me { facebookUrl linkedinUrl twitterName }
+          person(id: "${user2.id}") { facebookUrl linkedinUrl twitterName }
+        }`,
+        serverContext: { req, res }
+      })
+      const nulls = { facebookUrl: null, linkedinUrl: null, twitterName: null }
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data).to.deep.equal({ me: nulls, person: nulls })
     })
   })
 

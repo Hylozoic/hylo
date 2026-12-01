@@ -389,7 +389,8 @@ function PaymentsPanel ({ row, canCancel, onRefunded }) {
       return
     }
     const amountText = formatCurrencyAmount(cents, payment.currency, locale)
-    const cancel = canCancelWith(payment) && !!cancelToo[payment.id]
+    // A full refund always cancels the subscription it paid for (the server does this whatever we send)
+    const cancel = canCancelWith(payment) && (cents === refundable || !!cancelToo[payment.id])
     const question = cancel
       ? t('Refund {{amount}} to {{name}} and cancel the subscription now? Pro stops immediately.', { amount: amountText, name: groupName })
       : t('Refund {{amount}} to {{name}}? This does not cancel the subscription.', { amount: amountText, name: groupName })
@@ -481,7 +482,9 @@ function PaymentsPanel ({ row, canCancel, onRefunded }) {
                         <label className='flex items-center gap-1 text-xs text-foreground'>
                           <input
                             type='checkbox'
-                            checked={!!cancelToo[payment.id]}
+                            // A full refund always cancels the subscription, so the box only matters for part of the payment
+                            checked={isFullRefundAmount(payment, amounts[payment.id]) || !!cancelToo[payment.id]}
+                            disabled={isFullRefundAmount(payment, amounts[payment.id])}
                             onChange={e => setCancelToo(c => ({ ...c, [payment.id]: e.target.checked }))}
                             data-testid='hylo-pro-refund-cancel'
                           />
@@ -503,6 +506,13 @@ function PaymentsPanel ({ row, canCancel, onRefunded }) {
       )}
     </div>
   )
+}
+
+// Whether the amount typed (blank means all that is left) refunds the rest of the payment
+function isFullRefundAmount (payment, typed) {
+  const refundable = payment.amount - payment.amountRefunded
+  const text = (typed || '').trim()
+  return !text || Math.round(Number(text) * minorUnitsPerMajor(payment.currency)) === refundable
 }
 
 /**
