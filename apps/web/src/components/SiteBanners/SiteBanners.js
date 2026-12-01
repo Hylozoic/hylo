@@ -99,7 +99,7 @@ export function SiteBannerDeck ({ banners, onDismiss, onAction, preview = false 
     // Scrim over the whole app: an announcement asks for a moment of full
     // attention, so the content behind is covered until the card is handled
     <div className='fixed inset-0 z-[90] bg-darkening/50 backdrop-blur-sm flex items-center justify-center p-4'>
-      <div className='relative w-full max-w-md sm:max-w-lg'>
+      <div className='relative w-full max-w-lg sm:max-w-xl'>
         {preview && (
           <p className='absolute bottom-full inset-x-0 mb-2 text-center text-xs font-bold uppercase tracking-wide text-white'>
             {t('Preview')}
@@ -115,6 +115,30 @@ export function SiteBannerDeck ({ banners, onDismiss, onAction, preview = false 
           const createdOn = banner.createdAt
             ? DateTimeHelpers.toDateTime(banner.createdAt, { locale: getLocaleFromLocalStorage() }).toFormat('DD')
             : null
+          // A contribution banner exists for its button, so the buttons sit in a
+          // footer outside the scrolling body and stay visible however long the text is
+          const stickyActions = banner.type === 'contribution'
+          const actions = (
+            <>
+              <Button
+                variant='ghost'
+                size='sm'
+                onClick={() => onDismiss(banner.id)}
+              >
+                {t('Dismiss')}
+              </Button>
+              {banner.actionText && banner.actionUrl && (
+                <Button
+                  size='sm'
+                  className='bg-selected text-foreground font-bold hover:bg-selected/85'
+                  onClick={() => onAction(banner)}
+                >
+                  {banner.type === 'contribution' && <Heart className='w-4 h-4 mr-1' aria-hidden='true' />}
+                  {banner.actionText}
+                </Button>
+              )}
+            </>
+          )
           return (
             <div
               key={banner.id}
@@ -155,7 +179,7 @@ export function SiteBannerDeck ({ banners, onDismiss, onAction, preview = false 
                   </button>
                 </div>
               </div>
-              <div className='overflow-y-auto px-4 sm:px-5 pb-4 sm:pb-5'>
+              <div className='overflow-y-auto min-h-0 px-4 sm:px-5 pb-4 sm:pb-5'>
                 {/* block: ClickCatcher renders a span, whose vertical margin is inert */}
                 <ClickCatcher className='block min-w-0 break-words text-sm sm:text-base [&_a]:underline'>
                   {banner.title && (
@@ -167,26 +191,13 @@ export function SiteBannerDeck ({ banners, onDismiss, onAction, preview = false 
                   {createdOn && <p className='text-xs opacity-60 mt-1 mb-3'>{createdOn}</p>}
                   <HyloHTML html={banner.text} />
                 </ClickCatcher>
-                <div className='flex justify-end items-center gap-2 mt-4'>
-                  <Button
-                    variant='ghost'
-                    size='sm'
-                    onClick={() => onDismiss(banner.id)}
-                  >
-                    {t('Dismiss')}
-                  </Button>
-                  {banner.actionText && banner.actionUrl && (
-                    <Button
-                      size='sm'
-                      className='bg-selected text-foreground font-bold hover:bg-selected/85'
-                      onClick={() => onAction(banner)}
-                    >
-                      {banner.type === 'contribution' && <Heart className='w-4 h-4 mr-1' aria-hidden='true' />}
-                      {banner.actionText}
-                    </Button>
-                  )}
-                </div>
+                {!stickyActions && <div className='flex justify-end items-center gap-2 mt-4'>{actions}</div>}
               </div>
+              {stickyActions && (
+                <div className='flex justify-end items-center gap-2 px-4 sm:px-5 py-3 sm:py-4 border-t border-foreground/10 shrink-0'>
+                  {actions}
+                </div>
+              )}
             </div>
           )
         })}

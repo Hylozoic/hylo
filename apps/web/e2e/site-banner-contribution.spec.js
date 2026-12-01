@@ -60,6 +60,22 @@ test('capture screenshot contribution site banner preview', async ({ page }) => 
   await expect(dialog).toHaveCount(0)
   await expect(page.getByPlaceholder('Optional')).toHaveValue('Help keep Hylo thriving in 2027')
 
+  // With more text than fits, the body scrolls and the buttons stay pinned below it
+  await page.locator('.ProseMirror').first().click()
+  await page.keyboard.press('ControlOrMeta+End')
+  for (let i = 0; i < 14; i++) {
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Your contribution pays for hosting, development and support for thousands of groups.')
+  }
+  await page.getByRole('button', { name: 'Preview' }).first().click()
+  const overflows = await dialog.locator('.overflow-y-auto').evaluate(el => el.scrollHeight > el.clientHeight)
+  expect(overflows).toBe(true)
+  await expect(dialog.getByRole('button', { name: 'Contribute' })).toBeInViewport({ ratio: 1 })
+  await page.waitForFunction(() => document.getAnimations().length === 0)
+  await page.screenshot({ path: path.resolve(screenshotDir, 'site-banner-contribution-long.png') })
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
   // The backend keeps the new type rather than falling back to info
   await page.getByRole('button', { name: 'Save as draft' }).click()
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeVisible()
