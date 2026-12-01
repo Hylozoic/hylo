@@ -24,6 +24,8 @@ import {
   DELETE_GROUP_RELATIONSHIP,
   DELETE_POST_PENDING,
   PIN_POST_PENDING,
+  CREATE_USER_PROFILE_LINK,
+  DELETE_USER_PROFILE_LINK,
   FETCH_GROUP_DETAILS_PENDING,
   FETCH_GROUP_VIEWS,
   FETCH_MESSAGES_PENDING,
@@ -35,6 +37,7 @@ import {
   INVITE_PEER_RELATIONSHIP,
   JOIN_PROJECT_PENDING,
   LEAVE_GROUP,
+  LEAVE_GROUP_PENDING,
   LEAVE_PROJECT_PENDING,
   PROCESS_STRIPE_TOKEN_PENDING,
   REACT_ON_POST_PENDING,
@@ -121,10 +124,15 @@ import { isPromise } from 'util/index'
 import { applyGroupViewsOrder, appendGroupViewToMenu, preserveViewLoadedPosts, removeGroupViewFromAllMenus, setGroupViewHiddenInAllMenus, syncAcceptedPostTypesInMenus, updateGroupViewInMenu, updateGroupViewInAllMenus } from 'store/util/groupViewsOrder'
 import {
   confirmOptimisticChatInNotice,
+  deleteChatActivityNotice,
+  isClearedChatActivityNotice,
+  reapplyRemovedChats,
   reconcileChatActivityNoticesAfterFetch,
+  removeChatFromActivityNotices,
   replaceOptimisticChatActivityNotice,
   snapshotChatActivityNotices,
-  upsertOptimisticChatActivityNotice
+  upsertOptimisticChatActivityNotice,
+  withdrawOptimisticChatFromNotice
 } from 'store/util/chatActivityNotice'
 import { membershipBadgeCountFromViews } from '@hylo/shared'
 import { findViewsForGroupBadge } from 'util/viewUnreadBadges'
@@ -240,7 +248,14 @@ function snapshotPinnedPost (post) {
 export default function ormReducer (state = orm.getEmptyState(), action) {
   const session = orm.session(state)
   const { payload, type, meta, error } = action
-  if (error) return state
+  if (error) {
+    // CREATE_POST_PENDING added the chat to its hour notice
+    if (type === CREATE_POST && meta?.type === 'chat') {
+      withdrawOptimisticChatFromNotice(session, { localId: meta.graphql?.variables?.localId })
+      return session.state
+    }
+    return state
+  }
 
   const {
     Comment,
@@ -261,7 +276,8 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     PostCommenter,
     ProjectMember,
     Skill,
-    Topic
+    Topic,
+    UserProfileLink
   } = session
 
   if (payload && !isPromise(payload) && meta && meta.extractModel) {
@@ -894,6 +910,8 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     }
 
     case DELETE_POST_PENDING:
+      // Take the chat off activity cards before the post row itself is removed.
+      removeChatFromActivityNotices(session, { chatId: meta.id })
       // Posts sourced from a view's raw collectionPosts (e.g. TrackActionsView)
       // aren't normalized into the Post table, so they may not exist here.
       post = Post.idExists(meta.id) ? Post.withId(meta.id) : null
@@ -1009,12 +1027,33 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       break
     }
 
+    case CREATE_USER_PROFILE_LINK: {
+      const link = payload?.data?.createUserProfileLink
+      const me = Me.first()
+      if (me && link?.id && !me.profileLinks.filter({ id: link.id }).exists()) {
+        me.profileLinks.add(link.id)
+      }
+      break
+    }
+
+    case DELETE_USER_PROFILE_LINK: {
+      const linkId = payload?.data?.deleteUserProfileLink || meta?.id
+      if (linkId) {
+        const link = UserProfileLink.withId(linkId)
+        if (link) link.delete()
+      }
+      break
+    }
+
+    case LEAVE_GROUP_PENDING:
     case LEAVE_GROUP: {
       me = Me.first()
       membership = find(m => m.group.id === meta.id, me.memberships.toModelArray())
       if (membership) membership.delete()
       membership = Membership.safeGet({ group: meta.id, person: me.id })
       if (membership) membership.delete()
+      group = Group.safeGet({ id: meta.id })
+      if (group) group.update({ currentUserMembershipActive: false })
       break
     }
 
@@ -1042,7 +1081,13 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
     case RECEIVE_POST: {
       if (payload.data?.post?.type === 'chat_activity') {
-        replaceOptimisticChatActivityNotice(session, payload.data.post)
+        const incoming = payload.data.post
+        if (isClearedChatActivityNotice(incoming)) {
+          deleteChatActivityNotice(session, incoming)
+        } else {
+          replaceOptimisticChatActivityNotice(session, incoming)
+          reapplyRemovedChats(session)
+        }
         break
       }
       const post = Post.withId(payload.data?.post?.id)
@@ -1400,7 +1445,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
     case UPDATE_POST: {
       // This is needed right now to make sure posts update in real time on the landing page
-      if (payload.data.updatePost.groups) {
+      if (payload.data?.updatePost?.groups) {
         payload.data.updatePost.groups.forEach(g => clearCacheFor(Group, g.id))
       }
       break
@@ -1409,6 +1454,10 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     case UPDATE_POST_PENDING: {
       // deleting all attachments and removing topics here because we restore them from the result of the UPDATE_POST action
       post = Post.withId(meta.id)
+      // The chat room edits its own copies of posts, which can outlive (or never
+      // have) a Post row here, e.g. a chat still waiting for its createPost
+      // result. Skip the optimistic update; UPDATE_POST extracts the saved post.
+      if (!post) break
       post.attachments.toModelArray().map(a => a.delete())
       const updates = { ...(meta.data || {}) }
       if (meta.topicNames !== undefined) {
@@ -1526,7 +1575,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
       if (comment) {
         const commentReactions = comment.commentReactions.filter(reaction => {
-          if (reaction.emojiFull === emojiFull && reaction.user.id === me.id) return false
+          if (reaction.emojiFull === emojiFull && reaction.user?.id === me.id) return false
           return true
         })
         comment.update({ commentReactions })
@@ -1536,7 +1585,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       const message = session.Message.withId(meta.commentId)
       if (message) {
         const commentReactions = (message.commentReactions || []).filter(reaction => {
-          if (reaction.emojiFull === emojiFull && reaction.user.id === me.id) return false
+          if (reaction.emojiFull === emojiFull && reaction.user?.id === me.id) return false
           return true
         })
         message.update({ commentReactions })
@@ -1567,7 +1616,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       const emojiFull = meta.data.emojiFull
       me = Me.first()
       const postReactions = (post.postReactions || []).filter(reaction => {
-        if (reaction.emojiFull === emojiFull && reaction.user.id === me.id) return false
+        if (reaction.emojiFull === emojiFull && reaction.user?.id === me.id) return false
         return true
       })
       post.update({ postReactions })

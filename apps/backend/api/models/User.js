@@ -12,7 +12,15 @@ import HasSettings from './mixins/HasSettings'
 import { findThread } from './post/findOrCreateThread'
 import { generateHyloJWT } from '../../lib/HyloJWT'
 import ical from 'ical-generator'
+import { withStandardConference } from './event/mixin'
 import Frontend from '../services/Frontend'
+
+// Join table for groupRoles(). The view has no id column; Bookshelf joins it on
+// user_id and group_role_id, which this view does have.
+const GroupMemberEffectiveRole = bookshelf.Model.extend({
+  tableName: 'group_member_effective_roles',
+  requireFetch: false
+})
 
 module.exports = bookshelf.Model.extend(merge({
   tableName: 'users',
@@ -25,6 +33,12 @@ module.exports = bookshelf.Model.extend(merge({
 
   affiliations: function () {
     return this.hasMany(Affiliation).where('is_active', true)
+  },
+
+  profileLinks: function () {
+    return this.hasMany(UserProfileLink).query(q => {
+      q.orderBy('sort_order').orderBy('id')
+    })
   },
 
   blockedUsers: function () {
@@ -66,6 +80,8 @@ module.exports = bookshelf.Model.extend(merge({
     }
 
     if (scope.includes('profile')) {
+      const links = await this.profileLinks().fetch()
+      const firstLink = links.models[0]
       returnData = Object.assign(returnData, {
         birthdate: null,
         family_name: null,
@@ -79,7 +95,7 @@ module.exports = bookshelf.Model.extend(merge({
         preferred_username: null,
         profile: Frontend.Route.profile(this),
         updated_at: this.get('updated_at'),
-        website: this.get('url'),
+        website: firstLink ? firstLink.get('url') : null,
         zoneinfo: null
       })
     }
@@ -154,11 +170,17 @@ module.exports = bookshelf.Model.extend(merge({
     return this.hasMany(Invitation, 'email', 'email')
       .query({ where: { used_by_id: null, expired_by_id: null } })
       .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc')
   },
 
+  /**
+   * Roles this person holds. Assigned roles come from group_memberships_group_roles.
+   * Every active member also holds the group's All Members role, so a responsibility
+   * linked to it (Add Members, when everyone can invite) shows up here without an assignment.
+   */
   groupRoles () {
     return this.belongsToMany(GroupRole)
-      .through(MemberGroupRole, 'user_id', 'group_role_id')
+      .through(GroupMemberEffectiveRole, 'user_id', 'group_role_id')
       .where('groups_roles.active', true)
   },
 
@@ -340,18 +362,25 @@ module.exports = bookshelf.Model.extend(merge({
     DELETE FROM tag_follows WHERE user_id = ${this.id};
     DELETE FROM user_external_data WHERE user_id = ${this.id};
     DELETE FROM user_post_relevance WHERE user_id = ${this.id};
+    DELETE FROM activity_days WHERE user_id = ${this.id};
+    DELETE FROM activity_events WHERE user_id = ${this.id};
+    DELETE FROM user_day_activity WHERE user_id = ${this.id};
+    DELETE FROM user_milestones WHERE user_id = ${this.id};
+    DELETE FROM anonymous_events WHERE user_id = ${this.id};
+    DELETE FROM user_profile_links WHERE user_id = ${this.id};
+    UPDATE activity_events SET target_user_id = NULL WHERE target_user_id = ${this.id};
     DELETE FROM posts_tags WHERE post_id in (select id from posts WHERE user_id = ${this.id});
     DELETE FROM reactions WHERE user_id = ${this.id};
 
     UPDATE users SET
     active = false,
+    analytics_anonymous_id = NULL,
     settings = NULL,
     name = 'Deleted User',
     avatar_url = NULL,
     bio = NULL,
     banner_url = NULL,
     location = NULL,
-    url = NULL,
     tagline = NULL,
     location_id = NULL,
     contact_email = NULL,
@@ -359,9 +388,6 @@ module.exports = bookshelf.Model.extend(merge({
     email = '${uuidv4()}@hylo.com',
     first_name = NULL,
     last_name = NULL,
-    twitter_name = NULL,
-    linkedin_url = NULL,
-    facebook_url = NULL,
     work = NULL,
     intention = NULL,
     extra_info = NULL
@@ -376,13 +402,15 @@ module.exports = bookshelf.Model.extend(merge({
     return normalizeLocaleToFull(this.getSetting('locale') || 'en-US')
   },
 
-  joinGroup: async function (group, { assignAdministrator = false, fromInvitation = false, questionAnswers = [], transacting = null } = {}) {
+  joinGroup: async function (group, { assignAdministrator = false, questionAnswers = [], analyticsSource = null, analyticsProperties = null, transacting = null } = {}) {
     const groupSettings = group.get('settings') || {}
     const defaultDigestFrequency = groupSettings.default_digest_frequency === 'weekly' ? 'weekly' : 'daily'
 
     const memberships = await group.addMembers([this.id],
       {
         assignAdministrator,
+        analyticsSource,
+        analyticsProperties,
         settings: {
           // Set joinQuestionsAnsweredAt if user answered questions during the join flow
           joinQuestionsAnsweredAt: questionAnswers.length > 0 ? new Date() : null,
@@ -420,21 +448,7 @@ module.exports = bookshelf.Model.extend(merge({
   setSanely: function (attrs) {
     const saneAttrs = omit(attrs, 'settings')
 
-    if (!isEmpty(saneAttrs.twitter_name)) {
-      if (saneAttrs.twitter_name.match(/^\s*$/)) {
-        saneAttrs.twitter_name = null
-      } else if (saneAttrs.twitter_name.match(/^@/)) {
-        saneAttrs.twitter_name = saneAttrs.twitter_name.substring(1)
-      }
-    }
-    const urlAttrs = ['url', 'facebook_url', 'linkedin_url']
-
-    urlAttrs.forEach(key => {
-      const normalized = addProtocol(saneAttrs[key])
-      if (!isEmpty(normalized)) {
-        saneAttrs[key] = normalized
-      }
-    })
+    if (typeof saneAttrs.name === 'string') saneAttrs.name = saneAttrs.name.trim()
 
     if (attrs.settings) this.addSetting(attrs.settings)
 
@@ -517,9 +531,9 @@ module.exports = bookshelf.Model.extend(merge({
     // TODO maybe throw an error if a non-whitelisted field is supplied (besides
     // tags and password, which are used later)
     const whitelist = pick(changes, [
-      'avatar_url', 'banner_url', 'bio', 'email', 'contact_email', 'contact_phone',
-      'extra_info', 'facebook_url', 'intention', 'linkedin_url', 'location', 'location_id',
-      'name', 'password', 'settings', 'tagline', 'twitter_name', 'url', 'work',
+      'avatar_url', 'banner_url', 'bio', 'contact_email', 'contact_phone',
+      'extra_info', 'intention', 'is_profile_public', 'location', 'location_id',
+      'name', 'password', 'settings', 'tagline', 'work',
       'new_notification_count', 'calendar_token'
     ])
 
@@ -541,8 +555,8 @@ module.exports = bookshelf.Model.extend(merge({
         // Save the updated fields to send a Zapier trigger for, before we save and lose the changes
         const changedForTrigger = pick(this.changed, [
           'avatar_url', 'bio', 'contact_email', 'contact_phone',
-          'facebook_url', 'linkedin_url', 'location', 'location_id',
-          'name', 'tagline', 'twitter_name', 'url'
+          'location', 'location_id',
+          'name', 'tagline'
         ])
 
         await this.save(Object.assign({ updated_at: new Date() }, this.changed), { patch: true, transacting })
@@ -602,18 +616,7 @@ module.exports = bookshelf.Model.extend(merge({
   },
 
   unlinkAccount (provider) {
-    const fieldName = {
-      facebook: 'facebook_url',
-      linkedin: 'linkedin_url',
-      twitter: 'twitter_name'
-    }[provider]
-
-    if (!fieldName) throw new Error(`${provider} not a supported provider`)
-
-    return Promise.join(
-      LinkedAccount.query().where({ user_id: this.id, provider_key: provider }).del(),
-      this.save({ [fieldName]: null })
-    )
+    return LinkedAccount.query().where({ user_id: this.id, provider_key: provider }).del()
   },
 
   getMessageThreadWith (userId) {
@@ -669,6 +672,38 @@ module.exports = bookshelf.Model.extend(merge({
 
 }, HasSettings), {
   AXOLOTL_ID: '13986',
+
+  /**
+   * Whether `viewerId` may start a direct message with `targetId`. Mirrors who the
+   * new-message recipient search offers (members of the viewer's groups, plus the
+   * viewer's connections), so a profile card never offers messaging the search wouldn't:
+   * an active user, not the viewer, not blocked in either direction, who is an active
+   * member of a group the viewer is an active member of or is one of the viewer's
+   * connections. Stricter than findOrCreateThread's personFilter check, so anything
+   * this allows the backend also accepts.
+   */
+  async canMessage (viewerId, targetId) {
+    if (!viewerId || !targetId || String(viewerId) === String(targetId)) return false
+    const knex = bookshelf.knex
+    const sharedGroupMembers = knex('group_memberships as gm_target')
+      .join('group_memberships as gm_viewer', 'gm_viewer.group_id', 'gm_target.group_id')
+      .join('groups', 'groups.id', 'gm_target.group_id')
+      .where({
+        'gm_viewer.user_id': viewerId,
+        'gm_viewer.active': true,
+        'gm_target.active': true,
+        'groups.active': true
+      })
+      .select('gm_target.user_id')
+    const connections = knex('user_connections').where('user_id', viewerId).select('other_user_id')
+    const row = await knex('users')
+      .where('users.id', targetId)
+      .where('users.active', true)
+      .whereNotIn('users.id', BlockedUser.blockedFor(viewerId))
+      .where(q => q.whereIn('users.id', sharedGroupMembers).orWhereIn('users.id', connections))
+      .first('users.id')
+    return Boolean(row)
+  },
 
   // One message for every failure, so login can't be used to find out which emails have accounts.
   // Clients match on this exact string.
@@ -746,7 +781,7 @@ module.exports = bookshelf.Model.extend(merge({
         .then(async (user) => {
           await Promise.join(
             account && LinkedAccount.create(user.id, account, { transacting }),
-            group && group.addMembers([user.id], { assignAdministrator: !!assignAdministrator }, { transacting }),
+            group && group.addMembers([user.id], { assignAdministrator: !!assignAdministrator, analyticsSource: GroupMembership.JoinSource.ADMIN_ADD }, { transacting }),
             group && user.markInvitationsUsed(group.id, transacting)
           )
           return user
@@ -794,7 +829,7 @@ module.exports = bookshelf.Model.extend(merge({
   isEmailUnique: function (email, excludeEmail, { transacting } = {}) {
     let query = bookshelf.knex('users')
       .whereRaw('lower(email) = lower(?)', email).count('*')
-      .transacting(transacting)
+    if (transacting) query = query.transacting(transacting)
     if (excludeEmail) query = query.andWhere('email', '!=', excludeEmail)
     return query.then(rows => Number(rows[0].count) === 0)
   },
@@ -940,6 +975,8 @@ module.exports = bookshelf.Model.extend(merge({
       const initialGroup = memberships?.models[0]?.relations?.group
       Email.sendWelcomeEmail({
         email: user.get('email'),
+        // In the person's language (the template has a version for each locale)
+        locale: user.getLocale(),
         data: {
           member_name: user.get('name'),
           group_name: initialGroup?.get('name'),
@@ -1006,7 +1043,7 @@ module.exports = bookshelf.Model.extend(merge({
 
     // Write the combined calendar file to S3 (inline require so tests can patch exports.writeStringToS3)
     await require('../../lib/uploader/storage').writeStringToS3(
-      cal.toString(),
+      withStandardConference(cal.toString()),
       user.getRsvpCalendarPath(), {
         ContentType: 'text/calendar'
       })
@@ -1043,14 +1080,4 @@ function validateUserAttributes (attrs, { existingUser, transacting } = {}) {
 
   return User.isEmailUnique(attrs.email, oldEmail, { transacting })
     .then(unique => unique || Promise.reject(new GraphQLError('duplicate-email')))
-}
-
-export function addProtocol (url) {
-  if (isEmpty(url)) return url
-  const regex = /^(http:\/\/|https:\/\/)/
-  if (regex.test(url)) {
-    return url
-  } else {
-    return 'https://' + url
-  }
 }

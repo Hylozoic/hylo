@@ -1,14 +1,14 @@
 import { createSelector } from 'reselect'
-import { filter, isFunction } from 'lodash'
-import { Check, Play, CircleDashed, BookmarkCheck, Bookmark, Pencil, Link2, Flag, Copy, Pin, PinOff, Trash2, Library, LibraryBig } from 'lucide-react'
+import { debounce, filter, isFunction } from 'lodash'
+import { Check, Play, CircleDashed, BookmarkCheck, Bookmark, Bell, BellOff, Pencil, Link2, Flag, Copy, Pin, PinOff, Trash2, Library, LibraryBig } from 'lucide-react'
 import { DateTime } from 'luxon'
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import ReactDOM from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { push } from 'redux-first-history'
 import { Link, useLocation } from 'react-router-dom'
-import { MAX_PINNED_POSTS_PER_VIEW, TextHelpers } from '@hylo/shared'
+import { AnalyticsEvents, MAX_PINNED_POSTS_PER_VIEW, TextHelpers } from '@hylo/shared'
 import { formatUserDatePair } from 'util/dateFormat'
 import Avatar from 'components/Avatar'
 import Dropdown from 'components/Dropdown'
@@ -21,7 +21,7 @@ import Tooltip from 'components/Tooltip'
 import PostCompletion from '../PostCompletion'
 import { getPostTypeIcon, PROPOSAL_STATUS_CASUAL, PROPOSAL_STATUS_COMPLETED } from 'store/models/Post'
 import { RESP_ADMINISTRATION, RESP_MANAGE_CONTENT } from 'store/constants'
-import { removePostFromUrl, editPostUrl, duplicatePostUrl, postUrl, groupUrl, personUrl, tagSearchUrl, spaceUrl } from '@hylo/navigation'
+import { removePostFromUrl, editPostUrl, duplicatePostUrl, postUrl as buildPostUrl, groupUrl, personUrl, tagSearchUrl, spaceUrl } from '@hylo/navigation'
 import getMe from 'store/selectors/getMe'
 import deletePostAction from 'store/actions/deletePost'
 import removePostAction from 'store/actions/removePost'
@@ -34,6 +34,8 @@ import useCurrentPinnableView from 'hooks/useCurrentPinnableView'
 import { displayNameForView } from '@hylo/presenters/GroupViewPresenter'
 import { useEffectiveGroupSlug, useGroupRouteOpts } from 'contexts/SpaceGroupContext'
 import pinPostAction from 'store/actions/pinPost'
+import { followPost as followPostAction, unfollowPost as unfollowPostAction } from 'store/actions/followPost'
+import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
 import { cn } from 'util/index'
 import {
   unfulfillPost as unfulfillPostAction,
@@ -68,7 +70,7 @@ const selectPostHeaderStateProps = createSelector(
     currentUser,
     group,
     moderationActionsGroupUrl: group && groupUrl(group.slug, 'moderation'),
-    postUrl: postUrl(postId, routeParams),
+    postUrl: buildPostUrl(postId, routeParams),
     responsibilities,
     roles
   })
@@ -112,6 +114,8 @@ function PostHeader (props) {
     timezone,
     fulfilledAt,
     savedAt,
+    isFollowing,
+    canEdit: canEditFromServer,
     groups: postGroups = []
   } = post
 
@@ -135,7 +139,8 @@ function PostHeader (props) {
     ? spaceUrl(parentGroupSlug, spaceSlug, '/moderation')
     : groupModerationUrl
   const isCreator = currentUser && creator && currentUser.id === creator.id
-  const canEdit = isCreator
+  // Other group admins can edit too when the creator allowed it (#1727); the server decides
+  const canEdit = isCreator || !!canEditFromServer
   const canFlag = !isCreator
   const canModerate = !isCreator && responsibilities.includes(RESP_MANAGE_CONTENT)
   const pinnableView = useCurrentPinnableView()
@@ -260,10 +265,28 @@ function PostHeader (props) {
     }
   }, [unsavePostProp, id, dispatch])
 
-  const updateProposalOutcome = useCallback((proposalOutcome) => {
-    if (!isCreator) return
-    dispatch(updateProposalOutcomeAction(id, proposalOutcome))
-  }, [isCreator, id, dispatch])
+  // Typed locally and saved once typing pauses (or the field loses focus)
+  const [proposalOutcomeInput, setProposalOutcomeInput] = useState(proposalOutcome || '')
+  useEffect(() => {
+    setProposalOutcomeInput(proposalOutcome || '')
+  }, [proposalOutcome])
+  const saveProposalOutcome = useMemo(() => debounce((outcome) => {
+    if (!canEdit) return
+    dispatch(updateProposalOutcomeAction(id, outcome))
+  }, 600), [canEdit, id, dispatch])
+  useEffect(() => () => saveProposalOutcome.flush(), [saveProposalOutcome])
+  const handleProposalOutcomeChange = useCallback((event) => {
+    setProposalOutcomeInput(event.target.value)
+    saveProposalOutcome(event.target.value)
+  }, [saveProposalOutcome])
+
+  const followPost = useCallback(() => {
+    dispatch(followPostAction(id))
+  }, [id, dispatch])
+
+  const unfollowPost = useCallback(() => {
+    dispatch(unfollowPostAction(id))
+  }, [id, dispatch])
 
   const flagPostFunc = () =>
     canFlag ? () => { setFlaggingVisible(true) } : undefined
@@ -302,7 +325,12 @@ function PostHeader (props) {
   if (!creator) return null
 
   const copyLink = () => {
-    navigator.clipboard.writeText(`${window.location.protocol}//${window.location.host}${postUrl}`)
+    // A link copied while the post is open over search is /search/post/:id.
+    // Opening that later shows the post on a blank search page, and leaving
+    // the post returns to it. Share the standalone post URL instead.
+    const sharePath = routeParams.context === 'search' ? buildPostUrl(id, { context: '' }) : postUrl
+    navigator.clipboard.writeText(`${window.location.protocol}//${window.location.host}${sharePath}`)
+    dispatch(trackAnalyticsEvent(AnalyticsEvents.POST_SHARED, { postId: id, type, source: 'copy_link' }))
   }
 
   const creatorUrl = personUrl(creator.id, routeParams.groupSlug)
@@ -339,18 +367,24 @@ function PostHeader (props) {
       }
     : null
 
-  const dropdownItems = filter([
-    { icon: <Pencil className='w-4 h-4 text-foreground' />, label: t('Edit'), onClick: canEdit ? editPost : undefined },
-    { icon: <Link2 className='w-4 h-4 text-foreground' />, label: t('Copy Link'), onClick: copyLink },
-    { icon: pinned ? <PinOff className='w-4 h-4 text-foreground' /> : <Pin className={cn('w-4 h-4', pinDisabled ? 'text-foreground/40' : 'text-foreground')} />, label: pinned ? t('Unpin from View') : t('Pin to View'), onClick: canPin ? handlePinPost : undefined, disabled: pinDisabled, tooltip: pinTooltip },
-    { icon: savedAt ? <BookmarkCheck className='w-4 h-4 text-foreground' /> : <Bookmark className='w-4 h-4 text-foreground' />, label: savedAt ? t('Unsave Post') : t('Save Post'), onClick: savedAt ? unsavePost : savePost },
-    { icon: <Flag className='w-4 h-4 text-foreground' />, label: t('Flag'), onClick: flagPostFunc() },
-    { icon: <Copy className='w-4 h-4 text-foreground' />, label: t('Duplicate'), onClick: duplicatePost },
-    addToCollectionItem,
-    removeFromCollectionItem,
-    { icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Delete'), onClick: isCreator ? () => deletePost(t('Are you sure you want to delete this post? You cannot undo this.')) : undefined, red: true },
-    { icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Remove From Group'), onClick: canModerate ? () => removePost(t('Are you sure you want to remove this post? You cannot undo this.')) : undefined, red: true }
-  ], item => item && (isFunction(item.onClick) || item.disabled || item.items?.length))
+  const copyLinkItem = { icon: <Link2 className='w-4 h-4 text-foreground' />, label: t('Copy Link'), onClick: copyLink }
+
+  // Logged-out viewers only get a shareable link; auth-only actions stay hidden
+  const dropdownItems = !currentUser
+    ? [copyLinkItem]
+    : filter([
+      { icon: <Pencil className='w-4 h-4 text-foreground' />, label: t('Edit'), onClick: canEdit ? editPost : undefined },
+      copyLinkItem,
+      { icon: pinned ? <PinOff className='w-4 h-4 text-foreground' /> : <Pin className={cn('w-4 h-4', pinDisabled ? 'text-foreground/40' : 'text-foreground')} />, label: pinned ? t('Unpin from View') : t('Pin to View'), onClick: canPin ? handlePinPost : undefined, disabled: pinDisabled, tooltip: pinTooltip },
+      { icon: savedAt ? <BookmarkCheck className='w-4 h-4 text-foreground' /> : <Bookmark className='w-4 h-4 text-foreground' />, label: savedAt ? t('Unsave Post') : t('Save Post'), onClick: savedAt ? unsavePost : savePost },
+      { icon: isFollowing ? <BellOff className='w-4 h-4 text-foreground' /> : <Bell className='w-4 h-4 text-foreground' />, label: isFollowing ? t('Unfollow Post') : t('Follow Post'), onClick: isFollowing ? unfollowPost : followPost },
+      { icon: <Flag className='w-4 h-4 text-foreground' />, label: t('Flag'), onClick: flagPostFunc() },
+      { icon: <Copy className='w-4 h-4 text-foreground' />, label: t('Duplicate'), onClick: duplicatePost },
+      addToCollectionItem,
+      removeFromCollectionItem,
+      { icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Delete'), onClick: isCreator ? () => deletePost(t('Are you sure you want to delete this post? You cannot undo this.')) : undefined, red: true },
+      { icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Remove From Group'), onClick: canModerate ? () => removePost(t('Are you sure you want to remove this post? You cannot undo this.')) : undefined, red: true }
+    ], item => item && (isFunction(item.onClick) || item.disabled || item.items?.length))
 
   const typesWithTimes = ['action', 'offer', 'request', 'resource', 'project', 'proposal']
   const canHaveTimes = typesWithTimes.includes(type)
@@ -374,11 +408,16 @@ function PostHeader (props) {
         ? t('Started: {{from}}', { from })
         : false
 
+  // When no start string is shown, `to` may be time-only (same-day range), so format the end with its full date
+  const endDisplay = !startString && actualEndTime
+    ? formatUserDatePair({ start: actualEndTime, timezone, returnAsObj: true }).from
+    : to
+
   let endString = false
   if (fulfilledAt && fulfilledAt <= endTime) {
-    endString = t('Completed: {{endTime}}', { endTime: to })
+    endString = t('Completed: {{endTime}}', { endTime: endDisplay })
   } else {
-    endString = TextHelpers.isDateInTheFuture(endTime) ? t('Ends: {{endTime}}', { endTime: to }) : actualEndTime ? t('Ended: {{endTime}}', { endTime: to }) : false
+    endString = TextHelpers.isDateInTheFuture(endTime) ? t('Ends: {{endTime}}', { endTime: endDisplay }) : actualEndTime ? t('Ended: {{endTime}}', { endTime: endDisplay }) : false
   }
 
   let timeWindow = ''
@@ -399,7 +438,7 @@ function PostHeader (props) {
     <div className={cn('PostHeader relative !bg-transparent', { 'mb-0 px-2': constrained }, className)}>
       <div className='w-full rounded-t-lg'>
         <div className='flex justify-start items-center p-2'>
-          <Avatar avatarUrl={creator.avatarUrl} url={creatorUrl} className={cn('mr-3', { 'mr-2': constrained })} medium />
+          <Avatar avatarUrl={creator.avatarUrl} personId={creator.id} url={creatorUrl} className={cn('mr-3', { 'mr-2': constrained })} medium />
           <div className='flex flex-wrap justify-between flex-1 text-foreground truncate xs:truncate-none overflow-hidden xs:overflow-visible mr-2 xs:max-w-auto'>
             <Highlight {...highlightProps}>
               <div className='flex flex-col min-w-0'>
@@ -408,14 +447,14 @@ function PostHeader (props) {
                 </Link>
                 {/* Where a child post lives, under the author — replaces the tab that floated above the card */}
                 {childGroupLabel && (
-                  <span className='text-xs text-foreground/50 truncate leading-tight'>{childGroupLabel}</span>
+                  <span className='text-xs text-foreground-muted truncate leading-tight'>{childGroupLabel}</span>
                 )}
               </div>
             </Highlight>
             {/* Wraps rather than clips: on phones the badge drops to the next
                 line instead of getting cropped by the header's overflow-hidden */}
             <div className='flex items-center flex-wrap gap-y-1 ml-2'>
-              <span className='text-foreground/50 text-2xs whitespace-nowrap mr-3' data-tooltip-id={`dateTip-${id}`} data-tooltip-content={exactCreatedTimestamp}>
+              <span className='text-foreground-muted text-2xs whitespace-nowrap mr-3' data-tooltip-id={`dateTip-${id}`} data-tooltip-content={exactCreatedTimestamp}>
                 {createdTimestamp}
               </span>
               {/* Phones keep just the gold pin square; the label returns at xs */}
@@ -482,14 +521,16 @@ function PostHeader (props) {
         />
       )}
       {
-        canEdit && expanded && fulfilledAt && type === 'proposal' && (
+        canEdit && expanded && type === 'proposal' && (fulfilledAt || proposalStatus === PROPOSAL_STATUS_COMPLETED) && (
           <div className='bg-muted text-muted-foreground text-sm flex flex-col gap-2 justify-between m-2 p-2 border border-dashed rounded'>
             <input
               type='text'
               className='pl-3 h-9 w-full outline-none border-none rounded disabled:text-gray-400 placeholder:text-gray-300'
-              placeholder='Summarize the outcome'
-              value={proposalOutcome || ''}
-              onChange={e => updateProposalOutcome(e.target.value)}
+              placeholder={t('Summarize the outcome')}
+              aria-label={t('Summarize the outcome')}
+              value={proposalOutcomeInput}
+              onChange={handleProposalOutcomeChange}
+              onBlur={() => saveProposalOutcome.flush()}
             />
           </div>
         )
@@ -500,6 +541,7 @@ function PostHeader (props) {
           <FlagContent
             type='post'
             linkData={flagPostData}
+            groupNames={(postGroups || []).map(postGroup => postGroup.name)}
             onClose={() => setFlaggingVisible(false)}
           />,
           document.body
@@ -510,6 +552,7 @@ function PostHeader (props) {
           <FlagGroupContent
             type='post'
             linkData={flagPostData}
+            groupNames={(postGroups || []).map(postGroup => postGroup.name)}
             onClose={() => setFlaggingVisible(false)}
           />,
           document.body

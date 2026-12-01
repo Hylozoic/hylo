@@ -20,6 +20,7 @@ import {
 } from 'store/models/Group'
 import SaveButton from '../SaveButton'
 import SettingsSection from '../SettingsSection'
+import CommonsRequestSection from './CommonsRequestSection'
 
 function PrivacySettingsTab ({ group, fetchPending, parentGroups, updateGroupSettings }) {
   const { t } = useTranslation()
@@ -69,9 +70,9 @@ function PrivacySettingsTab ({ group, fetchPending, parentGroups, updateGroupSet
   const updateSettingDirectly = (key, changed) => value =>
     updateSetting(key, changed)({ target: { value } })
 
-  const save = async () => {
+  const save = () => {
     setState({ ...state, changed: false })
-    updateGroupSettings({ ...state.edits })
+    updateGroupSettings(state.edits)
   }
 
   const { setHeaderDetails } = useViewHeader()
@@ -151,23 +152,9 @@ function PrivacySettingsTab ({ group, fetchPending, parentGroups, updateGroupSet
         </div>
       </SettingsSection>
 
-      {visibility === GROUP_VISIBILITY.Public && !group.allowInPublic && (
-        <SettingsSection>
-          <h3 className='text-foreground font-bold mb-2'>{t('Add my group into the commons')}</h3>
-          <p className='text-foreground/70 mb-2'>{t('commonsExplainerText1')}</p>
-          <p className='text-foreground/70 mb-4'>{t('commonsExplainerText2')}</p>
-          <p className='text-foreground/70'>
-            {t('Apply here') + ': '}
-            <a
-              href='https://docs.google.com/forms/d/e/1FAIpQLScuxRGl65OMCVkjjsFllWwK4TQjddkufMu9rukIocgmhyHL7w/viewform'
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-accent hover:underline'
-            >
-              {t('Allow-in-Commons form')}
-            </a>
-          </p>
-        </SettingsSection>
+      {/* Follows the selected visibility, so it shows as soon as Public is clicked */}
+      {visibility === GROUP_VISIBILITY.Public && (
+        <CommonsRequestSection group={group} />
       )}
 
       <SettingsSection>
@@ -261,7 +248,7 @@ function PrivacySettingsTab ({ group, fetchPending, parentGroups, updateGroupSet
           : (
             <div className='bg-muted p-8 rounded-lg text-center'>
               <p className='text-foreground/70 mb-2'>{t('{{group.name}} is not a member any groups', { group })}</p>
-              <p className='text-sm text-foreground/50'>
+              <p className='text-sm text-foreground-muted'>
                 {t('A parent group is necessary to add as a prerequisite group. You may add parent groups if you are a Host of the group you wish to add, or if the group you wish to add has the Open access setting which allows any group to join it')}{' '}
                 <Link to={groupUrl(group.slug, 'settings/relationships')} className='text-accent hover:underline'>
                   {t('Related Groups settings')}

@@ -32,7 +32,7 @@ function SpaceUrlPreview ({ parentSlug, slug }) {
     document.body.appendChild(probe)
 
     const measure = (value) => {
-      probe.style.font = getComputedStyle(el).font
+      probe.style.font = window.getComputedStyle(el).font
       probe.textContent = value
       return probe.offsetWidth
     }
@@ -49,7 +49,7 @@ function SpaceUrlPreview ({ parentSlug, slug }) {
   }, [fullUrl])
 
   return (
-    <span ref={ref} title={fullUrl} className='block min-w-0 max-w-full truncate text-xs text-foreground/50'>
+    <span ref={ref} title={fullUrl} className='block min-w-0 max-w-full truncate text-xs text-foreground-muted'>
       {fittedUrl}
     </span>
   )

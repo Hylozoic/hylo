@@ -4,13 +4,11 @@ import { Check, ChevronRight, Circle } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 
-/* global Node */
-
 /**
  * Returns true when the event landed on an open Radix menu panel.
  */
 function isEventOnMenu (target) {
-  if (!(target instanceof Node)) return false
+  if (!(target instanceof globalThis.Node)) return false
   return Array.from(document.querySelectorAll('[data-radix-menu-content]')).some(
     (node) => node.contains(target)
   )

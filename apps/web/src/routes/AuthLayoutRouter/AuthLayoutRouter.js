@@ -48,13 +48,14 @@ import { getAuthSessionUnknown } from 'store/selectors/getAuthSession'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import getMyMemberships from 'store/selectors/getMyMemberships'
 import getMyGroupMembership from 'store/selectors/getMyGroupMembership'
+import { isRetainedAccessGroup } from 'store/models/Group'
 import { getSignupInProgress } from 'store/selectors/getSignupState'
 import { getLastViewedGroupPath } from 'store/selectors/getLastViewedGroup'
 import { isSpaceGroup } from 'store/selectors/getMyGroups'
 import orm from 'store/models'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
 import {
-  POST_DETAIL_MATCH, GROUP_DETAIL_MATCH, localSpaceSlug, postUrl, spaceUrl
+  POST_DETAIL_MATCH, GROUP_DETAIL_MATCH, localSpaceSlug, nestedPostRedirectPath, pathnameOpensPost, postUrl, spaceUrl
 } from '@hylo/navigation'
 import { CENTER_COLUMN_ID, DETAIL_COLUMN_ID } from 'util/scrolling'
 import {
@@ -65,6 +66,7 @@ import AllTopics from 'routes/AllTopics'
 import ChatRoom from 'routes/ChatRoom'
 import CreateGroup from 'routes/CreateGroup'
 import CreateGroupModal from 'routes/CreateGroup/CreateGroupModal'
+import RsvpCalendarPrompt from 'components/RsvpCalendarPrompt/RsvpCalendarPrompt'
 import GroupAboutPage from 'routes/GroupAboutPage'
 import GroupDetail from 'routes/GroupDetail'
 import PaymentSuccess from 'routes/GroupDetail/PaymentSuccess'
@@ -152,6 +154,9 @@ export default function AuthLayoutRouter (props) {
     const matches = [
       { path: `${POST_DETAIL_MATCH}` },
       { path: 'groups/:joinGroupSlug/join/:accessCode', context: 'groups' },
+      { path: 'invite/:accessCode', context: 'groups' },
+      { path: 'view/:accessCode', context: 'groups' },
+      { path: 'groups/:groupSlug/spaces/:spaceSlug/:view/*', context: 'groups' },
       { path: 'groups/:groupSlug/spaces/:spaceSlug/*', context: 'groups' },
       { path: 'groups/:groupSlug/:view/*', context: 'groups' },
       { path: 'groups/:groupSlug/*', context: 'groups' },
@@ -163,7 +168,9 @@ export default function AuthLayoutRouter (props) {
       { path: 'public', context: 'public' },
       { path: 'welcome/*', context: 'welcome' },
       { path: 'my/*', context: 'my' },
-      { path: 'my', context: 'my' }
+      { path: 'my', context: 'my' },
+      { path: 'management/*', context: 'management' },
+      { path: 'management', context: 'management' }
     ]
     const match = matches.find(match => matchPath(match, location.pathname))
     const matchResult = match ? matchPath(match, location.pathname) : null
@@ -193,6 +200,7 @@ export default function AuthLayoutRouter (props) {
   const dispatch = useDispatch()
   const currentGroup = useSelector(state => getGroupForSlug(state, currentGroupSlug))
   const currentGroupMembership = useSelector(state => getMyGroupMembership(state, currentGroupSlug))
+  const currentGroupHasRetainedAccess = isRetainedAccessGroup(currentGroup)
   const groupViews = useGroupViews(currentGroup)
   const onWelcomePath = Boolean(
     currentGroupSlug &&
@@ -208,6 +216,10 @@ export default function AuthLayoutRouter (props) {
     onWelcomePath,
     views: groupViews
   })
+  // A post deep link (including ?postId= on a chat) should open the post.
+  // lastViewedAt stays unset while landOnWelcome is still true, so the next
+  // entry to the group still lands on the welcome page.
+  const opensPost = pathnameOpensPost(location.pathname, location.search)
   const pendingWelcomeDecision = Boolean(
     isFirstGroupVisit &&
     currentGroup?.settings?.showWelcomePage !== false &&
@@ -897,6 +909,14 @@ export default function AuthLayoutRouter (props) {
     return <NotFound />
   }
 
+  // Old notification links appended /post/:id onto a home view that cannot show
+  // a post (a page, welcome, about). Send those to the standalone post URL.
+  // Query and hash (commentId, email click tracking) stay on the link.
+  const legacyPostPath = nestedPostRedirectPath(location.pathname)
+  if (legacyPostPath) {
+    return <Navigate to={{ pathname: legacyPostPath, search: location.search, hash: location.hash }} replace />
+  }
+
   // Spaces (`type = space`) opened as `/groups/:spaceSlug` nest under their parent.
   // Child groups must stay at `/groups/:slug` even if they still have a parentId.
   // Covers cold-load restore, bookmarks, and any other bare-space links.
@@ -939,8 +959,10 @@ export default function AuthLayoutRouter (props) {
     }
   }
 
-  /* First time viewing a group: welcome page when shown to new members, otherwise home */
-  if (isFirstGroupVisit && landOnWelcome) {
+  /* First time viewing a group: welcome page when shown to new members, otherwise home.
+     Post links skip this so the post opens; the visit is not recorded, so the
+     next time they open the group they still land on welcome. */
+  if (isFirstGroupVisit && landOnWelcome && !opensPost) {
     return <Navigate to={`/groups/${currentGroupSlug}/welcome${location.search}`} replace />
   }
 
@@ -1054,6 +1076,7 @@ export default function AuthLayoutRouter (props) {
                 {!isCardMenuUser && <Route path='public/*' element={<ContextMenu context={pathMatchParams?.context} currentGroup={currentGroup} mapView={isMapView} />} />}
                 {!isCardMenuUser && <Route path='my/*' element={<ContextMenu context={pathMatchParams?.context} currentGroup={currentGroup} mapView={isMapView} />} />}
                 {!isCardMenuUser && <Route path='all/*' element={<ContextMenu context={pathMatchParams?.context} currentGroup={currentGroup} mapView={isMapView} />} />}
+                {currentUser?.isAdmin && <Route path='management/*' element={<ContextMenu currentGroup={null} mapView={false} />} />}
                 <Route path='groups/:joinGroupSlug/join/:accessCode' element={null} />
                 {/* Simple groups: ContextMenu only renders for /settings (the settings sidebar).
                     Group home shows just the GlobalNav + ContextMenuGrid — no sidebar context menu. */}
@@ -1106,7 +1129,10 @@ export default function AuthLayoutRouter (props) {
                 {/* **** Group Routes **** */}
                 <Route path='create-group/*' element={<CreateGroup />} />
                 <Route path='groups/:joinGroupSlug/join/:accessCode' element={<JoinGroup />} />
+                <Route path='invite/:accessCode' element={<JoinGroup />} />
+                <Route path='view/:accessCode' element={<JoinGroup />} />
                 <Route path='h/use-invitation' element={<JoinGroup />} />
+                <Route path='h/invitation' element={<JoinGroup />} />
                 <Route
                   path='groups/:groupSlug/*'
                   element={
@@ -1118,8 +1144,10 @@ export default function AuthLayoutRouter (props) {
                        instead of a bare spinner. */
                     currentGroupLoading && !paramPostId && !groupInviteBypass
                       ? <RouteBootstrapSkeleton />
-                      : currentGroupSlug && !currentGroupMembership
-                        ? <GroupDetail context='groups' group={currentGroup} />
+                      : currentGroupSlug && !currentGroupMembership && !pathMatchParams?.spaceSlug
+                        ? currentGroupHasRetainedAccess && location.pathname !== `/groups/${currentGroupSlug}/about`
+                          ? <Navigate to={`/groups/${currentGroupSlug}/about${location.search}`} replace />
+                          : <GroupDetail context='groups' group={currentGroup} />
                         : (
                           <Routes>
                             <Route path='spaces/:spaceSlug/*' element={<SpaceContent parentGroup={currentGroup} isOneColumnGroup={isOneColumnGroup} />} />
@@ -1159,7 +1187,7 @@ export default function AuthLayoutRouter (props) {
                                   : <MoreSpacesPage group={currentGroup} />
                               }
                             />
-                            {!isOneColumnGroup && <Route path={POST_DETAIL_MATCH} element={<PostDetail />} />}
+                            <Route path={POST_DETAIL_MATCH} element={<PostDetail />} />
                             <Route path='moderation/*' element={<Navigate to={`/groups/${currentGroupSlug}/about/moderation`} replace />} />
                             {/* Legacy All Views / Tracks / Funding Rounds / All Topics → More Spaces */}
                             <Route path='all-views/*' element={<Navigate to={`/groups/${currentGroupSlug}/more-spaces`} replace />} />
@@ -1171,7 +1199,7 @@ export default function AuthLayoutRouter (props) {
                               element={
                                 pendingWelcomeDecision
                                   ? <RouteBootstrapSkeleton />
-                                  : landOnWelcome
+                                  : landOnWelcome && !opensPost
                                     ? <Navigate to={`/groups/${currentGroupSlug}/welcome${location.search}`} replace />
                                     : isOneColumnGroup
                                       ? <ContextMenuGrid group={currentGroup} />
@@ -1232,6 +1260,8 @@ export default function AuthLayoutRouter (props) {
                 <Route path={`/my/announcements/${POST_DETAIL_MATCH}`} element={<PostDetail context='my' />} /> */}
 
                 {/* Groups context routes */}
+                <Route path={`/groups/:groupSlug/spaces/:spaceSlug/map/${POST_DETAIL_MATCH}`} element={<PostDetail context='groups' />} />
+                <Route path={`/groups/:groupSlug/spaces/:spaceSlug/map/${GROUP_DETAIL_MATCH}`} element={<GroupDetail context='groups' />} />
                 <Route path={`/groups/:groupSlug/map/${POST_DETAIL_MATCH}`} element={<PostDetail context='groups' />} />
                 <Route path={`/groups/:groupSlug/custom/:customViewId/${GROUP_DETAIL_MATCH}`} element={<GroupDetail context='groups' />} />
                 <Route path={`/groups/:groupSlug/groups/${GROUP_DETAIL_MATCH}`} element={<GroupDetail context='groups' />} />
@@ -1249,6 +1279,7 @@ export default function AuthLayoutRouter (props) {
         <CookieConsentLinker />
       </div>
       <CreateGroupModal />
+      <RsvpCalendarPrompt />
       <Toaster
         position={compactLayout ? 'top-center' : 'bottom-left'}
         style={compactLayout ? {} : { left: '80px' }}

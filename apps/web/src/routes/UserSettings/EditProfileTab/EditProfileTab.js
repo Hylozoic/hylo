@@ -5,21 +5,24 @@ import PropTypes from 'prop-types'
 import { ImageUp } from 'lucide-react'
 import { Helmet } from 'react-helmet'
 import { useDispatch } from 'react-redux'
+import { toast } from 'sonner'
 import SettingsControl from 'components/SettingsControl'
 import SkillsSection from 'components/SkillsSection'
 import SkillsToLearnSection from 'components/SkillsToLearnSection'
 import Button from 'components/ui/button'
 import UploadAttachmentButton from 'components/UploadAttachmentButton'
 import Loading from 'components/Loading'
+import { Switch } from 'components/ui/switch'
 import { useViewHeader } from 'contexts/ViewHeaderContext'
 import { DEFAULT_BANNER } from 'store/models/Me'
 import { ensureLocationIdIfCoordinate } from 'components/LocationInput/LocationInput.store'
-import SocialControl from './SocialControl'
 import Affiliation from 'components/Affiliation'
 import { AddAffiliation, Message } from '../UserGroupsTab/UserGroupsTab'
 import { createAffiliation, deleteAffiliation } from '../UserGroupsTab/UserGroupsTab.store'
 import { CREATE_AFFILIATION, DELETE_AFFILIATION } from 'store/constants'
+import ProfileLinksSection from './ProfileLinksSection'
 import { bgImageStyle, cn } from 'util/index'
+import { personUrl } from '@hylo/navigation'
 
 export const validateName = name => name && name.match(/\S/gm)
 
@@ -30,7 +33,6 @@ function EditProfileTab ({
   updateUserSettings,
   fetchPending,
   fetchLocation,
-  unlinkAccount,
   setConfirm,
   t
 }) {
@@ -62,8 +64,7 @@ function EditProfileTab ({
 
     const {
       name, avatarUrl, bannerUrl, tagline, bio,
-      contactEmail, contactPhone, locationObject, location,
-      url, facebookUrl, twitterName, linkedinUrl
+      contactEmail, contactPhone, locationObject, location
     } = currentUser
 
     setEdits({
@@ -76,11 +77,13 @@ function EditProfileTab ({
       contactEmail: contactEmail || '',
       location: location || '',
       locationId: get('id', locationObject) || null,
-      url: url || '',
-      facebookUrl,
-      twitterName,
-      linkedinUrl
+      isProfilePublic: !!currentUser.isProfilePublic
     })
+  }
+
+  const handleProfilePublicChange = (checked) => {
+    setEdits(prev => ({ ...prev, isProfilePublic: checked }))
+    updateUserSettings({ isProfilePublic: checked })
   }
 
   const updateSetting = (key, shouldSetChanged = true) => async event => {
@@ -110,8 +113,20 @@ function EditProfileTab ({
   const save = useCallback(() => {
     setChanged(false)
     setConfirm(false)
-    updateUserSettings(edits)
-  }, [edits, setConfirm, updateUserSettings])
+    // Persist profile fields only — public toggle saves immediately on change
+    const { isProfilePublic, ...profileEdits } = edits
+    Promise.resolve(updateUserSettings(profileEdits))
+      .then(res => {
+        if (res?.error) {
+          toast.error(t('There was a problem saving your changes'))
+        } else {
+          toast.success(t('Your changes have been saved'))
+        }
+      })
+      .catch(() => {
+        toast.error(t('There was a problem saving your changes'))
+      })
+  }, [edits, setConfirm, updateUserSettings, t])
 
   const dispatch = useDispatch()
 
@@ -134,15 +149,35 @@ function EditProfileTab ({
     setShowAddAffiliations(!showAddAffiliations)
   }, [showAddAffiliations])
 
+  // Writes the affiliation list onto Me so a later currentUser update does not drop a just-added affiliation.
+  const storeAffiliations = useCallback((items) => {
+    if (!currentUser?.id) return
+    dispatch({
+      type: CREATE_AFFILIATION,
+      payload: {
+        data: {
+          me: { id: currentUser.id, affiliations: { items } }
+        }
+      },
+      meta: {
+        extractModel: [{
+          getRoot: data => data.me,
+          modelName: 'Me'
+        }]
+      }
+    })
+  }, [currentUser?.id, dispatch])
+
   const saveAffiliation = useCallback(({ role, preposition, orgName, url }) => {
     setAffiliationAction(CREATE_AFFILIATION)
     dispatch(createAffiliation({ role, preposition, orgName, url }))
       .then(res => {
-        const affiliation = get(res, 'payload.data.createAffiliation')
+        const affiliation = get('payload.data.createAffiliation', res)
         if (affiliation) {
           setAffiliationSuccess(t('Your affiliation was added'))
           const updatedItems = [...affiliations, affiliation]
           setAffiliations(updatedItems)
+          storeAffiliations(updatedItems)
           setShowAddAffiliations(false)
           setAffiliationError('')
         }
@@ -151,7 +186,7 @@ function EditProfileTab ({
         setAffiliationError(e.message)
         setShowAddAffiliations(true)
       })
-  }, [affiliations, dispatch, t])
+  }, [affiliations, dispatch, storeAffiliations, t])
 
   const deleteAffiliationHandler = useCallback((affiliationId) => {
     setAffiliationAction(DELETE_AFFILIATION)
@@ -162,14 +197,15 @@ function EditProfileTab ({
           return
         }
 
-        const deletedAffiliationId = get(res, 'payload.data.deleteAffiliation')
+        const deletedAffiliationId = get('payload.data.deleteAffiliation', res)
         if (deletedAffiliationId) {
           setAffiliationSuccess(t('Your affiliation was deleted'))
           const updatedItems = affiliations.filter((a) => a.id !== deletedAffiliationId)
           setAffiliations([...updatedItems])
+          storeAffiliations(updatedItems)
         }
       })
-  }, [affiliations, dispatch, t])
+  }, [affiliations, dispatch, storeAffiliations, t])
 
   const canSave = changed && validateName(edits.name)
 
@@ -198,11 +234,14 @@ function EditProfileTab ({
 
   const {
     name, avatarUrl, bannerUrl, tagline, bio,
-    contactEmail, contactPhone, location, url,
-    facebookUrl, twitterName, linkedinUrl
+    contactEmail, contactPhone, location,
+    isProfilePublic
   } = edits
 
   const locationObject = currentUser.locationObject
+  const publicProfileUrl = typeof window !== 'undefined'
+    ? `${window.location.origin}${personUrl(currentUser.id)}`
+    : personUrl(currentUser.id)
 
   return (
     <div className='max-w-3xl mx-auto px-4 py-6'>
@@ -212,7 +251,7 @@ function EditProfileTab ({
 
       <div className='space-y-6'>
         <div>
-          <label className='text-sm text-foreground/50 block mb-2'>{t('Banner and Avatar Images')}</label>
+          <label className='text-sm text-foreground-muted block mb-2'>{t('Banner and Avatar Images')}</label>
           <div className='relative'>
             <UploadAttachmentButton
               type='userBanner'
@@ -279,12 +318,6 @@ function EditProfileTab ({
             locationObject={locationObject}
             type='location'
           />
-          <SettingsControl
-            id='urlField'
-            label={t('Website')}
-            onChange={updateSetting('url')}
-            value={url}
-          />
 
           <div className='border-t border-foreground/10 pt-6'>
             <SettingsControl
@@ -317,35 +350,10 @@ function EditProfileTab ({
           </div>
 
           <div className='border-t border-foreground/10 pt-6'>
-            <label className='text-sm font-medium text-foreground/50 mb-4 block'>{t('Social Accounts')}</label>
-            <div className='space-y-4'>
-              <SocialControl
-                label='Facebook'
-                provider='facebook'
-                value={facebookUrl}
-                updateSettingDirectly={() => updateSettingDirectly('facebookUrl')}
-                handleUnlinkAccount={() => unlinkAccount('facebook')}
-              />
-              <SocialControl
-                label='Twitter'
-                provider='twitter'
-                value={twitterName}
-                updateSettingDirectly={() => updateSettingDirectly('twitterName')}
-                handleUnlinkAccount={() => unlinkAccount('twitter')}
-              />
-              <SocialControl
-                label='LinkedIn'
-                provider='linkedin'
-                value={linkedinUrl}
-                updateSettingDirectly={() => updateSettingDirectly('linkedinUrl')}
-                handleUnlinkAccount={() => unlinkAccount('linkedin')}
-              />
-            </div>
+            <ProfileLinksSection profileLinks={currentUser?.profileLinks?.toRefArray?.() || currentUser?.profileLinks?.items || []} />
           </div>
 
           <div className='border-t border-foreground/10 pt-6'>
-            <h2 className='text-xl font-bold mb-4 text-foreground'>{t('Other Affiliations')}</h2>
-
             {affiliationAction && (affiliationError || affiliationSuccess) && (
               <Message errorMessage={affiliationError} successMessage={affiliationSuccess} reset={resetAffiliationMessage} />
             )}
@@ -360,7 +368,7 @@ function EditProfileTab ({
             )}
 
             {affiliations && affiliations.length === 0 && (
-              <p className='text-foreground/70 mb-3'>{t('Add your affiliations')}</p>
+              <p className='text-sm font-medium text-foreground/50 mb-4'>{t('Other Affiliations')}</p>
             )}
 
             {showAddAffiliations
@@ -376,11 +384,29 @@ function EditProfileTab ({
                 )}
           </div>
         </div>
+
+        <div className='flex items-center justify-between gap-4 border border-foreground/10 rounded-lg p-4'>
+          <div className='space-y-1'>
+            <h4 className='text-foreground font-medium'>{t('Make my profile public')}</h4>
+            <p className='text-foreground/70 text-sm'>
+              {t('When enabled, anyone with the link can view your profile without logging in to Hylo.')}
+            </p>
+            {isProfilePublic && (
+              <p className='text-xs text-muted-foreground mt-1 break-all'>
+                {t('Shareable link')}: {publicProfileUrl}
+              </p>
+            )}
+          </div>
+          <Switch
+            checked={!!isProfilePublic}
+            onCheckedChange={handleProfilePublicChange}
+          />
+        </div>
       </div>
 
       <div className='hidden lg:block sticky bottom-0 left-0 right-0 bg-background/80 backdrop-blur-sm border-t border-foreground/10 p-4 rounded-lg shadow-xl mt-4'>
         <div className='max-w-3xl mx-auto flex items-center justify-between'>
-          <span className={cn('text-sm transition-colors', changed ? 'text-accent' : 'text-foreground/50')}>
+          <span className={cn('text-sm transition-colors', changed ? 'text-accent' : 'text-foreground-muted')}>
             {changed ? t('Changes not saved') : t('Current settings up to date')}
           </span>
           <Button
@@ -401,7 +427,6 @@ EditProfileTab.propTypes = {
   updateUserSettings: PropTypes.func,
   fetchPending: PropTypes.bool,
   fetchLocation: PropTypes.func,
-  unlinkAccount: PropTypes.func,
   setConfirm: PropTypes.func,
   t: PropTypes.func
 }

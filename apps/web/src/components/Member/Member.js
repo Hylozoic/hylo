@@ -54,7 +54,7 @@ function MemberMeta ({ enrolledAt, onPhoto = false, compact = false }) {
       'flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5',
       onPhoto
         ? 'text-[10px] text-white/70 [text-shadow:0_1px_4px_rgba(0,0,0,0.6)]'
-        : compact ? 'text-[10px] text-foreground/50' : 'text-xs text-foreground/50'
+        : compact ? 'text-[10px] text-foreground-muted' : 'text-xs text-foreground-muted'
     )}
     >
       <span>{t('Join Date')}: {joinDate}</span>
@@ -95,7 +95,8 @@ function Member ({
   showTrackCompletion,
   trackCompletedAt,
   square,
-  layout = 'card'
+  layout = 'card',
+  highlighted = false
 }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
@@ -151,7 +152,7 @@ function Member ({
           'w-8 h-8 grid place-items-center rounded-lg border transition-all',
           onPhoto
             ? 'bg-black/40 border-white/25 text-white/80 hover:bg-black/60 hover:border-white/50 hover:text-white'
-            : 'bg-foreground/5 border-foreground/20 text-foreground/60 hover:bg-foreground/10 hover:border-foreground/40 hover:text-foreground'
+            : 'bg-foreground/5 border-foreground/20 text-foreground-muted hover:bg-foreground/10 hover:border-foreground/40 hover:text-foreground'
         )}
         >
           <EllipsisVertical className='w-4 h-4' />
@@ -230,7 +231,7 @@ function Member ({
     const col = viewCardColor(null)
 
     return (
-      <div className={cn('flex flex-col min-w-0', className, showJoinAnswersBlock && 'w-full sm:w-[calc(50%-0.375rem)] sm:max-w-[168px]')}>
+      <div className={cn('flex flex-col min-w-0', highlighted && 'ring-2 ring-selected rounded-xl', className, showJoinAnswersBlock && 'w-full sm:w-[calc(50%-0.375rem)] sm:max-w-[168px]')}>
         <div
           className={cn(CARD_CLASS, cardChrome(isDark), 'shrink-0')}
           style={{
@@ -286,7 +287,7 @@ function Member ({
               {location && (
                 <div className={cn(
                   'line-clamp-1 flex items-center gap-0.5 max-w-full',
-                  onPhoto ? 'text-[10px] text-white/70 [text-shadow:0_1px_4px_rgba(0,0,0,0.6)]' : 'text-[10px] text-foreground/60'
+                  onPhoto ? 'text-[10px] text-white/70 [text-shadow:0_1px_4px_rgba(0,0,0,0.6)]' : 'text-[10px] text-foreground-muted'
                 )}
                 >
                   <MapPin className='w-2.5 h-2.5 shrink-0' />
@@ -317,7 +318,7 @@ function Member ({
         'shrink-0 w-8 h-8 grid place-items-center rounded-lg border transition-all',
         onPhoto
           ? 'bg-black/40 border-white/25 text-white/80 hover:bg-selected/80 hover:border-selected hover:text-white'
-          : 'bg-foreground/5 border-foreground/20 text-foreground/60 hover:bg-selected/20 hover:border-selected hover:text-foreground'
+          : 'bg-foreground/5 border-foreground/20 text-foreground-muted hover:bg-selected/20 hover:border-selected hover:text-foreground'
       )}
       aria-label={t('Message Member')}
       title={t('Message Member')}
@@ -329,7 +330,7 @@ function Member ({
   const trackBlock = showTrackCompletion && (
     trackCompletedAt
       ? <div className='text-xs text-selected flex items-center gap-1'><Check className='w-3 h-3' /> {t('Completed {{date}}', { date: formatLocalizedDate(trackCompletedAt, { style: 'short' }) })}</div>
-      : <div className='text-xs text-foreground/50'>{t('Not yet completed')}</div>
+      : <div className='text-xs text-foreground-muted'>{t('Not yet completed')}</div>
   )
 
   const fundingRoundBlock = showFundingRoundRoles && (
@@ -353,7 +354,7 @@ function Member ({
 
   if (layout === 'row') {
     return (
-      <div className={cn('flex flex-col border-b border-foreground/10 last:border-b-0', className)} data-testid='member-card'>
+      <div className={cn('flex flex-col border-b border-foreground/10 last:border-b-0', highlighted && 'bg-selected/10 border-l-2 border-l-selected', className)} data-testid='member-card'>
         <div onClick={goToPerson(id, group?.slug)} className='flex items-center gap-2.5 px-3 py-2.5 cursor-pointer hover:bg-foreground/5 transition-colors min-w-0'>
           <div className='relative shrink-0'>
             <div className='w-8 h-8 rounded-full bg-cover bg-center' style={bgImageStyle(avatarUrl)} />
@@ -374,7 +375,7 @@ function Member ({
                     <button
                       type='button'
                       onClick={e => { e.stopPropagation(); setRolesExpanded(true) }}
-                      className='text-xs text-foreground/50 hover:text-foreground whitespace-nowrap transition-colors'
+                      className='text-xs text-foreground-muted hover:text-foreground whitespace-nowrap transition-colors'
                     >
                       {t('({{count}} more...)', { count: rowRoles.length - rolesClamp.visibleCount })}
                     </button>
@@ -382,12 +383,12 @@ function Member ({
                 </div>
                 )
               : location && (
-                <div className='flex items-center gap-1 text-xs text-foreground/50 min-w-0'>
+                <div className='flex items-center gap-1 text-xs text-foreground-muted min-w-0'>
                   <MapPin className='w-3 h-3 shrink-0' /><span className='truncate'>{location}</span>
                 </div>
               )}
           </div>
-          {joinedShort && <span className='hidden sm:block text-xs text-foreground/50 whitespace-nowrap shrink-0'>{joinedShort}</span>}
+          {joinedShort && <span className='hidden sm:block text-xs text-foreground-muted whitespace-nowrap shrink-0'>{joinedShort}</span>}
           {messageButton(false)}
           {canRemove && <div onClick={e => e.stopPropagation()}>{removeDropdown(false)}</div>}
         </div>
@@ -405,7 +406,7 @@ function Member ({
 
   return (
     <div
-      className={cn('relative flex flex-col overflow-hidden rounded-xl bg-card border border-foreground/20 hover:border-foreground/60 hover:-translate-y-px transition-all cursor-pointer', className)}
+      className={cn('relative flex flex-col overflow-hidden rounded-xl bg-card border border-foreground/20 hover:border-foreground/60 hover:-translate-y-px transition-all cursor-pointer', highlighted && 'ring-2 ring-selected bg-selected/5', className)}
       onClick={goToPerson(id, group?.slug)}
       data-testid='member-card'
     >
@@ -478,7 +479,7 @@ function Member ({
       )}
       {joinedShort && (
         <div className='px-4 pb-3'>
-          <div className='border-t border-foreground/10 pt-2.5 flex items-center gap-2 text-xs text-foreground/50'>
+          <div className='border-t border-foreground/10 pt-2.5 flex items-center gap-2 text-xs text-foreground-muted'>
             <span className='ml-auto'>{t('Joined {{date}}', { date: joinedShort })}</span>
           </div>
         </div>
@@ -491,6 +492,7 @@ function Member ({
 Member.propTypes = {
   className: string,
   group: object,
+  highlighted: bool,
   member: shape({
     id: string,
     name: string,

@@ -7,6 +7,7 @@ import PropTypes from 'prop-types'
 import { get, throttle, find } from 'lodash/fp'
 import { Video } from 'lucide-react'
 import { Helmet } from 'react-helmet'
+import { toast } from 'sonner'
 import { AnalyticsEvents, TextHelpers } from '@hylo/shared'
 import { PROJECT_CONTRIBUTIONS } from 'config/featureFlags'
 import ActionCompletionResponsesDialog from 'components/ActionCompletionResponsesDialog'
@@ -32,6 +33,7 @@ import PostPeopleDialog from 'components/PostPeopleDialog'
 import useRouteParams from 'hooks/useRouteParams'
 import { useEffectiveGroupSlug, useGroupRouteOpts } from 'contexts/SpaceGroupContext'
 import fetchPost from 'store/actions/fetchPost'
+import { followPost, unfollowPost } from 'store/actions/followPost'
 import joinProject from 'store/actions/joinProject'
 import leaveProject from 'store/actions/leaveProject'
 import processStripeToken from 'store/actions/processStripeToken'
@@ -136,14 +138,37 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
 
   // Fetch post; include action-completion fields only for action posts.
   // Deep-linked actions may fetch twice: once without type, again once type is known.
+  // Anonymous viewers skip comments/commenter identities (counts only).
   useEffect(() => {
     if (!postId) return
     const isAction = post?.type === 'action'
     dispatch(fetchPost(postId, {
+      withComments: !!currentUser,
       withCompletion: isAction,
       withCompletionResponses: isAction && hasTracksResponsibility
     }))
-  }, [postId, post?.type, hasTracksResponsibility])
+  }, [postId, post?.type, hasTracksResponsibility, currentUser])
+
+  // Post emails link here with ?action=unfollow
+  const unfollowRequested = getQuerystringParam('action', location) === 'unfollow'
+  const unfollowHandled = useRef(false)
+  useEffect(() => {
+    if (!unfollowRequested || !postId || !currentUser || unfollowHandled.current) return
+    unfollowHandled.current = true
+    const params = new URLSearchParams(location.search)
+    params.delete('action')
+    const search = params.toString()
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: true, state: location.state })
+    const undo = () => dispatch(followPost(postId))
+      .catch(() => toast.error(t("Couldn't turn notifications for this post back on")))
+    dispatch(unfollowPost(postId))
+      .then(() => {
+        toast(t("You won't get notifications for new comments on this post"), {
+          action: { label: t('Undo'), onClick: undo }
+        })
+      })
+      .catch(() => toast.error(t("Couldn't turn off notifications for this post")))
+  }, [unfollowRequested, postId, currentUser])
 
   useEffect(() => {
     if (!post) return
@@ -565,7 +590,7 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
         pullTouchRef.current = node
       }}
       id={`post-detail-container-${post.id}`}
-      className={cn('PostDetail max-w-[960px] mx-auto min-w-[290px] sm:min-w-[350px] relative', { [classes.noUser]: !currentUser, [classes.headerPad]: state.atHeader })}
+      className={cn('PostDetail w-full max-w-[960px] mx-auto min-w-[290px] sm:min-w-[350px] relative', { [classes.noUser]: !currentUser, [classes.headerPad]: state.atHeader })}
     >
       <Helmet>
         <title>

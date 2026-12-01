@@ -10,6 +10,25 @@ module.exports = bookshelf.Model.extend(Object.assign({
   requireFetch: false,
   hasTimestamps: true,
 
+  initialize: function () {
+    this.on('saving', function (model, attrs, options) {
+      return model.dropRolesOnDeactivate(options)
+    })
+  },
+
+  /**
+   * Delete this member's role assignments on this group when the membership is turned off.
+   * Assignments are stored on this membership's group id, so deactivating a space membership
+   * leaves roles on the parent group in place.
+   */
+  async dropRolesOnDeactivate (options = {}) {
+    if (!this.hasChanged('active') || this.get('active') !== false) return
+    await MemberGroupRole.where({
+      user_id: this.get('user_id'),
+      group_id: this.get('group_id')
+    }).destroy({ require: false, transacting: options.transacting })
+  },
+
   agreements () {
     return this.belongsToMany(Agreement, 'users_groups_agreements', 'group_id', 'agreement_id', 'group_id')
       .through(UserGroupAgreement, 'group_id', 'agreement_id')
@@ -106,6 +125,38 @@ module.exports = bookshelf.Model.extend(Object.assign({
   }
 
 }, HasSettings), {
+  // Stored as properties.source on group_joined activity events.
+  // A join without one is recorded as direct: it happened before sources were labelled, or by an unlabelled path.
+  JoinSource: {
+    ADMIN_ADD: 'admin_add',
+    AUTO_ADD: 'auto_add',
+    CREATOR: 'creator',
+    EMAIL_INVITE: 'email_invite',
+    FUNDING_ROUND: 'funding_round',
+    INVITE_LINK: 'invite_link',
+    JOIN_REQUEST: 'join_request',
+    OPEN: 'open',
+    SPACE: 'space',
+    TRACK: 'track'
+  },
+
+  /**
+   * Attribution for a join that a join link or an email invitation let through.
+   * The access code wins when both are present, as it does in InvitationService.check.
+   * @returns {Promise<{ analyticsSource: string, analyticsProperties?: { invitationId?: string, invitedById?: string } }>}
+   */
+  async inviteJoinAttribution ({ accessCode, invitationToken } = {}) {
+    if (accessCode) return { analyticsSource: GroupMembership.JoinSource.INVITE_LINK }
+    const invitation = invitationToken ? await Invitation.find(invitationToken) : null
+    return {
+      analyticsSource: GroupMembership.JoinSource.EMAIL_INVITE,
+      analyticsProperties: {
+        invitationId: invitation?.id,
+        invitedById: invitation?.get('invited_by_id')
+      }
+    }
+  },
+
   forPair (userOrId, groupOrId, opts = {}) {
     const userId = userOrId instanceof User ? userOrId.id : userOrId
     const groupId = groupOrId instanceof Group ? groupOrId.id : groupOrId

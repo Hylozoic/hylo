@@ -1,5 +1,5 @@
-/** All post types available for custom view filters (requests & offers are one pill). */
-export const CUSTOM_VIEW_DEFAULT_POST_TYPES = [
+/** Post type strings selected by default for a new custom view, group, or space. */
+export const DEFAULT_SELECTED_POST_TYPES = [
   'discussion',
   'event',
   'resource',
@@ -9,23 +9,36 @@ export const CUSTOM_VIEW_DEFAULT_POST_TYPES = [
   'offer'
 ]
 
-export const CUSTOM_VIEW_POST_TYPE_OPTIONS = [
-  { key: 'discussion', postTypes: ['discussion'], labelKey: 'view-discussions' },
-  { key: 'event', postTypes: ['event'], labelKey: 'view-events' },
-  { key: 'resource', postTypes: ['resource'], labelKey: 'view-resources' },
-  { key: 'project', postTypes: ['project'], labelKey: 'view-projects' },
-  { key: 'proposal', postTypes: ['proposal'], labelKey: 'view-proposals' },
-  { key: 'requests-and-offers', postTypes: ['request', 'offer'], labelKey: 'view-requests-and-offers' }
+/** Pills in the custom stream form. Request and offer are separate pills. */
+export const CUSTOM_STREAM_POST_TYPE_PILLS = [
+  { key: 'discussion', postTypes: ['discussion'], labelKey: 'view-discussions', defaultLabel: 'Discussions' },
+  { key: 'event', postTypes: ['event'], labelKey: 'view-events', defaultLabel: 'Events' },
+  { key: 'resource', postTypes: ['resource'], labelKey: 'view-resources', defaultLabel: 'Resources' },
+  { key: 'project', postTypes: ['project'], labelKey: 'view-projects', defaultLabel: 'Projects' },
+  { key: 'proposal', postTypes: ['proposal'], labelKey: 'view-proposals', defaultLabel: 'Proposals' },
+  { key: 'request', postTypes: ['request'], labelKey: 'view-requests', defaultLabel: 'Requests' },
+  { key: 'offer', postTypes: ['offer'], labelKey: 'view-offers', defaultLabel: 'Offers' }
+]
+
+/** Pills for a group or space's accepted post types. Request and offer share one pill. */
+export const ACCEPTED_POST_TYPE_PILLS = [
+  { key: 'discussion', postTypes: ['discussion'], labelKey: 'view-discussions', defaultLabel: 'Discussions' },
+  { key: 'event', postTypes: ['event'], labelKey: 'view-events', defaultLabel: 'Events' },
+  { key: 'resource', postTypes: ['resource'], labelKey: 'view-resources', defaultLabel: 'Resources' },
+  { key: 'project', postTypes: ['project'], labelKey: 'view-projects', defaultLabel: 'Projects' },
+  { key: 'proposal', postTypes: ['proposal'], labelKey: 'view-proposals', defaultLabel: 'Proposals' },
+  { key: 'requests-and-offers', postTypes: ['request', 'offer'], labelKey: 'view-requests-and-offers', defaultLabel: 'Requests & Offers' }
 ]
 
 /** Stored in group_views.settings.defaultViewMode (cards = stream/card view). */
 export const CUSTOM_VIEW_DEFAULT_VIEW_MODE = 'cards'
 
 export const CUSTOM_VIEW_VIEW_MODE_OPTIONS = [
-  { value: 'cards', labelKey: 'Stream', defaultLabel: 'Stream' },
+  { value: 'cards', labelKey: 'Card', defaultLabel: 'Card' },
   { value: 'list', labelKey: 'List', defaultLabel: 'List' },
-  { value: 'grid', labelKey: 'Grid', defaultLabel: 'Grid' },
-  { value: 'bigGrid', labelKey: 'Big Grid', defaultLabel: 'Big Grid' },
-  { value: 'calendar', labelKey: 'Calendar', defaultLabel: 'Calendar' },
-  { value: 'map', labelKey: 'Map', defaultLabel: 'Map' }
+  { value: 'bigGrid', labelKey: 'Large Grid', defaultLabel: 'Large Grid' },
+  { value: 'grid', labelKey: 'Small Grid', defaultLabel: 'Small Grid' },
+  { value: 'calendar', labelKey: 'Calendar', defaultLabel: 'Calendar' }
+  // TODO from assistant: temporarily hidden while the Map view mode is in progress
+  // { value: 'map', labelKey: 'Map', defaultLabel: 'Map' }
 ]

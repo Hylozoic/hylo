@@ -2,8 +2,9 @@
 import setup from '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { assignAdministrator } from '../../../test/setup/roleHelpers'
-import { pinPost, removeProposalVote, addProposalVote, swapProposalVote, setProposalOptions, updateProposalOptions, deletePost, fulfillPost, unfulfillPost } from './post'
-import { spyify, unspyify } from '../../../test/setup/helpers'
+import RedisClient from '../../services/RedisClient'
+import { pinPost, removeProposalVote, addProposalVote, swapProposalVote, setProposalOptions, updateProposalOptions, deletePost, fulfillPost, unfulfillPost, completePost, followPost, unfollowPost } from './post'
+import { mockify, spyify, unspyify } from '../../../test/setup/helpers'
 
 describe('pinPost', () => {
   var user, group, post, view
@@ -93,7 +94,7 @@ describe('ProposalVote', () => {
         option3 = { post_id: post.id, text: 'third' }
         option4 = { post_id: post.id, text: 'fourth' }
         option5 = { post_id: post.id, text: 'five' }
-        await post.save({ proposal_status: Post.Proposal_Status.DISCUSSION }, { patch: true })
+        await post.save({ user_id: user.id, proposal_status: Post.Proposal_Status.DISCUSSION }, { patch: true })
 
         return post.setProposalOptions({ options: [option1, option2] })
       })
@@ -312,7 +313,9 @@ describe('fulfillPost and unfulfillPost', () => {
 
   beforeEach(() => {
     spyify(Queue, 'classMethod', () => Promise.resolve())
-    spyify(Activity, 'saveForReasons', (activities) => Promise.resolve(activities))
+    // mockify, not spyify: a spy still runs the real save without awaiting it, and those
+    // writes race the next describe's clearDb
+    mockify(Activity, 'saveForReasons', (activities) => Promise.resolve(activities))
   })
 
   afterEach(() => {
@@ -425,5 +428,208 @@ describe('fulfillPost and unfulfillPost', () => {
     expect(requestPost.get('fulfilled_at')).to.not.exist
     expect(Queue.classMethod).to.have.been.called.with('Post', 'publishPostUpdates', { postId: requestPost.id, options: { changeContext: 'completion' } })
     expect(Activity.saveForReasons).to.have.been.called
+  })
+})
+
+describe('completePost', () => {
+  let user
+
+  before(async () => {
+    user = await factories.user().save()
+  })
+
+  beforeEach(() => {
+    mockify(Queue, 'classMethod', () => Promise.resolve())
+  })
+
+  afterEach(() => {
+    unspyify(Queue, 'classMethod')
+  })
+
+  it('keeps formatting in text responses and strips unsafe HTML', async () => {
+    const post = await factories.post({ type: 'action', completion_action: 'text' }).save()
+    const html = '<p>First line</p><p><strong>Second</strong> line<br>third</p><img src="x" onerror="alert(1)"><script>alert(1)</script>'
+
+    await completePost(user.id, post.id, JSON.stringify([html]))
+
+    const response = await post.completionResponseForUser(user.id)
+    expect(response).to.deep.equal(['<p>First line</p><p><strong>Second</strong> line<br/>third</p><img src="x"/>'])
+  })
+
+  it('stores a non-JSON string as a single sanitized text response', async () => {
+    const post = await factories.post({ type: 'action', completion_action: 'text' }).save()
+
+    await completePost(user.id, post.id, 'Plain answer <script>alert(1)</script>')
+
+    const response = await post.completionResponseForUser(user.id)
+    expect(response).to.deep.equal(['Plain answer '])
+  })
+
+  it('sanitizes legacy unsanitized text responses when they are read', async () => {
+    const post = await factories.post({ type: 'action', completion_action: 'text' }).save()
+    const otherUser = await factories.user().save()
+    // Inserted directly, as rows saved before responses were sanitized on write
+    await PostUser.forge({
+      post_id: post.id,
+      user_id: otherUser.id,
+      completed_at: new Date(),
+      completion_response: JSON.stringify(['<p>Hi<img src="x" onerror="alert(1)"></p><script>alert(1)</script>'])
+    }).save()
+    const expected = ['<p>Hi<img src="x"/></p>']
+
+    expect(await post.completionResponseForUser(otherUser.id)).to.deep.equal(expected)
+
+    const responses = await post.completionResponses().fetch()
+    const row = responses.find(pu => pu.get('user_id') === otherUser.id)
+    expect(row.get('completion_response')[0]).to.contain('onerror')
+    expect(await row.completionResponseForDisplay()).to.deep.equal(expected)
+  })
+
+  it('leaves selected options unchanged', async () => {
+    const post = await factories.post({ type: 'action', completion_action: 'selectOne' }).save()
+
+    await completePost(user.id, post.id, JSON.stringify(['Cats & dogs']))
+
+    const response = await post.completionResponseForUser(user.id)
+    expect(response).to.deep.equal(['Cats & dogs'])
+  })
+})
+
+describe('followPost and unfollowPost', () => {
+  let author, reader, outsider, group, post, originalEmailNotificationsEnabled
+
+  const commentOnPost = async () => {
+    const comment = await factories.comment({ post_id: post.id, user_id: author.id }).save()
+    await comment.createActivities()
+    return comment
+  }
+
+  const commentActivityFor = (comment, user) =>
+    Activity.where({ comment_id: comment.id, reader_id: user.id }).fetch()
+
+  const sendCommentDigests = async () => {
+    await (await RedisClient.create()).del(Comment.sendDigests.REDIS_TIMESTAMP_KEY)
+    await Comment.sendDigests()
+  }
+
+  const digestRecipients = () =>
+    Email.sendCommentDigest.__spy.calls.map(([args]) => args.email)
+
+  beforeEach(async () => {
+    await setup.clearDb()
+    originalEmailNotificationsEnabled = process.env.EMAIL_NOTIFICATIONS_ENABLED
+    process.env.EMAIL_NOTIFICATIONS_ENABLED = 'true'
+    mockify(Email, 'sendCommentDigest', () => Promise.resolve(true))
+
+    author = await factories.user().save()
+    reader = await factories.user({ settings: { comment_notifications: 'email' } }).save()
+    outsider = await factories.user().save()
+    group = await factories.group().save()
+    await author.joinGroup(group)
+    await reader.joinGroup(group)
+    post = await factories.post({ type: 'discussion', user_id: author.id }).save()
+    await post.groups().attach(group)
+    await post.addFollowers([author.id, reader.id])
+    await PostUser.find(post.id, reader.id).then(pu => pu.save({ saved_at: new Date() }, { patch: true }))
+  })
+
+  afterEach(() => {
+    process.env.EMAIL_NOTIFICATIONS_ENABLED = originalEmailNotificationsEnabled
+    unspyify(Email, 'sendCommentDigest')
+  })
+
+  it('removes the user from the followers but keeps their saved state', async () => {
+    await unfollowPost(reader.id, post.id)
+
+    const followerIds = (await post.followers().fetch()).pluck('id')
+    expect(followerIds).to.not.include(reader.id)
+    const postUser = await PostUser.find(post.id, reader.id)
+    expect(postUser.get('active')).to.equal(true)
+    expect(postUser.get('saved_at')).to.exist
+  })
+
+  it('stops comment activities and comment digests for the unfollower', async () => {
+    await unfollowPost(reader.id, post.id)
+    const comment = await commentOnPost()
+
+    expect(await commentActivityFor(comment, reader)).to.not.exist
+    await sendCommentDigests()
+    expect(digestRecipients()).to.not.include(reader.get('email'))
+  })
+
+  it('restores comment activities and comment digests when following again', async () => {
+    await unfollowPost(reader.id, post.id)
+    await followPost(reader.id, post.id)
+    const comment = await commentOnPost()
+
+    const activity = await commentActivityFor(comment, reader)
+    expect(activity.get('meta').reasons).to.include('newComment')
+    await sendCommentDigests()
+    expect(digestRecipients()).to.include(reader.get('email'))
+  })
+
+  it('creates a follower row for a member who was not following', async () => {
+    const member = await factories.user().save()
+    await member.joinGroup(group)
+
+    await followPost(member.id, post.id)
+    const postUser = await PostUser.find(post.id, member.id)
+    expect(postUser.get('following')).to.equal(true)
+    expect(postUser.get('active')).to.equal(true)
+  })
+
+  it('turns following back on without clearing saved_at', async () => {
+    await unfollowPost(reader.id, post.id)
+    await followPost(reader.id, post.id)
+
+    const postUser = await PostUser.find(post.id, reader.id)
+    expect(postUser.get('following')).to.equal(true)
+    expect(postUser.get('saved_at')).to.exist
+  })
+
+  it('does nothing when unfollowing a post the user never followed', async () => {
+    const member = await factories.user().save()
+    await member.joinGroup(group)
+
+    await unfollowPost(member.id, post.id)
+    expect(await PostUser.find(post.id, member.id)).to.not.exist
+  })
+
+  it('rejects a post that does not exist', async () => {
+    await expect(followPost(reader.id, 999999999)).to.be.rejectedWith('Post not found')
+    await expect(unfollowPost(reader.id, 999999999)).to.be.rejectedWith('Post not found')
+  })
+
+  it('rejects a request without a user', async () => {
+    await expect(followPost(null, post.id)).to.be.rejectedWith('Post not found')
+    await expect(unfollowPost(null, post.id)).to.be.rejectedWith('Post not found')
+  })
+
+  it('rejects a post the user cannot see', async () => {
+    await expect(unfollowPost(outsider.id, post.id)).to.be.rejectedWith('Post not found')
+    await expect(followPost(outsider.id, post.id)).to.be.rejectedWith('Post not found')
+    expect(await PostUser.find(post.id, outsider.id)).to.not.exist
+  })
+
+  it('rejects message threads', async () => {
+    const thread = await factories.post({ type: Post.Type.THREAD, user_id: author.id }).save()
+    await thread.addFollowers([author.id, reader.id])
+
+    await expect(unfollowPost(reader.id, thread.id)).to.be.rejectedWith('Message threads can be muted but not unfollowed')
+  })
+
+  it('keeps a project member in the project when they unfollow it', async () => {
+    const project = await factories.post({ type: Post.Type.PROJECT, user_id: author.id }).save()
+    await project.groups().attach(group)
+    await project.addProjectMembers([reader.id])
+
+    await unfollowPost(reader.id, project.id)
+    expect((await project.members().fetch()).pluck('id')).to.deep.equal([reader.id])
+    expect((await project.followers().fetch()).pluck('id')).to.not.include(reader.id)
+    expect((await PostUser.find(project.id, reader.id)).get('project_role_id')).to.exist
+
+    await followPost(reader.id, project.id)
+    expect((await project.members().fetch()).pluck('id')).to.deep.equal([reader.id])
+    expect((await project.followers().fetch()).pluck('id')).to.include(reader.id)
   })
 })

@@ -6,6 +6,170 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [7.1.14] - 2026-11-27
+
+### Fixed
+- Logging in on mobile
+- Don't crash chat posts when a reaction has no user (blocked or deleted user)
+- Tell the user when a remote site refuses an upload by URL
+- Member profile crash when switching tabs in other languages
+- Show save and expired-link messages on the emailed notification settings page
+- Browser crash when geolocating on browser that doesn't support geolocation
+- Overlapping elements on login form on shorter phones
+
+## [7.1.13] - 2026-11-25
+
+### Added
+- Replaced the old profile website URL, Facebook, X and LinkedIn links with the ability to add any number of links to your profile. Links from known platforms use the platform's icon.
+- Default to sorting the Group Explorer by new "Recently active"
+- Post type descriptions when creating a post
+- Point people who are in no groups to exploring or creating one
+
+### Changed
+- Name the web app Hylo in its manifest, so saved Home Screen shortcuts work correctly
+
+### Fixed
+- Broken back loop when going straight to a post link over search results
+- Delete chat activity notices that become empty when a chat is deleted
+- Uploading various file type attachments on iOS devices
+- Get video attachment uploads working again
+- Let proposal authors record an outcome once voting completes on its own
+- Take a failed chat message out of the stream's chat activity notice
+- The unfollow link in post emails actually now unfollows the post
+- Fixed the manage notifications page linked to from email footers
+
+## [7.1.12] - 2026-11-11
+
+### Changed
+- Improved link previews for public Hylo groups when shared on social media, and within Hylo
+- Clean up the management menu, and use our standard menu system for it
+- Add platform health widget for MAUs, WAUs and DAUs
+- Indicate which posts are in which child groups and spaces in map drawer
+
+### Fixed
+- UI of adding and deleting of affiliations on user profiles
+- Don't keep showing cookie consent after logging in as user who already closed it
+- Posts not opening from space map drawer
+- Make sure map zoom buttons appear when drawer is open
+
+## [7.1.11] - 2026-11-09
+
+### Added
+- As a group admin or moderator you can make a post editable by other admins or moderators of the group.
+- Attach images and files by drag and drop or paste onto post, chat, DM or comment editors.
+- When RSVPing to an event, you can now add it to your calendar instantly
+- The ability to follow or unfollow a post from the post three dot menu
+- Platform health metrics, only visible to super admins for now
+
+### Changed
+- Made calendar subscribe button more visible on event pages.
+- Show post notices in chat with the current users timezone, not timezone of of the post's local time
+
+### Fixed
+- Show new posts immediately in every post list they belong in.
+- Clicking on related group goes to that group
+- Don't copy invites when duplicating an event
+- Event invites dialog appears again
+
+## [7.1.10] - 2026-11-04
+
+### Added
+- Profile hover card on person avatars
+- Emoji button in text editor toolbar to insert emojis
+- Formatting toolbar for comments
+- Administrators can convert a chat room into a discussion post from an Advanced menu in space settings, or from Related Groups when chat rooms are blocking a group from becoming a space. The chat-room action is only shown for chat-only spaces, and the room is removed as part of the conversion. The new discussion is dated today.
+
+### Changed
+- Make the role/badge emoji box explain itself better
+- Add X buttons to clear a start or end time on a post
+- Split requests and offers as post type options in custom post stream view filters
+
+### Fixed
+- Stop mobile WebView session recovery stalling on Android
+- Clicking on group in search results correctly goes to group
+- Wrap long unbroken text in post detail and comments
+
+## [7.1.9] - 2026-10-28
+
+### Added
+- New group setting to allow any member of a group to invite others to join the group, instead of just stewards being able to invite. This means that any member can see the Invite form and invite by link, email or direct Hylo notification.
+- In-app system for managing requets for a Group to be visible in the Hylo Commons group explorer. Replaces a google form and manual system.
+- On mobile, long press on reactions to show a drawer with all reactions and who has reacted to the post.
+
+### Changed
+- Many changes to how group join links work. They are now called Invite Links and you can have multiple of them. You can also name them and specify that certain ones assign a role to people who join through it. Groups that are restricted and Protected or Hidden also have View Links that allow someone to see the group and request to join, as opposed to an invite link that gives direct access.
+
+### Fixed
+- Ensure post filters work in all views
+- Align naming of view modes in Custom View creation modal and in the view filters.
+- Non event posts that ended now show that correctly.
+- Refresh open DM thread and inbox when returning to the app
+
+## [7.1.8] - 2026-10-27
+
+### Added
+- Ability to pin spaces to global navigation. This is accomplished from the About page of the space
+
+### Changed
+- Use native date/time pickers on touch devices for time pickers
+- Improved display of date/time fields for posts on mobile
+- Space boundaries appear on top of parent group on map
+- Center map on a space or group boundary when it has no location address set
+- Switch the Welcome icon from the waving hand to HeartHandshake
+- Verify a new account email before it replaces the old one
+- Show post times in user's timezone first, then local time zone second
+
+### Fixed
+- Show space avatars in the map drawer
+- Make sure new posts load as you scroll in map drawer
+- Several errors reported to Sentry
+- Stop reporting browser failing to hit our backend errors in Sentry
+- Removing responsibilities from custom roles
+- Allow for posts to link to hylo landing page static pages
+
+## [7.1.7] - 2026-10-20
+
+### Added
+- Can add geo boundaries to spaces. Edit geo boundaries in space and group creation and settings.
+- Keep formatting in track action text responses
+
+### Changed
+- Clicking an active member in group menu goes to memberlist, not to individual profile
+- Never show members with blank names
+- Show a confirmation toast after saving profile edits
+- Sandbox demo: sign-up prompts after changes and after 100 seconds, generic group names, the demo user is now an administrator of Community Hub with working group settings, and all Appearance settings apply live
+
+### Fixed
+- Make sure all group avatars are circular
+- Map tooltips are over other map features
+
+## [7.1.6] - 2026-10-15
+
+### Added
+- Search will now surface groups that match the search terms alongside posts, comments and people.
+- Filter to calendar view mode to only show events you RSVPed to, or not.
+- Public Profiles: you can turn this on in your profile settings. When set, the user's profile will be visible to everyone on the internet, not just people who are members of Hylo.
+
+### Fixed
+- Fix off by 1 error on calendar dates in certain locales
+
+## [7.1.5] - 2026-10-08
+
+### Added
+- Allow for a user to make their profile public in their profile settings. When set, the user's profile will be visible to everyone on the internet, not just people who are members of Hylo.
+
+### Fixed
+- Post notifications display the post correctly when the group's home view is a page view or welcome page. Open a post in a modal over the home view when that view is a stream, chat or map. When home view is a page, welcome, or other static view then open posts in a standalone post URL.
+- Make context menu edit draggable on mobile
+
+## [7.1.4] - 2026-10-01
+
+### Changed
+- **Performance improvements:**
+- Long cache headers for content hashed build files, so browser caches the files until next deploy
+- Load lucide icons dynamically in its own chunk
+- Speed up filtering/loading of posts on the front-end
+
 ## [7.1.3] - 2026-10-04
 
 ### Fixed

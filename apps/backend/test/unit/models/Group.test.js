@@ -3,7 +3,7 @@
 import root from 'root-path'
 import setup from '../../setup'
 import factories from '../../setup/factories'
-import { expectEqualQuery, spyify, unspyify } from '../../setup/helpers'
+import { expectEqualQuery, joinEventProperties, latestJoinEvent, mockify, spyify, unspyify } from '../../setup/helpers'
 
 export function myGroupIdsSqlFragment (userId) {
   return `(select "groups"."id" from "group_memberships"
@@ -61,6 +61,50 @@ describe('Group', function () {
     expect(calendarToken).to.be.a('string')
     // UUID v4 format: 8-4-4-4-12 hexadecimal characters
     expect(calendarToken).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+  })
+
+  it('can be created with a geo_shape boundary', async function () {
+    const polygon = { type: 'Polygon', coordinates: [[[-122.5, 37.7], [-122.4, 37.7], [-122.4, 37.8], [-122.5, 37.7]]] }
+    const data = { name: 'my group', slug: 'shaped1', geo_shape: JSON.stringify(polygon) }
+
+    const user = await new User({ name: 'username', email: 'shaped1@foo.com', active: true }).save()
+    await Group.create(user.id, data)
+    const savedGroup = await Group.find('shaped1')
+    expect(savedGroup.get('geo_shape').type).to.equal('Polygon')
+    expect(savedGroup.get('geo_shape').coordinates).to.deep.equal(polygon.coordinates)
+  })
+
+  describe('notifyAboutCreate', function () {
+    beforeEach(function () {
+      mockify(Email, 'sendRawEmail', () => Promise.resolve(true))
+    })
+
+    afterEach(function () {
+      unspyify(Email, 'sendRawEmail')
+    })
+
+    it('does not email when the group is a space', async function () {
+      const creator = await factories.user().save()
+      const parent = await factories.group().save()
+      const space = await factories.group({
+        type: 'space',
+        parent_id: parent.id,
+        created_by_id: creator.id
+      }).save()
+
+      await Group.notifyAboutCreate({ groupId: space.id })
+
+      expect(Email.sendRawEmail).not.to.have.been.called()
+    })
+
+    it('emails when the group is not a space', async function () {
+      const creator = await factories.user().save()
+      const group = await factories.group({ created_by_id: creator.id }).save()
+
+      await Group.notifyAboutCreate({ groupId: group.id })
+
+      expect(Email.sendRawEmail).to.have.been.called()
+    })
   })
 
   it('can be created with group extension data', async function () {
@@ -204,6 +248,102 @@ describe('Group', function () {
       expect(freshGroup.get('num_members')).to.equal(1)
       expect(await GroupMembership.hasActiveMembership(user.id, freshGroup.id)).to.be.true
     })
+
+    describe('join attribution', function () {
+      it('records the source, invitation and inviter on the join event', async function () {
+        await group.addMembers([u2.id], {
+          analyticsSource: GroupMembership.JoinSource.EMAIL_INVITE,
+          analyticsProperties: { invitationId: '12', invitedById: u1.id }
+        })
+        const properties = joinEventProperties(await latestJoinEvent(u2.id, group.id))
+        expect(properties.source).to.equal('email_invite')
+        expect(properties.invitationId).to.equal('12')
+        expect(String(properties.invitedById)).to.equal(String(u1.id))
+        const membership = await GroupMembership.forPair(u2, group).fetch()
+        expect(membership.get('settings')).to.not.have.any.keys('joinSource', 'invitationId', 'invitedById')
+      })
+
+      it('keeps settings a caller passes and still records the source', async function () {
+        await group.addMembers([u2.id], {
+          analyticsSource: GroupMembership.JoinSource.AUTO_ADD,
+          settings: { showJoinForm: false }
+        })
+        const membership = await GroupMembership.forPair(u2, group).fetch()
+        expect(membership.getSetting('showJoinForm')).to.equal(false)
+        expect(joinEventProperties(await latestJoinEvent(u2.id, group.id)).source).to.equal('auto_add')
+      })
+
+      it('records direct when no source is given', async function () {
+        await group.addMembers([u2.id])
+        const properties = joinEventProperties(await latestJoinEvent(u2.id, group.id))
+        expect(properties.source).to.equal('direct')
+        expect(properties).to.not.have.any.keys('invitationId', 'invitedById')
+      })
+
+      it('does not change the source of someone who is already an active member', async function () {
+        await group.addMembers([u2.id], { analyticsSource: GroupMembership.JoinSource.INVITE_LINK })
+        await latestJoinEvent(u2.id, group.id)
+        await group.addMembers([u2.id], { analyticsSource: GroupMembership.JoinSource.OPEN })
+        await new Promise(resolve => setTimeout(resolve, 50))
+        const events = await bookshelf.knex('activity_events').where({
+          event_type: 'group_joined',
+          user_id: u2.id,
+          group_id: group.id
+        })
+        expect(events).to.have.length(1)
+        expect(joinEventProperties(events[0]).source).to.equal('invite_link')
+      })
+
+      it('records the new source when a membership is reactivated', async function () {
+        await group.addMembers([u2.id], {
+          analyticsSource: GroupMembership.JoinSource.EMAIL_INVITE,
+          analyticsProperties: { invitationId: '12', invitedById: u1.id }
+        })
+        await group.removeMembers([u2.id])
+        await group.addMembers([u2.id], { analyticsSource: GroupMembership.JoinSource.INVITE_LINK })
+        let properties = {}
+        for (let attempt = 0; attempt < 25; attempt++) {
+          properties = joinEventProperties(await latestJoinEvent(u2.id, group.id))
+          if (properties.source === 'invite_link') break
+          await new Promise(resolve => setTimeout(resolve, 20))
+        }
+        expect(properties.source).to.equal('invite_link')
+        expect(properties.reactivated).to.equal(true)
+        expect(properties.invitationId).to.not.exist
+      })
+
+      it('records creator for the person who creates a group', async function () {
+        const creator = await factories.user().save()
+        const created = await Group.create(creator.id, { name: 'Attribution', slug: `attribution-${Date.now()}` })
+        expect(joinEventProperties(await latestJoinEvent(creator.id, created.id)).source).to.equal('creator')
+      })
+
+      it('records join_request when a join request is accepted', async function () {
+        const requester = await factories.user().save()
+        const joinRequest = await JoinRequest.create({ userId: requester.id, groupId: group.id })
+        await joinRequest.accept(u1.id)
+        expect(joinEventProperties(await latestJoinEvent(requester.id, group.id)).source).to.equal('join_request')
+      })
+    })
+  })
+
+  describe('moderators and stewards', function () {
+    it('include Administrators and Moderators but not Hosts or plain members, even when everyone can invite', async function () {
+      const group = await factories.group().save()
+      const [administrator, moderator, host, member] = await Promise.all([1, 2, 3, 4].map(() => factories.user().save()))
+      await group.addMembers([administrator, moderator, host, member])
+      await GroupMembership.assignAdministratorRole(administrator.id, group.id)
+      for (const [user, roleName] of [[moderator, 'Moderator'], [host, 'Host']]) {
+        const role = await GroupRole.findSystemRole(group.id, roleName)
+        await MemberGroupRole.forge({ user_id: user.id, group_id: group.id, group_role_id: role.id, active: true }).save()
+      }
+      await GroupRole.setInvitePolicy(group.id, GroupRole.InvitePolicy.EVERYONE)
+
+      const ids = async users => (await users.fetch()).map(user => user.id).sort()
+      const expected = [administrator.id, moderator.id].sort()
+      expect(await ids(group.moderators())).to.deep.equal(expected)
+      expect(await ids(group.stewards())).to.deep.equal(expected)
+    })
   })
 
   describe('removeMembers', function () {
@@ -272,6 +412,21 @@ describe('Group', function () {
 
       const otherSpaceMembership = await GroupMembership.forPair(otherUser, space).fetch()
       expect(otherSpaceMembership).to.not.exist
+    })
+
+    it('leaves pending invitations in place when someone leaves', async function () {
+      const group = await factories.group().save()
+      const leaver = await factories.user().save()
+      await group.addMembers([leaver.id])
+      const invitation = await Invitation.create({
+        userId: leaver.id,
+        groupId: group.id,
+        email: 'pending@leaver-invites.com'
+      })
+
+      await group.removeMembers([leaver.id])
+
+      expect((await Invitation.find(invitation.id)).get('expired_by_id')).to.be.null
     })
 
     it('does not deactivate parent membership when leaving a space only', async function () {
@@ -598,6 +753,70 @@ describe('Group', function () {
     })
   })
 
+  describe('Murmurations publishing', function () {
+    const murmurationsPosts = groupId => Queue.classMethod.__spy.calls
+      .filter(([model, method, data]) => model === 'Group' && method === 'publishToMurmurations' && String(data.groupId) === String(groupId))
+
+    let group, user
+
+    beforeEach(async function () {
+      mockify(Queue, 'classMethod', () => Promise.resolve())
+      user = await factories.user().save()
+      group = await factories.group({
+        visibility: Group.Visibility.PUBLIC,
+        settings: { publish_murmurations_profile: true }
+      }).save()
+    })
+
+    afterEach(function () {
+      unspyify(Queue, 'classMethod')
+    })
+
+    it('re-posts a group that still publishes its profile', async function () {
+      await group.update({ name: 'Renamed' }, user.id)
+      expect(murmurationsPosts(group.id).length).to.equal(1)
+    })
+
+    it('re-posts a group that turns its profile off, so the index drops it', async function () {
+      await group.update({ settings: { publish_murmurations_profile: false } }, user.id)
+      expect(group.hasMurmurationsProfile()).to.be.false
+      expect(murmurationsPosts(group.id).length).to.equal(1)
+    })
+
+    it('re-posts a group that stops being public', async function () {
+      await group.update({ visibility: Group.Visibility.PROTECTED }, user.id)
+      expect(murmurationsPosts(group.id).length).to.equal(1)
+    })
+
+    it('does not post a group that never published a profile', async function () {
+      const privateGroup = await factories.group({ visibility: Group.Visibility.PROTECTED }).save()
+      await privateGroup.update({ name: 'Still private' }, user.id)
+      expect(murmurationsPosts(privateGroup.id).length).to.equal(0)
+    })
+
+    it('re-posts a published group when it is deactivated', async function () {
+      await Group.deactivate(group.id)
+      expect(murmurationsPosts(group.id).length).to.equal(1)
+    })
+  })
+
+  describe('skills', function () {
+    it('lists the skills members have, not the ones they are learning', async function () {
+      const group = await factories.group().save()
+      const member = await factories.user().save()
+      await group.addMembers([member.id])
+      const has = await new Skill({ name: `has-skill-${Date.now()}` }).save()
+      const learning = await new Skill({ name: `learning-skill-${Date.now()}` }).save()
+      await bookshelf.knex('skills_users').insert([
+        { skill_id: has.id, user_id: member.id, type: Skill.Type.HAS },
+        { skill_id: learning.id, user_id: member.id, type: Skill.Type.LEARNING }
+      ])
+
+      const skills = await group.skills().fetch()
+      expect(skills.pluck('name')).to.deep.equal([has.get('name')])
+    })
+  })
+
   describe('selectIdsForMember', function () {
     it('produces the expected query clause', function () {
       const query = Post.query(q => {
@@ -698,7 +917,7 @@ describe('Group', function () {
       calendarContent = null
       // Mock writeStringToS3 to capture calendar content
       storageModule = require(root('lib/uploader/storage'))
-      spyify(storageModule, 'writeStringToS3', async (content) => {
+      mockify(storageModule, 'writeStringToS3', async (content) => {
         calendarContent = content
         return Promise.resolve({ url: 'https://example.com/calendar.ics' })
       })
@@ -877,6 +1096,7 @@ describe('Group', function () {
 
       const addedMembership = await GroupMembership.forPair(neverJoined, space).fetch()
       expect(addedMembership.get('active')).to.be.true
+      expect(joinEventProperties(await latestJoinEvent(neverJoined.id, space.id)).source).to.equal('auto_add')
       expect(addedMembership.getSetting('postNotifications')).to.equal('all')
       expect(addedMembership.getSetting('digestFrequency')).to.equal('daily')
       expect(addedMembership.getSetting('sendEmail')).to.equal(true)

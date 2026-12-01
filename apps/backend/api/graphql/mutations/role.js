@@ -1,4 +1,6 @@
 import { GraphQLError } from 'graphql'
+import { EVENT_TYPES } from '../../../lib/analytics/trackActivity'
+import { track } from '../../../lib/analytics/track'
 
 /**
  * Reject role mutations targeting a space — roles are only edited on the parent group.
@@ -35,8 +37,11 @@ export async function updateGroupRole ({ groupRoleId, color, name, description, 
     await assertNotSpace(groupId)
     const responsibilities = await Responsibility.fetchForUserAndGroupAsStrings(userId, groupId)
     if (responsibilities.includes(Responsibility.constants.RESP_ADMINISTRATION)) {
+      await GroupRole.assertAssignableRoleIds([groupRoleId])
       return bookshelf.transaction(async transacting => {
-        const groupRole = await GroupRole.where({ id: groupRoleId }).fetch()
+        const groupRole = await GroupRole.where({ id: groupRoleId, group_id: groupId }).fetch({ transacting })
+        if (!groupRole) throw new GraphQLError('Role not found in this group')
+        if (groupRole.get('type') === GroupRole.TYPE_ALL_MEMBERS) throw new GraphQLError(GroupRole.ALL_MEMBERS_ROLE_LOCKED_ERROR)
         const verifiedActiveParam = (active == null) ? groupRole.get('active') : active
         const updatedAttributes = {
           color: color || groupRole.get('color'),
@@ -63,12 +68,26 @@ export async function addRoleToMember ({ userId, roleId, personId, groupId }) {
     await assertNotSpace(groupId)
     const responsibilities = await Responsibility.fetchForUserAndGroupAsStrings(userId, groupId)
     if (responsibilities.includes(Responsibility.constants.RESP_ADMINISTRATION)) {
+      await GroupRole.assertAssignableRoleIds([roleId])
+      const groupRole = await GroupRole.where({ id: roleId, group_id: groupId }).fetch()
+      if (!groupRole) throw new GraphQLError('Role not found in this group')
       return MemberGroupRole.forge({
         group_role_id: roleId,
         user_id: personId,
         active: true,
         group_id: groupId
-      }).save().then((savedRole) => savedRole)
+      }).save().then(savedRole => {
+        track({
+          type: EVENT_TYPES.ROLE_GRANTED,
+          userId: personId,
+          groupIds: [groupId],
+          object: { type: 'member_group_role', id: savedRole.id },
+          targetUserId: userId,
+          occurredAt: savedRole.get('created_at') || new Date(),
+          properties: { roleId }
+        })
+        return savedRole
+      })
     } else {
       throw new GraphQLError('User doesn\'t have required privileges to add role to member')
     }
@@ -84,11 +103,22 @@ export async function removeRoleFromMember ({ userId, roleId, personId, groupId 
     await assertNotSpace(groupId)
     const responsibilities = await Responsibility.fetchForUserAndGroupAsStrings(userId, groupId)
     if (responsibilities.includes(Responsibility.constants.RESP_ADMINISTRATION) || userId === personId) {
+      await GroupRole.assertAssignableRoleIds([roleId])
       const role = await MemberGroupRole.query(q => {
         return q.where('user_id', personId)
           .andWhere('group_role_id', roleId)
           .andWhere('group_id', groupId)
       }).fetch()
+      if (!role) throw new GraphQLError('Role not found')
+      track({
+        type: EVENT_TYPES.ROLE_REVOKED,
+        userId: personId,
+        groupIds: [groupId],
+        object: { type: 'member_group_role', id: role.id },
+        targetUserId: userId,
+        occurredAt: new Date(),
+        properties: { roleId }
+      })
       return role.destroy()
     } else {
       throw new GraphQLError('User doesn\'t have required privileges to remove role from member')

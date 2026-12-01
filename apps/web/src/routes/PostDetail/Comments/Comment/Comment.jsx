@@ -160,11 +160,11 @@ function Comment ({
     >
       <div className='flex flex-row items-center justify-between w-full'>
         <div className='flex flex-row items-center'>
-          <Avatar avatarUrl={creator.avatarUrl} url={profileUrl} medium />
+          <Avatar avatarUrl={creator.avatarUrl} personId={creator.id} url={profileUrl} medium />
           <Link to={profileUrl} className='text-sm font-bold ml-2 text-foreground'>{creator.name}</Link>
         </div>
         <div>
-          <span className='text-xs text-foreground/50 pl-2' data-tooltip-id={`dateTip-${comment.id}`} data-tooltip-content={DateTimeHelpers.toDateTime(createdAt, { locale: getLocaleFromLocalStorage() }).toFormat('D t ZZZZ')}>
+          <span className='text-xs text-foreground-muted pl-2' data-tooltip-id={`dateTip-${comment.id}`} data-tooltip-content={DateTimeHelpers.toDateTime(createdAt, { locale: getLocaleFromLocalStorage() }).toFormat('D t ZZZZ')}>
             {timestamp}
           </span>
           {(editedTimestamp) && (

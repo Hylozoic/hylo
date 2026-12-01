@@ -2,10 +2,8 @@ import React from 'react'
 import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import PeopleSelector from './PeopleSelector'
 
-/* global Element */
-
 beforeAll(() => {
-  Element.prototype.scrollTo = jest.fn()
+  window.Element.prototype.scrollTo = jest.fn()
 })
 
 const defaultProps = {

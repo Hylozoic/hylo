@@ -1,24 +1,32 @@
 import orm from 'store/models' // this initializes redux-orm
 import ormReducer from './index'
+import { RECEIVE_POST } from 'components/SocketListener/SocketListener.store'
 import toggleGroupTopicSubscribe from 'store/actions/toggleGroupTopicSubscribe'
+import updatePost from 'store/actions/updatePost'
 import {
   CLEAR_MODERATION_ACTION_PENDING,
   CREATE_MESSAGE,
   CREATE_MODERATION_ACTION,
   CREATE_MODERATION_ACTION_PENDING,
+  CREATE_POST,
+  CREATE_POST_PENDING,
   CONVERT_GROUP_TO_SPACE_PENDING,
   DELETE_COMMENT_PENDING,
   DELETE_POST_PENDING,
   FETCH_FOR_GROUP_PENDING,
+  LEAVE_GROUP_PENDING,
   FETCH_NOTIFICATIONS,
   MARK_ACTIVITY_READ_PENDING,
   MARK_VIEW_AS_READ,
   MARK_ALL_ACTIVITIES_READ_PENDING,
   TOGGLE_GROUP_TOPIC_SUBSCRIBE_PENDING,
   UPDATE_COMMENT_PENDING,
+  UPDATE_MEMBERSHIP_NAV_ORDER_PENDING,
+  UPDATE_POST,
   UPDATE_POST_PENDING,
   REACT_ON_POST_PENDING,
-  REMOVE_POST_PENDING
+  REMOVE_POST_PENDING,
+  REMOVE_REACT_ON_POST_PENDING
 } from 'store/constants'
 import {
   UPDATE_MEMBERSHIP_SETTINGS_PENDING,
@@ -128,6 +136,27 @@ describe('on REACT_ON_POST_PENDING', () => {
   })
 })
 
+describe('on REMOVE_REACT_ON_POST_PENDING', () => {
+  it('removes my reaction and keeps reactions that have no user', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', name: 'Mary' })
+    session.Post.create({
+      id: '1',
+      postReactions: [
+        { emojiFull: '\uD83D\uDC4D' },
+        { emojiFull: '\uD83D\uDC4D', user: { id: '1', name: 'Mary' } }
+      ]
+    })
+
+    const newState = ormReducer(session.state, {
+      type: REMOVE_REACT_ON_POST_PENDING,
+      meta: { postId: '1', data: { emojiFull: '\uD83D\uDC4D' } }
+    })
+
+    expect(orm.session(newState).Post.withId('1').postReactions).toEqual([{ emojiFull: '\uD83D\uDC4D' }])
+  })
+})
+
 const makeActivityState = () => {
   const session = orm.session(orm.getEmptyState())
 
@@ -234,6 +263,73 @@ describe('on CREATE_MESSAGE', () => {
     expect(newSession.Message.idExists('2')).toBeTruthy()
     const thread = newSession.MessageThread.withId('1')
     expect(Date.now() - new Date(thread.updatedAt).getTime()).toBeLessThan(1000)
+  })
+})
+
+describe('on DELETE_POST_PENDING for a chat shown on an activity card', () => {
+  function sessionWithNotice (posts) {
+    const session = orm.session(orm.getEmptyState())
+    session.Group.create({ id: '10', slug: 'bar', name: 'Bar' })
+    session.Post.create({ id: '2', type: 'chat' })
+    session.Post.create({
+      id: 'notice',
+      type: 'chat_activity',
+      createdAt: posts[0].createdAt,
+      noticeData: {
+        bucketKey: '10:2026-08-14T04',
+        postCount: posts.length,
+        recentPostIds: posts.map(p => p.id)
+      },
+      noticePosts: posts,
+      groups: ['10']
+    })
+    return session
+  }
+
+  it('drops the chat from the card', () => {
+    const session = sessionWithNotice([
+      { id: '2', details: '<p>second</p>', createdAt: '2026-08-14T04:40:00.000Z' },
+      { id: '1', details: '<p>first</p>', createdAt: '2026-08-14T04:10:00.000Z' }
+    ])
+    const state = ormReducer(session.state, { type: DELETE_POST_PENDING, meta: { id: '2' } })
+    const next = orm.session(state)
+    const notice = next.Post.withId('notice')
+    expect(next.Post.idExists('2')).toBe(false)
+    expect(notice.noticePosts.map(p => p.id)).toEqual(['1'])
+    expect(notice.noticeData.postCount).toEqual(1)
+  })
+
+  it('removes the card when that chat was the only one', () => {
+    const session = sessionWithNotice([
+      { id: '2', details: '<p>only</p>', createdAt: '2026-08-14T04:40:00.000Z' }
+    ])
+    const state = ormReducer(session.state, { type: DELETE_POST_PENDING, meta: { id: '2' } })
+    const next = orm.session(state)
+    expect(next.Post.idExists('notice')).toBe(false)
+    expect(next.Post.idExists('2')).toBe(false)
+  })
+
+  it('drops the card when the server says it is empty', () => {
+    const session = sessionWithNotice([
+      { id: '2', details: '<p>only</p>', createdAt: '2026-08-14T04:40:00.000Z' }
+    ])
+    const state = ormReducer(session.state, {
+      type: RECEIVE_POST,
+      payload: {
+        data: {
+          post: {
+            id: 'notice',
+            type: 'chat_activity',
+            active: false,
+            noticeData: { bucketKey: '10:2026-08-14T04', postCount: 0, recentPostIds: [] },
+            noticePosts: [],
+            groups: [{ id: '10', slug: 'bar', name: 'Bar' }]
+          }
+        }
+      },
+      meta: { extractModel: 'Post' }
+    })
+    expect(orm.session(state).Post.idExists('notice')).toBe(false)
   })
 })
 
@@ -605,6 +701,30 @@ describe('on FETCH_FOR_GROUP_PENDING', () => {
   })
 })
 
+describe('on LEAVE_GROUP_PENDING', () => {
+  it('marks the cached group as no longer actively joined while preserving scope state', () => {
+    const session = orm.session(orm.getEmptyState())
+    const me = session.Me.create({ id: '1' })
+    const group = session.Group.create({
+      id: '10',
+      slug: 'paid-space',
+      hasValidScope: true,
+      currentUserMembershipActive: true
+    })
+    session.Membership.create({ id: '5', person: me.id, group })
+
+    const state = ormReducer(session.state, {
+      type: LEAVE_GROUP_PENDING,
+      meta: { id: group.id }
+    })
+    const updated = orm.session(state)
+
+    expect(updated.Group.withId(group.id).currentUserMembershipActive).toEqual(false)
+    expect(updated.Group.withId(group.id).hasValidScope).toEqual(true)
+    expect(updated.Membership.idExists('5')).toBe(false)
+  })
+})
+
 describe('on DELETE_COMMENT_PENDING', () => {
   const session = orm.session(orm.getEmptyState())
 
@@ -699,6 +819,49 @@ describe('on UPDATE_POST_PENDING', () => {
     const newSession = orm.session(newState)
     const post = newSession.Post.withId(postId)
     expect(post.topics.toModelArray().map(t => t.id)).toEqual(['t1'])
+  })
+
+  it('skips the optimistic update when the post is not in the store', () => {
+    const pendingAction = {
+      type: UPDATE_POST_PENDING,
+      meta: {
+        id: 'not-in-store',
+        topicNames: [],
+        data: { details: 'edited chat message' }
+      }
+    }
+
+    let newState
+    expect(() => { newState = ormReducer(session.state, pendingAction) }).not.toThrow()
+    expect(orm.session(newState).Post.idExists('not-in-store')).toBe(false)
+  })
+})
+
+describe('on UPDATE_POST', () => {
+  it('saves the edited post even when it was not in the store', () => {
+    const session = orm.session(orm.getEmptyState())
+    const action = updatePost({
+      id: '456',
+      details: 'edited chat message',
+      groups: [{ id: '1' }]
+    })
+    const pendingState = ormReducer(session.state, { ...action, type: UPDATE_POST_PENDING })
+
+    const newState = ormReducer(pendingState, {
+      type: UPDATE_POST,
+      payload: {
+        data: {
+          updatePost: {
+            id: '456',
+            details: 'edited chat message',
+            groups: [{ id: '1' }]
+          }
+        }
+      },
+      meta: action.meta
+    })
+
+    expect(orm.session(newState).Post.withId('456').details).toEqual('edited chat message')
   })
 })
 
@@ -964,6 +1127,52 @@ describe('on CLEAR_MODERATION_ACTION_PENDING', () => {
   })
 })
 
+describe('on UPDATE_MEMBERSHIP_NAV_ORDER_PENDING', () => {
+  function createSession () {
+    const session = orm.session(orm.getEmptyState())
+    const me = session.Me.create({ id: '1' })
+    session.Person.create({ id: me.id, name: 'Me' })
+    const parent = session.Group.create({ id: 'parent', name: 'Parent', slug: 'parent' })
+    const space = session.Group.create({ id: 'space', name: 'Space', slug: 'parent-space', type: 'space', parentId: parent.id })
+    const other = session.Group.create({ id: 'other', name: 'Other', slug: 'other' })
+    return { session, me, parent, space, other }
+  }
+
+  it('pins a space into the existing group order', () => {
+    const { session, me, parent, space, other } = createSession()
+    session.Membership.create({ id: 'm-parent', group: parent.id, person: me.id, navOrder: 0 })
+    session.Membership.create({ id: 'm-space', group: space.id, person: me.id, navOrder: null })
+    session.Membership.create({ id: 'm-other', group: other.id, person: me.id, navOrder: 1 })
+
+    const nextState = ormReducer(session.state, {
+      type: UPDATE_MEMBERSHIP_NAV_ORDER_PENDING,
+      meta: { groupId: space.id, navOrder: 0 }
+    })
+    const nextSession = orm.session(nextState)
+
+    expect(nextSession.Membership.withId('m-space').navOrder).toEqual(0)
+    expect(nextSession.Membership.withId('m-parent').navOrder).toEqual(1)
+    expect(nextSession.Membership.withId('m-other').navOrder).toEqual(2)
+  })
+
+  it('reorders a pinned space with groups in the same sequence', () => {
+    const { session, me, parent, space, other } = createSession()
+    session.Membership.create({ id: 'm-parent', group: parent.id, person: me.id, navOrder: 0 })
+    session.Membership.create({ id: 'm-space', group: space.id, person: me.id, navOrder: 1 })
+    session.Membership.create({ id: 'm-other', group: other.id, person: me.id, navOrder: 2 })
+
+    const nextState = ormReducer(session.state, {
+      type: UPDATE_MEMBERSHIP_NAV_ORDER_PENDING,
+      meta: { groupId: space.id, navOrder: 2 }
+    })
+    const nextSession = orm.session(nextState)
+
+    expect(nextSession.Membership.withId('m-parent').navOrder).toEqual(0)
+    expect(nextSession.Membership.withId('m-other').navOrder).toEqual(1)
+    expect(nextSession.Membership.withId('m-space').navOrder).toEqual(2)
+  })
+})
+
 describe('on CONVERT_GROUP_TO_SPACE_PENDING', () => {
   function setupSession () {
     const session = orm.session(orm.getEmptyState())
@@ -1002,5 +1211,50 @@ describe('on CONVERT_GROUP_TO_SPACE_PENDING', () => {
     expect(newSession.Membership.withId('m-child').navOrder).toBeNull()
     expect(newSession.Membership.withId('m-parent').navOrder).toEqual(0)
     expect(newSession.Membership.withId('m-other').navOrder).toEqual(1)
+  })
+})
+
+describe('on a failed CREATE_POST for a chat', () => {
+  const chatAction = (localId, details) => ({
+    meta: {
+      type: 'chat',
+      groupIds: ['10'],
+      graphql: { variables: { localId, details } }
+    }
+  })
+  const chatNotices = state => orm.session(state).Post.all().toModelArray().filter(p => p.type === 'chat_activity')
+
+  function sessionWithGroup () {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', name: 'Me' })
+    session.Group.create({ id: '10', name: 'Bar', slug: 'bar' })
+    return session
+  }
+
+  it('drops the hour notice that only held the failed chat', () => {
+    const pendingState = ormReducer(sessionWithGroup().state, { type: CREATE_POST_PENDING, ...chatAction('post_1', '<p>hi</p>') })
+    expect(chatNotices(pendingState)).toHaveLength(1)
+
+    const failedState = ormReducer(pendingState, { type: CREATE_POST, error: true, payload: new Error('offline'), ...chatAction('post_1', '<p>hi</p>') })
+
+    expect(chatNotices(failedState)).toHaveLength(0)
+  })
+
+  it('takes the failed chat out of the preview and count, keeping the rest', () => {
+    let state = ormReducer(sessionWithGroup().state, { type: CREATE_POST_PENDING, ...chatAction('post_1', '<p>sent</p>') })
+    state = ormReducer(state, { type: CREATE_POST_PENDING, ...chatAction('post_2', '<p>failed</p>') })
+    expect(chatNotices(state)[0].noticeData.postCount).toEqual(2)
+
+    state = ormReducer(state, { type: CREATE_POST, error: true, payload: new Error('offline'), ...chatAction('post_2', '<p>failed</p>') })
+
+    const [notice] = chatNotices(state)
+    expect(notice.noticeData.postCount).toEqual(1)
+    expect(notice.noticeData.recentPostIds).toEqual(['post_1'])
+    expect(notice.noticePosts.map(p => p.details)).toEqual(['<p>sent</p>'])
+  })
+
+  it('leaves the store alone for other failed posts', () => {
+    const state = sessionWithGroup().state
+    expect(ormReducer(state, { type: CREATE_POST, error: true, payload: new Error('offline'), meta: { type: 'discussion' } })).toBe(state)
   })
 })

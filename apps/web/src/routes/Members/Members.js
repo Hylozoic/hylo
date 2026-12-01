@@ -8,6 +8,7 @@ import { createSelector as ormCreateSelector } from 'redux-orm'
 import { isSystemGroupRole, sortCustomGroupRoles, sortSystemGroupRoles } from '@hylo/hooks/groupRoleHelpers'
 import { LayoutGrid, List, Search, Waypoints } from 'lucide-react'
 import InviteMembersDialog from 'components/InviteMembersDialog/InviteMembersDialog'
+import { inviteAccessFor } from 'util/inviteAccess'
 import Dropdown from 'components/Dropdown'
 import Icon from 'components/Icon'
 import MasonryGrid from 'components/MasonryGrid/MasonryGrid'
@@ -73,10 +74,11 @@ function Members (props) {
   const trackCompleted = trackCompletedParam === 'completed' ? true : trackCompletedParam === 'not' ? false : null
   const fundingRoundCapabilityParam = getQuerystringParam('fr', location)
   const fundingRoundCapability = FUNDING_ROUND_CAPABILITIES.includes(fundingRoundCapabilityParam) ? fundingRoundCapabilityParam : null
+  const highlightMemberId = getQuerystringParam('highlightMember', location) || null
   const memberCount = useSelector(state => get('memberCount', group))
   const memberQueryProps = useMemo(
-    () => getMemberQueryProps({ slug, search, sortBy, groupRoleIds, trackCompleted, fundingRoundCapability }),
-    [slug, search, sortBy, groupRoleIds, trackCompleted, fundingRoundCapability]
+    () => getMemberQueryProps({ slug, search, sortBy, groupRoleIds, trackCompleted, fundingRoundCapability, highlightMemberId }),
+    [slug, search, sortBy, groupRoleIds, trackCompleted, fundingRoundCapability, highlightMemberId]
   )
   const members = useSelector(state => getMembers(state, memberQueryProps))
   const graphMembers = useSelector(state => getGraphMembers(state, { slug }))
@@ -218,18 +220,18 @@ function Members (props) {
   }, [dispatch, group?.id, slug])
   const fetchMembersAction = useCallback((offset = 0) => {
     if (!group?.id || !slug) return
-    dispatch(fetchMembers({ slug, groupId: group.id, sortBy, offset, search, groupRoleIds, trackCompleted, fundingRoundCapability }))
-  }, [dispatch, slug, group?.id, sortBy, search, groupRoleIds, trackCompleted, fundingRoundCapability])
+    dispatch(fetchMembers({ slug, groupId: group.id, sortBy, offset, search, groupRoleIds, trackCompleted, fundingRoundCapability, highlightMemberId }))
+  }, [dispatch, slug, group?.id, sortBy, search, groupRoleIds, trackCompleted, fundingRoundCapability, highlightMemberId])
 
   useLayoutEffect(() => {
     const centerColumn = document.getElementById(CENTER_COLUMN_ID)
     if (centerColumn) centerColumn.scrollTop = 0
-  }, [slug, sortBy, search, groupRoleIds, trackCompleted, fundingRoundCapability])
+  }, [slug, sortBy, search, groupRoleIds, trackCompleted, fundingRoundCapability, highlightMemberId])
 
   useEffect(() => {
     if (!group?.id || !slug) return
     fetchMembersAction(0)
-  }, [group?.id, slug, sortBy, search, groupRoleIds, trackCompleted, fundingRoundCapability, fetchMembersAction])
+  }, [group?.id, slug, sortBy, search, groupRoleIds, trackCompleted, fundingRoundCapability, highlightMemberId, fetchMembersAction])
 
   // The skill map is loved but heavy — it starts collapsed behind a toggle.
   const [showSkillMap, setShowSkillMap] = useState(false)
@@ -249,7 +251,7 @@ function Members (props) {
   const { setHeaderDetails } = useViewHeader()
   const isAboutMembersTab = /\/about\/members/.test(location.pathname)
   const pageTitle = isAboutMembersTab ? t('Members') : t('Member Directory')
-  const canAddMembers = myResponsibilityTitles.includes(RESP_ADD_MEMBERS)
+  const canInvite = !!inviteAccessFor(group, myResponsibilityTitles.includes(RESP_ADD_MEMBERS))
   const inviteParentGroup = group?.parentId ? rolesSourceGroup : null
   useEffect(() => {
     setHeaderDetails({
@@ -258,7 +260,7 @@ function Members (props) {
       icon: 'Users',
       info: '',
       search: true,
-      headerActions: canAddMembers
+      headerActions: canInvite
         ? (
           <InviteMembersDialog
             group={group}
@@ -270,7 +272,7 @@ function Members (props) {
           )
         : null
     })
-  }, [t, pageTitle, canAddMembers, group?.id, inviteParentGroup?.id])
+  }, [t, pageTitle, canInvite, group?.id, inviteParentGroup?.id])
 
   const fetchMore = () => {
     if (pending || members.length === 0 || !hasMore) return
@@ -314,7 +316,7 @@ function Members (props) {
               title={t('Search')}
               data-testid='members-search-button'
               className={cn(
-                'sm:hidden shrink-0 flex items-center justify-center w-10 h-10 rounded-lg border-2 border-foreground/20 text-foreground/60 transition-colors hover:text-foreground',
+                'sm:hidden shrink-0 flex items-center justify-center w-10 h-10 rounded-lg border-2 border-foreground/20 text-foreground-muted transition-colors hover:text-foreground',
                 mobileSearchOpen && 'hidden'
               )}
             >
@@ -359,7 +361,7 @@ function Members (props) {
                 onClick={() => setDisplayMode('card')}
                 aria-label={t('Cards')}
                 title={t('Cards')}
-                className={cn('px-2.5 py-[10px] transition-colors', displayMode === 'card' ? 'bg-selected text-foreground' : 'text-foreground/60 hover:text-foreground hover:bg-foreground/5')}
+                className={cn('px-2.5 py-[10px] transition-colors', displayMode === 'card' ? 'bg-selected text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-foreground/5')}
               >
                 <LayoutGrid className='w-4 h-4' />
               </button>
@@ -368,7 +370,7 @@ function Members (props) {
                 onClick={() => setDisplayMode('list')}
                 aria-label={t('List')}
                 title={t('List')}
-                className={cn('px-2.5 py-[10px] transition-colors', displayMode === 'list' ? 'bg-selected text-foreground' : 'text-foreground/60 hover:text-foreground hover:bg-foreground/5')}
+                className={cn('px-2.5 py-[10px] transition-colors', displayMode === 'list' ? 'bg-selected text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-foreground/5')}
               >
                 <List className='w-4 h-4' />
               </button>
@@ -382,7 +384,7 @@ function Members (props) {
               data-testid='skill-map-toggle'
               className={cn(
                 'flex items-center gap-1.5 rounded-lg border-2 border-foreground/20 px-2.5 py-[10px] text-sm leading-4 transition-colors',
-                showSkillMap ? 'bg-selected text-foreground' : 'text-foreground/60 hover:text-foreground hover:bg-foreground/5'
+                showSkillMap ? 'bg-selected text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-foreground/5'
               )}
             >
               <Waypoints className='w-4 h-4' />
@@ -497,16 +499,17 @@ function Members (props) {
                 submitterRoles={submitterRoles}
                 voterRoles={voterRoles}
                 layout={displayMode === 'list' ? 'row' : 'card'}
+                highlighted={Boolean(highlightMemberId) && String(member.id) === String(highlightMemberId)}
               />
             ))}
         </MasonryGrid>
         {!isLoading && members.length === 0 && (
-          <div className='py-12 text-center text-sm text-foreground/60'>
+          <div className='py-12 text-center text-sm text-foreground-muted'>
             {t('No results for this search')}
           </div>
         )}
         {!isLoading && members.length > 0 && !search && !groupRoleIds && trackCompleted == null && !fundingRoundCapability && Boolean(memberCount) && (
-          <div className='py-4 text-center text-xs text-foreground/50'>
+          <div className='py-4 text-center text-xs text-foreground-muted'>
             {t('Showing {{count}} of {{total}} members', { count: Math.min(members.length, memberCount), total: memberCount })}
           </div>
         )}
@@ -542,7 +545,7 @@ function RolePill ({ active, onClick, count, children }) {
         'inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition-colors',
         active
           ? 'bg-selected border-selected text-foreground'
-          : 'border-foreground/20 text-foreground/60 hover:text-foreground hover:border-foreground/40'
+          : 'border-foreground/20 text-foreground-muted hover:text-foreground hover:border-foreground/40'
       )}
     >
       {children}
@@ -550,7 +553,7 @@ function RolePill ({ active, onClick, count, children }) {
         <span
           className={cn(
             'ml-1.5 inline-grid place-items-center min-w-[18px] px-1 py-px rounded-full text-[10px] font-bold tabular-nums',
-            active ? 'bg-background/60 text-foreground' : 'bg-foreground/10 text-foreground/60'
+            active ? 'bg-background/60 text-foreground' : 'bg-foreground/10 text-foreground-muted'
           )}
         >
           {count}

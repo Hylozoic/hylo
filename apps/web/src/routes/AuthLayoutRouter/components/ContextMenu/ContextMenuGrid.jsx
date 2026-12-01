@@ -134,7 +134,7 @@ function SpaceBannerHeader ({ group, spaceGroup, canAdminister, onOpenSettings, 
   const inkClass = bannerUrl ? 'text-white' : 'text-foreground dark:text-white'
   const controlClass = bannerUrl
     ? 'text-white/90 hover:text-white'
-    : 'text-foreground/60 hover:text-foreground dark:text-white/80 dark:hover:text-white'
+    : 'text-foreground-muted hover:text-foreground dark:text-white/80 dark:hover:text-white'
   const pillClass = bannerUrl
     ? 'bg-white/15 border-white/25 text-white hover:bg-white/25 hover:text-white'
     : 'bg-foreground/10 border-foreground/20 text-foreground/80 hover:bg-foreground/20 hover:text-foreground dark:bg-white/15 dark:border-white/25 dark:text-white/90 dark:hover:bg-white/25 dark:hover:text-white'
@@ -705,6 +705,7 @@ export default function ContextMenuGrid ({ group = null, spaceGroup = null, cont
       return getStaticMenuViews({
         isPublicContext: context === 'public',
         isMyContext: context === 'my' || context === 'all',
+        isManagementContext: context === 'management',
         profileUrl
       }) || []
     }
@@ -728,9 +729,9 @@ export default function ContextMenuGrid ({ group = null, spaceGroup = null, cont
     : ((spaceGroup || group)?.avatarUrl || DEFAULT_AVATAR)
   const isDefaultAvatar = !avatarUrl || avatarUrl === DEFAULT_AVATAR
   const displayName = isContextMode
-    ? (context === 'public' ? t('The Commons') : t('My Home'))
+    ? (context === 'public' ? t('The Commons') : context === 'management' ? t('Management') : t('My Home'))
     : (spaceGroup?.name || group?.name)
-  const displaySubtitle = isContextMode && context !== 'public' && currentUser?.name
+  const displaySubtitle = isContextMode && context !== 'public' && context !== 'management' && currentUser?.name
     ? `${currentUser.name}${currentUser.email ? ` (${currentUser.email})` : ''}`
     : null
 
@@ -1000,7 +1001,7 @@ export default function ContextMenuGrid ({ group = null, spaceGroup = null, cont
             <button
               type='button'
               onClick={toggleEditing}
-              className='flex items-center gap-1.5 px-4 py-2 rounded-lg border-2 text-sm transition-all border-foreground/20 hover:border-foreground/40 text-foreground/60 hover:text-foreground/80'
+              className='flex items-center gap-1.5 px-4 py-2 rounded-lg border-2 text-sm transition-all border-foreground/20 hover:border-foreground/40 text-foreground-muted hover:text-foreground/80'
             >
               <Pencil className='w-4 h-4' /> {t('Edit Menu')}
             </button>

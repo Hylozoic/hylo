@@ -9,10 +9,13 @@ import {
 import { useTranslation } from 'react-i18next'
 import Button from 'components/ui/button'
 import { Popover, PopoverTrigger, PopoverContent } from 'components/ui/popover'
+import EmojiInsertButton from 'components/EmojiInsertButton'
 import UploadAttachmentButton from 'components/UploadAttachmentButton'
 import { cn } from 'util/index'
 import { getVideoEmbedUrl } from 'util/isPlayableVideoUrl'
+import insertContentAsUndoStep from './insertContentAsUndoStep'
 import { normalizeUserLinkHref } from 'util/url'
+import useInlineImageDrop from './useInlineImageDrop'
 
 // export function addIframe (editor) {
 //   const url = window.prompt('URL of video or content to embed')
@@ -67,10 +70,12 @@ function setVideo (editor) {
   }
 }
 
-export default function HyloEditorMenuBar ({ className, editor, extendedMenu, type, id }) {
+export default function HyloEditorMenuBar ({ className, editor, extendedMenu, type, id, onInsertEmoji }) {
   const [linkModalOpen, setLinkModalOpen] = useState(false)
   const [linkPopoverMode, setLinkPopoverMode] = useState('add')
   const { t } = useTranslation()
+  // Images dropped or pasted into a page/welcome editor go where they're dropped, like the Image button
+  useInlineImageDrop(editor, { type, id, enabled: extendedMenu })
 
   if (!editor) return null
 
@@ -161,6 +166,18 @@ export default function HyloEditorMenuBar ({ className, editor, extendedMenu, ty
           </PopoverContent>
         </Popover>
       </div>
+
+      {/* Mouse/trackpad only: on touch devices the keyboard has emoji */}
+      <EmojiInsertButton
+        onSelect={onInsertEmoji || (emoji => insertContentAsUndoStep(editor, emoji))}
+        className='text-md rounded p-2 transition-all duration-250 ease-in-out hover:bg-foreground/10 text-foreground'
+        iconClassName='w-4 h-4'
+        // Page/welcome dialogs portal at z-[1100]; default popover z-[200] opens behind them.
+        contentClassName='z-[1200]'
+        dataTestId='editor-toolbar-emoji-button'
+        side='bottom'
+        align='start'
+      />
 
       {extendedMenu && (
         <UploadAttachmentButton

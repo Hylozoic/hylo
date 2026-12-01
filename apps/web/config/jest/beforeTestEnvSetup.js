@@ -35,9 +35,18 @@ jest.mock('react-use-intercom', () => ({
   useIntercom: () => ({ show: () => {} })
 }))
 
-jest.mock('client/rollbar', () => ({
-  error: error => console.log(error),
-  configure: jest.fn()
+jest.mock('client/errorReporter', () => ({
+  __esModule: true,
+  SENTRY_DEBUG: false,
+  SENTRY_TRACING_ENABLED: false,
+  addBreadcrumb: jest.fn(),
+  withBootSpan: (name, fn) => fn(),
+  default: {
+    disabled: true,
+    diagnostic: jest.fn(),
+    error: error => console.log(error),
+    configure: jest.fn()
+  }
 }))
 
 const mockT = (str, params) => {
@@ -51,6 +60,8 @@ const mockT = (str, params) => {
 
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
+  // useTranslation is stubbed, so the real Trans has no i18n instance and warns.
+  Trans: ({ children }) => children,
   withTranslation: () => Component => {
     const ComponentWithTranslation = (props) => <Component {...props} t={mockT} />
     return ComponentWithTranslation

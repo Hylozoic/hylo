@@ -8,7 +8,7 @@ import Dropdown from 'components/Dropdown'
 import Icon from 'components/Icon'
 import Loading from 'components/Loading'
 import { ImageUp, Info } from 'lucide-react'
-import { CUSTOM_VIEW_DEFAULT_POST_TYPES } from 'components/CustomViewForm/customViewFormConstants'
+import { DEFAULT_SELECTED_POST_TYPES } from 'components/CustomViewForm/customViewFormConstants'
 import { ensureLocationIdIfCoordinate } from 'components/LocationInput/LocationInput.store'
 import LazyEditableMap from 'components/Map/EditableMap/LazyEditableMap'
 import EditableMapModal from 'components/Map/EditableMap/EditableMapModal'
@@ -86,7 +86,7 @@ function GroupSettingsTab ({ currentUser, group, fetchLocation, fetchPending, up
     return {
       edits: {
         aboutVideoUri: (aboutVideoUri && trim(aboutVideoUri)) || '',
-        acceptedPostTypes: normalizeAcceptedPostTypes(acceptedPostTypes) || [...CUSTOM_VIEW_DEFAULT_POST_TYPES],
+        acceptedPostTypes: normalizeAcceptedPostTypes(acceptedPostTypes) || [...DEFAULT_SELECTED_POST_TYPES],
         avatarUrl: avatarUrl || DEFAULT_AVATAR,
         bannerUrl: bannerUrl || DEFAULT_BANNER,
         description: description || '',
@@ -264,7 +264,7 @@ function GroupSettingsTab ({ currentUser, group, fetchLocation, fetchPending, up
           type='location'
         />
         <div className='mb-5'>
-          <label className='w-full text-foreground/50 text-sm mb-2 block'>{t('Display location')}</label>
+          <label className='w-full text-foreground-muted text-sm mb-2 block'>{t('Display location')}</label>
           <Dropdown
             id='group-settings-location-display-precision-dropdown'
             className='bg-darkening/20 rounded-lg text-foreground w-full p-4 outline-none focus:outline-focus focus:outline-2 text-base'

@@ -35,7 +35,7 @@ function AgreementsBarrierBlock ({ agreements, acceptedAgreements, setAcceptedAg
   return (
     <div className='mb-4'>
       <h3 className='text-foreground font-bold mb-2'>{t('Agreements')}</h3>
-      <p className='text-foreground/60 text-sm mb-3'>{introText}</p>
+      <p className='text-foreground-muted text-sm mb-3'>{introText}</p>
       {agreements.map((agreement, index) => (
         <div
           key={agreement.id || index}
@@ -151,7 +151,7 @@ export function JoinBarriers ({ group, onBarriersStateChange, joinIntroCopy = fa
 
       {hasRequiredQuestions && (
         <div className='mb-4'>
-          <div className='text-foreground/60 font-medium text-base mb-2'>{questionsIntro}:</div>
+          <div className='text-foreground-muted font-medium text-base mb-2'>{questionsIntro}:</div>
           {questionAnswers.map((q, index) => (
             <div className='bg-input rounded-xl p-2 mb-4' key={index}>
               <h3>{q.text}</h3>
@@ -170,11 +170,12 @@ export function JoinBarriers ({ group, onBarriersStateChange, joinIntroCopy = fa
   )
 }
 
-export default function JoinSection ({ accessCode, currentUser, fullPage, group, groupsWithPendingRequests, invitationRole, invitationToken, joinGroup, linkedSpaceName, requestToJoinGroup, routeParams, t }) {
+export default function JoinSection ({ accessCode, currentUser, fullPage, group, groupsWithPendingRequests, grantAccess = true, invitationRole, invitationToken, joinGroup, linkedSpaceName, requestToJoinGroup, routeParams, t }) {
   const hasPendingRequest = groupsWithPendingRequests[group.id]
 
-  // User arrived with a join link (accessCode) or email invite link (token) — pre-approved for Closed/Restricted
-  const hasJoinOrInviteLink = !!(accessCode || invitationToken)
+  // A granting link or an email invite lets the person join even when the group is Restricted or Closed.
+  // A view-only link (grantAccess false) still means they request to join.
+  const hasJoinOrInviteLink = (!!accessCode && grantAccess !== false) || !!invitationToken
 
   const linkedSpaceNotice = linkedSpaceName
     ? (
@@ -213,7 +214,7 @@ export default function JoinSection ({ accessCode, currentUser, fullPage, group,
       {group.prerequisiteGroups && group.prerequisiteGroups.length > 0
         ? (
           <div className='w-full mb-[100px] border border-dashed p-3 rounded bg-midground'>
-            <h4 className='text-center text-foreground/60 font-medium text-base leading-6'>
+            <h4 className='text-center text-foreground-muted font-medium text-base leading-6'>
               {group.prerequisiteGroups.length === 1
                 ? <span>{group.name}{' '}{t('is only accessible to members of')}{' '}{group.prerequisiteGroups.map(prereq => <span key={prereq.id}>{prereq.name}</span>)}</span>
                 : <span>{t('{{group.name}} is only accessible to members of the following groups:', { group })}</span>}
@@ -288,28 +289,30 @@ export default function JoinSection ({ accessCode, currentUser, fullPage, group,
                     t={t}
                   />
                   )
-                : group.accessibility === GROUP_ACCESSIBILITY.Restricted
-                  ? hasPendingRequest
-                    ? (
-                      <div className='border-2 border-dashed border-selected/100 rounded-md text-center p-4 text-foreground mt-4 mb-8'>
-                        <h3 className='mt-0 text-foreground font-bold mb-2'>{t('Request to join pending')}</h3>
-                        <span> {t('You will be sent an email and notified on your device when the request is approved.')}</span>
-                      </div>
-                      )
-                    : (
-                      <JoinQuestionsAndButtons
-                        currentUser={currentUser}
-                        group={group}
-                        joinGroup={requestToJoinGroup}
-                        joinText={t('Request Membership in {{group.name}}', { group })}
-                        t={t}
-                      />
-                      )
-                  : (
-                    <div className='border-2 border-dashed border-foreground/20 rounded-md text-center p-4 text-foreground mt-4 mb-8'>
-                      <p className='m-0'>{t('This group is invite only. You require a join or invite link in order to join.')}</p>
+                : hasPendingRequest
+                  ? (
+                    <div className='border-2 border-dashed border-selected/100 rounded-md text-center p-4 text-foreground mt-4 mb-8'>
+                      <h3 className='mt-0 text-foreground font-bold mb-2'>{t('Request to join pending')}</h3>
+                      <span> {t('You will be sent an email and notified on your device when the request is approved.')}</span>
                     </div>
                     )
+                  : group.accessibility === GROUP_ACCESSIBILITY.Restricted
+                    ? (
+                      <>
+                        <JoinQuestionsAndButtons
+                          currentUser={currentUser}
+                          group={group}
+                          joinGroup={requestToJoinGroup}
+                          joinText={t('Request Membership in {{group.name}}', { group })}
+                          t={t}
+                        />
+                      </>
+                      )
+                    : (
+                      <div className='border-2 border-dashed border-foreground/20 rounded-md text-center p-4 text-foreground mt-4 mb-8'>
+                        <p className='m-0'>{t('This group is invite only. You require a join or invite link in order to join.')}</p>
+                      </div>
+                      )
               : null}
     </div>
   )

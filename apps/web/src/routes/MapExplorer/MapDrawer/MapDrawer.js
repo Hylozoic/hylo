@@ -1,4 +1,5 @@
 import { cn, bgImageStyle } from 'util/index'
+import { groupInitials, isDefaultGroupAvatar } from 'util/groupInitials'
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -27,11 +28,40 @@ import {
   DropdownMenuTrigger
 } from 'components/ui/dropdown-menu'
 import { CONTEXT_MY } from 'store/constants'
-import { DEFAULT_AVATAR, DEFAULT_BANNER } from 'store/models/Group'
+import { DEFAULT_BANNER } from 'store/models/Group'
 import { POST_TYPES } from 'store/models/Post'
+import childGroupLabel from 'util/childGroupLabel'
 import { STREAM_SORT_OPTIONS } from 'util/constants'
 
 import styles from './MapDrawer.module.scss'
+
+/**
+ * Group portrait on a map card. Groups without an uploaded avatar show the
+ * same initials as the map marker.
+ */
+function GroupAvatar ({ group }) {
+  if (!isDefaultGroupAvatar(group.avatarUrl)) {
+    return (
+      <div
+        className='w-[66px] h-[66px] rounded-[13px] bg-cover bg-center shadow-[0_3px_12px_rgba(0,0,0,0.45)]'
+        style={bgImageStyle(group.avatarUrl)}
+      />
+    )
+  }
+
+  return (
+    <div className='relative w-[66px] h-[66px] rounded-[13px] overflow-hidden bg-darkening shadow-[0_3px_12px_rgba(0,0,0,0.45)]'>
+      <div
+        aria-hidden='true'
+        className='absolute inset-0 opacity-70'
+        style={{ background: 'linear-gradient(to bottom right, hsl(var(--focus)), hsl(var(--selected)))' }}
+      />
+      <span className='relative z-10 flex items-center justify-center h-full text-white text-xl uppercase drop-shadow-md'>
+        {groupInitials(group.name)}
+      </span>
+    </div>
+  )
+}
 
 /**
  * Group card per the map-list design: the banner fills the card under a dark
@@ -60,10 +90,7 @@ function MapGroupCard ({ group, routeParams }) {
         style={{ background: 'linear-gradient(180deg, hsl(28 16% 15% / 0.44), hsl(28 18% 12% / 0.78))' }}
       />
       <div className='relative px-4 pt-[22px] pb-5 flex flex-col items-center text-center'>
-        <div
-          className='w-[66px] h-[66px] rounded-[13px] bg-cover bg-center shadow-[0_3px_12px_rgba(0,0,0,0.45)]'
-          style={bgImageStyle(group.avatarUrl || DEFAULT_AVATAR)}
-        />
+        <GroupAvatar group={group} />
         <div className='mt-[11px] text-[15px] font-bold text-white tracking-[-0.01em] [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]'>
           {group.name}
           {group.paywall && (
@@ -92,24 +119,48 @@ function MapGroupCard ({ group, routeParams }) {
   )
 }
 
-/** Compact drawer row for a space with a location (distinct from child GroupCards). */
+/** Compact drawer row for a space. A custom avatar fills the circle; otherwise the space icon. */
 function SpaceMapCard ({ space, parentSlug }) {
   const { t } = useTranslation()
   if (!parentSlug || !space?.slug) return null
+  const hasAvatar = !isDefaultGroupAvatar(space.avatarUrl)
   return (
     <Link
       to={spaceHomeUrl(parentSlug, space)}
       className='flex items-center gap-3 p-3 rounded-lg bg-background border border-foreground/10 hover:border-foreground/25 transition-colors'
     >
-      <div className='w-10 h-10 rounded-full bg-foreground/5 border border-foreground/15 grid place-items-center shrink-0 text-foreground/80'>
-        <LucideIcon name={space.icon || 'Circle'} className='w-5 h-5' />
+      <div
+        className={cn(
+          'w-10 h-10 rounded-full border border-foreground/15 grid place-items-center shrink-0 overflow-hidden',
+          hasAvatar ? 'bg-cover bg-center' : 'bg-foreground/5 text-foreground/80'
+        )}
+        style={hasAvatar ? bgImageStyle(space.avatarUrl) : undefined}
+      >
+        {!hasAvatar && <LucideIcon name={space.icon || 'Circle'} className='w-5 h-5' />}
       </div>
       <div className='min-w-0 flex-1'>
         <div className='text-sm font-semibold text-foreground truncate'>{space.name}</div>
-        <div className='text-xs text-foreground/50'>{t('Space')}</div>
+        <div className='text-xs text-foreground-muted'>{t('Space')}</div>
       </div>
     </Link>
   )
+}
+
+/**
+ * Where a drawer post lives when it comes from a child group or space and is
+ * not also posted in the group being viewed. Same label as the stream postcard.
+ * Aggregate maps (my / all / public) have no parent, so every post names its groups.
+ */
+function childPostGroupLabel (post, { context, group }, t) {
+  const groups = post?.groups || []
+  if (groups.length === 0) return null
+  const aggregate = [CONTEXT_MY, 'all', 'public'].includes(context)
+  if (!aggregate) {
+    if (!group) return null
+    const postedHere = groups.some(g => g.slug === group.slug || String(g.id) === String(group.id))
+    if (postedHere) return null
+  }
+  return childGroupLabel(post, t)
 }
 
 /**
@@ -117,8 +168,9 @@ function SpaceMapCard ({ space, parentSlug }) {
  * type pill and time, a bold title, then either an event-date chip or a quiet
  * comments / reactions / topic row. The whole card links to the post.
  */
-function MapPostRow ({ post, routeParams }) {
+function MapPostRow ({ post, routeParams, context, group }) {
   const { t } = useTranslation()
+  const groupLabel = childPostGroupLabel(post, { context, group }, t)
   const type = POST_TYPES[post.type] || {}
   const [red, green, blue] = type.primaryColor || [128, 128, 128]
   const typeColor = `rgb(${red} ${green} ${blue})`
@@ -139,14 +191,19 @@ function MapPostRow ({ post, routeParams }) {
     >
       <div className='flex items-center gap-1.5 mb-1.5 min-w-0'>
         <div className='w-[18px] h-[18px] rounded-full bg-cover bg-center shrink-0' style={bgImageStyle(post.creator?.avatarUrl)} />
-        <span className='text-[11px] font-semibold text-foreground truncate flex-1'>{post.creator?.name}</span>
+        <div className='flex flex-col min-w-0 flex-1'>
+          <span className='text-[11px] font-semibold text-foreground truncate'>{post.creator?.name}</span>
+          {groupLabel && (
+            <span className='text-[10px] text-foreground/50 truncate leading-tight'>{groupLabel}</span>
+          )}
+        </div>
         <span
           className='inline-flex items-center px-1.5 py-px rounded text-[8px] font-bold uppercase tracking-wider shrink-0'
           style={{ color: typeColor, background: `rgb(${red} ${green} ${blue} / 0.14)`, border: `1px solid rgb(${red} ${green} ${blue} / 0.4)` }}
         >
           {t(type.label || post.type)}
         </span>
-        <span className='text-[10px] text-foreground/50 shrink-0'>{DateTimeHelpers.humanDate(post.createdAt, true)}</span>
+        <span className='text-[10px] text-foreground-muted shrink-0'>{DateTimeHelpers.humanDate(post.createdAt, true)}</span>
       </div>
       <div className='text-base font-bold text-foreground leading-tight'>{post.title}</div>
       {firstImage && (
@@ -163,7 +220,7 @@ function MapPostRow ({ post, routeParams }) {
           </div>
           )
         : (
-          <div className='flex items-center gap-3 mt-1.5 text-[10px] font-semibold text-foreground/50 empty:hidden'>
+          <div className='flex items-center gap-3 mt-1.5 text-[10px] font-semibold text-foreground-muted empty:hidden'>
             {post.commentersTotal > 0 && (
               <span className='inline-flex items-center gap-1'><MessageCircle className='w-3 h-3' />{post.commentersTotal}</span>
             )}
@@ -209,7 +266,8 @@ function MapDrawer ({
 
   const spaces = groups.filter(g => g.type === 'space')
   const properGroups = groups.filter(g => g.type !== 'space')
-  const showPeople = context !== 'public'
+  // People are only loaded for a single group's map
+  const showPeople = context === 'groups'
 
   // Result-type tabs collapsed into one lens dropdown, per the design
   const lenses = [
@@ -319,17 +377,17 @@ function MapDrawer ({
               >
                 <currentLens.icon className='w-3.5 h-3.5' />
                 <span className='text-[11.5px] font-bold'>{currentLens.label}</span>
-                <span className='text-[11px] font-bold text-foreground/50 tabular-nums'>{currentLens.count}</span>
+                <span className='text-[11px] font-bold text-foreground-muted tabular-nums'>{currentLens.count}</span>
                 <ChevronDown className='w-3 h-3 text-foreground/50' />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align='start' className='min-w-[184px]'>
-              <DropdownMenuLabel className='text-[9.5px] font-bold uppercase tracking-widest text-foreground/50'>{t('Show on map')}</DropdownMenuLabel>
+              <DropdownMenuLabel className='text-[9.5px] font-bold uppercase tracking-widest text-foreground-muted'>{t('Show on map')}</DropdownMenuLabel>
               {lenses.map(l => (
                 <DropdownMenuItem key={l.id} onClick={() => setLens(l.id)} className='flex items-center gap-2.5'>
                   <l.icon className='w-4 h-4 text-foreground/60' />
                   <span className='flex-1 text-sm font-semibold'>{l.label}</span>
-                  <span className='text-xs font-bold text-foreground/50 tabular-nums'>{l.count}</span>
+                  <span className='text-xs font-bold text-foreground-muted tabular-nums'>{l.count}</span>
                   <span className='w-3.5 flex justify-center'>{l.id === lens && <Check className='w-3.5 h-3.5' />}</span>
                 </DropdownMenuItem>
               ))}
@@ -348,7 +406,7 @@ function MapDrawer ({
                     'w-7 h-7 rounded-md border-2 grid place-items-center transition-all',
                     childPostInclusion === 'yes'
                       ? 'bg-selected/20 border-selected text-foreground'
-                      : 'bg-background border-foreground/20 text-foreground/50 hover:text-foreground hover:border-foreground/50'
+                      : 'bg-background border-foreground/20 text-foreground-muted hover:text-foreground hover:border-foreground/50'
                   )}
                 >
                   <Icon name='Subgroup' />
@@ -378,7 +436,7 @@ function MapDrawer ({
         <div className='flex flex-col gap-2.5 p-3 pb-10' id='contentList'>
           {pendingPostsDrawer && showPosts && <Loading size={24} />}
           {showPosts && posts.map(p => (
-            <MapPostRow key={'post-' + p.id} post={p} routeParams={routeParams} />
+            <MapPostRow key={'post-' + p.id} post={p} routeParams={routeParams} context={context} group={group} />
           ))}
           {(lens === 'all' || lens === 'spaces') && spaces.map(s => (
             <SpaceMapCard

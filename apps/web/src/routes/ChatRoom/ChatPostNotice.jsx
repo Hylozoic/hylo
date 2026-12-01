@@ -20,12 +20,14 @@ export default function ChatPostNotice ({ post, highlighted, className }) {
   const { effectiveColorScheme } = useAppearance()
   const isDark = effectiveColorScheme === 'dark'
   const viewPostDetails = useViewPostDetails()
-  const { commentsTotal, creator, fulfilledAt, startTime, endTime, timezone, title, type } = post
+  const { commentsTotal, creator, fulfilledAt, startTime, endTime, title, type } = post
 
   const postTypeLabel = t(type)
   const accent = POST_TYPES[type]?.primaryColor || POST_TYPES.discussion.primaryColor
+  // Wall-clock time in the viewer's zone. Omitting the post timezone keeps the card
+  // aligned with other compact cards, which show the viewer's time only.
   const timeRange = startTime
-    ? formatUserDatePair({ start: startTime, end: endTime, timezone })
+    ? formatUserDatePair({ start: startTime, end: endTime })
     : null
 
   const handleClick = () => viewPostDetails(post)
@@ -91,7 +93,7 @@ export default function ChatPostNotice ({ post, highlighted, className }) {
       )}
       <div className='w-full flex items-center gap-3 min-w-0'>
         {(commentsTotal > 0 || timeRange) && (
-          <span className='text-sm text-foreground/60 truncate'>
+          <span className='text-sm text-foreground-muted truncate'>
             {commentsTotal > 0 && <>{commentsTotal} {commentsTotal === 1 ? t('reply') : t('replies')}</>}
             {commentsTotal > 0 && timeRange && ' · '}
             {timeRange}

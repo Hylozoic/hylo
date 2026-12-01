@@ -96,7 +96,7 @@ afterEach(() => {
   if (centerColumn) centerColumn.remove()
 })
 
-function testProviders (mockResults = []) {
+function testProviders (mockResults = [], setHeaderDetails = jest.fn()) {
   const ormSession = orm.mutableSession(orm.getEmptyState())
   ormSession.Me.create({ id: '1' })
 
@@ -114,16 +114,16 @@ function testProviders (mockResults = []) {
   }
 
   const viewHeaderValue = {
-    setHeaderDetails: jest.fn(),
+    setHeaderDetails,
     headerDetails: {}
   }
 
   const Providers = ({ children }) => {
     const AllProviders = AllTheProviders(reduxState)
     return (
-      <ViewHeaderContext.Provider value={viewHeaderValue}>
-        <AllProviders>{children}</AllProviders>
-      </ViewHeaderContext.Provider>
+      <AllProviders>
+        <ViewHeaderContext.Provider value={viewHeaderValue}>{children}</ViewHeaderContext.Provider>
+      </AllProviders>
     )
   }
 
@@ -204,6 +204,35 @@ describe('Search', () => {
     render(<Search />, { wrapper: testProviders([]) })
 
     expect(mockFetchSearchResults).not.toHaveBeenCalled()
+  })
+
+  it('goes back to All My Groups when there is no page before search', () => {
+    const setHeaderDetails = jest.fn()
+    render(<Search />, { wrapper: testProviders([], setHeaderDetails) })
+
+    expect(setHeaderDetails).toHaveBeenLastCalledWith(expect.objectContaining({ backTo: '/all/all' }))
+  })
+
+  it('links a group result to the group page', () => {
+    const mockResults = [{
+      id: 'group-1',
+      type: 'Group',
+      content: {
+        id: 9,
+        name: 'River City Mutual Aid',
+        slug: 'river-city-mutual-aid',
+        avatarUrl: 'group.png',
+        memberCount: 12,
+        visibility: 1,
+        accessibility: 1
+      }
+    }]
+
+    __setMockResults(mockResults)
+
+    render(<Search />, { wrapper: testProviders(mockResults) })
+
+    expect(screen.getByRole('link', { name: /River City Mutual Aid/ })).toHaveAttribute('href', '/groups/river-city-mutual-aid')
   })
 
   it('navigates to person profile when clicked', () => {

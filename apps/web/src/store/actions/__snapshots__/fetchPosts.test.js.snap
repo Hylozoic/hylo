@@ -22,7 +22,8 @@ Object {
   $sortBy: String,
   $topic: ID,
   $topics: [ID],
-  $types: [String]
+  $types: [String],
+  $rsvpResponse: String
 ) {
   group(slug: $slug, updateLastViewed: true) {
     id
@@ -49,6 +50,7 @@ posts: viewPosts(
   search: $search,
   topic: $topic,
   topics: $topics,
+  rsvpResponse: $rsvpResponse,
   types: $types
 ) {
   hasMore
@@ -57,6 +59,7 @@ posts: viewPosts(
     
   id
   announcement
+  canEdit
   clickthrough
   commentersTotal
   commentsTotal
@@ -86,6 +89,7 @@ posts: viewPosts(
     }
   }
   fulfilledAt
+  groupAdminsCanEdit
   isAnonymousVote
   isPublic
   linkPreviewFeatured
@@ -117,6 +121,7 @@ posts: viewPosts(
   proposalStatus
   quorum
   savedAt
+  isFollowing
   startTime
   timezone
   title
@@ -235,6 +240,7 @@ posts: viewPosts(
       "mentionsOf": undefined,
       "offset": 20,
       "order": undefined,
+      "rsvpResponse": undefined,
       "savedBy": undefined,
       "search": "gardening",
       "slug": undefined,
@@ -249,6 +255,7 @@ posts: viewPosts(
     "extractQueryResults": Object {
       "getItems": [Function],
       "getRouteParams": [Function],
+      "replace": false,
     },
     "groupId": undefined,
     "slug": undefined,
@@ -284,7 +291,8 @@ Object {
   $sortBy: String,
   $topic: ID,
   $topics: [ID],
-  $types: [String]
+  $types: [String],
+  $rsvpResponse: String
 ) {
   
 posts(
@@ -311,6 +319,7 @@ posts(
   search: $search,
   topic: $topic,
   topics: $topics,
+  rsvpResponse: $rsvpResponse,
   types: $types
 ) {
   hasMore
@@ -319,6 +328,7 @@ posts(
     
   id
   announcement
+  canEdit
   clickthrough
   commentersTotal
   commentsTotal
@@ -348,6 +358,7 @@ posts(
     }
   }
   fulfilledAt
+  groupAdminsCanEdit
   isAnonymousVote
   isPublic
   linkPreviewFeatured
@@ -379,6 +390,7 @@ posts(
   proposalStatus
   quorum
   savedAt
+  isFollowing
   startTime
   timezone
   title
@@ -496,6 +508,7 @@ posts(
       "mentionsOf": undefined,
       "offset": 20,
       "order": undefined,
+      "rsvpResponse": undefined,
       "savedBy": undefined,
       "search": "graphic design",
       "slug": undefined,
@@ -510,6 +523,7 @@ posts(
     "extractQueryResults": Object {
       "getItems": [Function],
       "getRouteParams": [Function],
+      "replace": false,
     },
     "groupId": undefined,
     "slug": undefined,

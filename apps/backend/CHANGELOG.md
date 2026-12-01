@@ -6,6 +6,136 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [7.1.14] - 2026-11-27
+
+### Fixed
+- Logging in on mobile
+- Tell the user when a remote site refuses an upload by URL
+
+## [7.1.13] - 2026-11-25
+
+### Added
+- Replaced the old profile website URL, Facebook, X and LinkedIn links with the ability to add any number of links to your profile. Links from known platforms use the platform's icon.
+- Default to sorting the Group Explorer by new "Recently active"
+
+### Changed
+- Improve detection of auto responder emails. To prevent them appearing as comments on posts.
+- Searches prioritize What I'm learning below current skills and interests
+- Track more details analytics
+
+### Fixed
+- Delete chat activity notices that become empty when a chat is deleted
+- Take a failed chat message out of the stream's chat activity notice
+- The unfollow link in post emails actually now unfollows the post
+- Fixed the manage notifications page linked to from email footers
+- Keep project members in the project when they unfollow it
+
+## [7.1.12] - 2026-11-11
+
+### Changed
+- Improved link previews for public Hylo groups when shared on social media, and within Hylo
+- Send the welcome email in the recipient's language
+- Clean up the management menu, and use our standard menu system for it
+
+### Fixed
+- Converting a child group to a space when it had an old deactivated parent
+- Get chat digest sending again we hope
+
+## [7.1.11] - 2026-11-09
+
+### Added
+- As a group admin or moderator you can make a post editable by other admins or moderators of the group.
+- The ability to follow or unfollow a post directly from the post three dot menu
+- Platform health metrics, only visible to super admins for now
+- When RSVPing to an event, you can now add it to your calendar instantly
+
+### Changed
+- Put an event's video link in standard ICS conference fields so it shows correctly in calendar apps.
+
+### Fixed
+- Skip people/group name search when the term has no usable words
+
+## [7.1.10] - 2026-11-04
+
+### Added
+- Administrators can convert a chat room (a chat-only space) into a discussion post. Each chat message becomes a comment, with attachments, reactions and replies kept. The discussion is dated today; comments keep the original message times. Other posts are left in place. The chat room is removed, so it no longer blocks turning its parent group into a space. No notifications are sent.
+- System for generating demo groups. Generation happens locally and creates .json files which can then be used to create the group in local database, staging or prod
+-  Profile hover card on person avatars
+
+## [7.1.9] - 2026-10-28
+
+### Added
+- New group setting to allow any member of a group to invite others to join the group, instead of just stewards being able to invite. This means that any member can see the Invite form and invite by link, email or direct Hylo notification.
+- In-app system for managing requets for a Group to be visible in the Hylo Commons group explorer. Replaces a google form and manual system.
+
+### Changed
+- Many changes to how group join links work. They are now called Invite Links and you can have multiple of them. You can also name them and specify that certain ones assign a role to people who join through it. Groups that are restricted and Protected or Hidden also have View Links that allow someone to see the group and request to join, as opposed to an invite link that gives direct access.
+
+### Fixed
+- Ensure post filters work in all views
+
+## [7.1.8] - 2026-10-27
+
+### Added
+- Ability to pin spaces to global navigation. This is accomplished from the About page of the space
+
+### Changed
+- Verify a new account email before it replaces the old one
+- Don't send new group email to hylo team for new spaces
+
+### Fixed
+- Display of posts in collections
+- Removing responsibilities from custom roles
+
+## [7.1.7] - 2026-10-20
+
+### Added
+- Can add geo boundaries to spaces. Edit geo boundaries in space and group creation and settings.
+
+### Changed
+- People who leave a group they paid for access to can rejoin without paying again
+
+### Fixed
+- Fix bug where all searches leaked outside of current group
+
+## [7.1.6] - 2026-10-15
+
+### Added
+- Search will now surface groups that match the search terms alongside posts, comments and people.
+- Filter to calendar view mode to only show events you RSVPed to, or not.
+- Public Profiles: you can turn this on in your profile settings. When set, the user's profile will be visible to everyone on the internet, not just people who are members of Hylo.
+
+### Changed
+- New post emails in spaces show group name > space name instead of just space name in email subject
+- Fix crash in sentry when backend server is timing out
+
+### Fixed
+- Fix home route for groups when set to a post or member view
+
+## [7.1.5] - 2026-10-08
+
+### Added
+- Allow for a user to make their profile public in their profile settings. When set, the user's profile will be visible to everyone on the internet, not just people who are members of Hylo.
+
+### Fixed
+- Post notifications display the post correctly when the group's home view is a page view or welcome page. Open a post in a modal over the home view when that view is a stream, chat or map. When home view is a page, welcome, or other static view then open posts in a standalone post URL.
+
+## [7.1.4] - 2026-10-07
+
+### Added
+- Add 'silent' parameter to createPost to enable stewards to create posts without sending notifications. Only used for importing a lot of posts via zapier for now.
+
+### Changed
+- Flatten imageUrls on postinput to support nested array formats coming from zapier
+- Performance improvements:
+- Don't wait on db update of user.last_active_at on every query. Only update database every 5 minutes. Don't await on the query.
+- Improve compression of data sent by the server to the browser. Use brotli instead of gzip when the client accepts it
+- Add some additional database indexes for common reads
+
+### Fixed
+- Ensure that when someone leaves a group, the roles associated with their membership are deleted. So if they rejoin, they dont have those roles already. Also fixes a bug where deactivated stewards were getting join notifications.
+
+
 ## [7.1.2] - 2026-10-01
 
 ### Added
