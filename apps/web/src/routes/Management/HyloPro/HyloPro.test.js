@@ -399,19 +399,39 @@ describe('HyloPro management page', () => {
     expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('This does not cancel the subscription'))
   })
 
-  it('refunds and also cancels the subscription now when the box is ticked', async () => {
+  it('says a full refund cancels the subscription now, with the box ticked and locked', async () => {
     const requests = mockApi()
     renderPage()
     const sub = await findRow('Paying Group')
 
     fireEvent.click(within(sub).getByRole('button', { name: 'Payments' }))
     const payments = await within(sub).findByTestId('hylo-pro-payments')
-    fireEvent.click(within(payments).getByLabelText('Also cancel the subscription now (after the refund)'))
+    const box = within(payments).getByLabelText('Also cancel the subscription now (after the refund)')
+    expect(box).toBeChecked()
+    expect(box).toBeDisabled()
     fireEvent.click(within(payments).getByRole('button', { name: 'Refund' }))
 
     await waitFor(() => expect(requests.RefundHyloProPayment).toEqual([{ groupId: '10', chargeId: 'ch_1', amount: null, cancelSubscriptionId: '1' }]))
     expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('cancel the subscription now? Pro stops immediately.'))
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Refunded $10.00 and cancelled the subscription'))
+  })
+
+  it('refunds part of a payment and also cancels the subscription now when the box is ticked', async () => {
+    const requests = mockApi()
+    renderPage()
+    const sub = await findRow('Paying Group')
+
+    fireEvent.click(within(sub).getByRole('button', { name: 'Payments' }))
+    const payments = await within(sub).findByTestId('hylo-pro-payments')
+    fireEvent.change(within(payments).getByLabelText('Amount to refund'), { target: { value: '4' } })
+    const box = within(payments).getByLabelText('Also cancel the subscription now (after the refund)')
+    expect(box).not.toBeChecked()
+    expect(box).toBeEnabled()
+    fireEvent.click(box)
+    fireEvent.click(within(payments).getByRole('button', { name: 'Refund' }))
+
+    await waitFor(() => expect(requests.RefundHyloProPayment).toEqual([{ groupId: '10', chargeId: 'ch_1', amount: 400, cancelSubscriptionId: '1' }]))
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('cancel the subscription now? Pro stops immediately.'))
   })
 
   it('says clearly when the refund worked but the cancellation failed', async () => {
@@ -423,7 +443,6 @@ describe('HyloPro management page', () => {
 
     fireEvent.click(within(sub).getByRole('button', { name: 'Payments' }))
     const payments = await within(sub).findByTestId('hylo-pro-payments')
-    fireEvent.click(within(payments).getByLabelText('Also cancel the subscription now (after the refund)'))
     fireEvent.click(within(payments).getByRole('button', { name: 'Refund' }))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Refunded $10.00, but cancelling the subscription failed: Stripe is down. Use Cancel now to try again.'))

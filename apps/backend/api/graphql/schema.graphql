@@ -4131,7 +4131,8 @@ type Mutation {
   # Give a Stripe subscription `days` free days by pushing its next payment back (trial_end)
   extendHyloProSubscription(id: ID!, days: Int!): HyloProAdminSubscription
   # Refund a Hylo Pro payment (a charge on the group's platform customer), in full or `amount` cents.
-  # cancelSubscriptionId (a HyloProAdminSubscription id of the group's) also cancels that subscription immediately once the refund succeeds
+  # A full refund (all that is left of the payment) also cancels the subscription it paid for, immediately.
+  # cancelSubscriptionId (a HyloProAdminSubscription id of the group's, the subscription this payment paid for) also cancels it after a partial refund
   refundHyloProPayment(groupId: ID!, chargeId: String!, amount: Int, cancelSubscriptionId: ID): HyloProRefund
 
   # Stripe Connect mutations
@@ -4566,7 +4567,7 @@ type HyloProRefund {
   amount: Int
   currency: String
   status: String
-  # Whether the subscription was also cancelled (only when cancelSubscriptionId was passed)
+  # Whether this refund ended the subscription the payment paid for (a full refund, or cancelSubscriptionId)
   subscriptionCanceled: Boolean
   # Why cancelling failed after a successful refund; the refund still stands
   cancelError: String
