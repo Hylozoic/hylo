@@ -138,6 +138,24 @@ describe('designed views', () => {
       expect(updated.get('settings')).to.deep.equal({ design: storedDesign })
     })
 
+    it('keeps designing while the subscription is set to cancel', async () => {
+      const view = await create(admin.id)
+      await removePro()
+      await HyloProSubscription.forge({
+        group_id: group.id,
+        source: 'stripe',
+        status: 'active',
+        stripe_subscription_id: 'sub_designed_views_cancelling',
+        cancel_at_period_end: true,
+        current_period_start: new Date(Date.now() - DAY),
+        current_period_end: new Date(Date.now() + 30 * DAY)
+      }).save()
+      expect(await Group.find(group.id).then(g => g.proState())).to.equal('cancelled')
+
+      const updated = await updateGroupView({ userId: admin.id, id: view.id, settings: { design } })
+      expect(updated.get('settings')).to.deep.equal({ design: storedDesign })
+    })
+
     it('once lapsed, keeps the view and lets it be renamed, but refuses changing its design', async () => {
       const view = await create(admin.id)
       await removePro()
