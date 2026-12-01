@@ -11,8 +11,6 @@ import userBlockingMiddleware from './userBlockingMiddleware'
 import socketReconnectMiddleware from './socketReconnectMiddleware'
 import mixpanelMiddleware from './mixpanelMiddleware'
 import errorReporterMiddleware from './errorReporterMiddleware'
-import bootstrapMiddleware from './bootstrapMiddleware'
-import checkLoginBootstrapFanOutMiddleware from './checkLoginBootstrapFanOutMiddleware'
 
 export default function createMiddleware (routerMiddleware, req) {
   const middleware = compact([
@@ -22,12 +20,10 @@ export default function createMiddleware (routerMiddleware, req) {
     optimisticMiddleware,
     pendingMiddleware,
     promiseMiddleware,
-    checkLoginBootstrapFanOutMiddleware,
     userBlockingMiddleware,
     socketReconnectMiddleware,
     mixpanelMiddleware,
     errorReporterMiddleware,
-    bootstrapMiddleware,
     isDev && createLogger({ collapsed: true })
   ])
 

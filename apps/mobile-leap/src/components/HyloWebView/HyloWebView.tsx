@@ -17,10 +17,8 @@ import {
   clearSessionCookie,
   ensureWebViewCookies,
   getSessionCookie,
-  joinWebBaseAndPath,
   sessionCookieFromToken
 } from 'util/session'
-import { authLog, authHandshakeEvent } from 'util/authDebug'
 import getNativeSessionId from 'util/nativeSessionId'
 import { buildInjectedJavaScriptBeforeContentLoaded } from './injectedScripts'
 import { parseWebViewMessage } from './parseWebViewMessage'
@@ -65,7 +63,7 @@ const HyloWebView = forwardRef<WebView, HyloWebViewProps>(function HyloWebView (
   const [showSessionRecovery, setShowSessionRecovery] = useState(false)
   const { postId, path: routePath, originalLinkingPath } = useRouteParams()
   const path = pathProp || routePath || originalLinkingPath || ''
-  const baseUri = source?.uri || joinWebBaseAndPath(HYLO_WEB_BASE_URL, path)
+  const baseUri = (source?.uri || `${HYLO_WEB_BASE_URL}${path}`)
   const shouldAppendPostId = postId && !baseUri.includes('postId=')
   const uri = shouldAppendPostId
     ? `${baseUri}${baseUri.includes('?') ? '&' : '?'}postId=${postId}`
@@ -74,15 +72,11 @@ const HyloWebView = forwardRef<WebView, HyloWebViewProps>(function HyloWebView (
 
   // Recomputed per uri so each page load gets the native trace that is current when it loads.
   // Sentry's script needs an onMessage handler to run on Android; handleMessage below covers that.
-  const injectedJavaScriptBeforeContentLoaded = useMemo(() => {
-    const setupScript = buildInjectedJavaScriptBeforeContentLoaded({
-      mobileAppVersion,
-      nativeSessionId: getNativeSessionId(),
-      webBaseUrl: HYLO_WEB_BASE_URL
-    })
-    const webBootLine = '(function(){try{if(window.ReactNativeWebView){window.ReactNativeWebView.postMessage(JSON.stringify({type:\'WEB_BOOT\',data:{phase:\'flags\'}}));}}catch(e){}})();'
-    return `${setupScript}\n${webBootLine}true;`
-  }, [mobileAppVersion, uri])
+  const injectedJavaScriptBeforeContentLoaded = useMemo(() => buildInjectedJavaScriptBeforeContentLoaded({
+    mobileAppVersion,
+    nativeSessionId: getNativeSessionId(),
+    webBaseUrl: HYLO_WEB_BASE_URL
+  }), [mobileAppVersion, uri])
 
   const injectedJavaScript = useMemo(() => {
     return `(function(){var s=document.createElement('style');s.innerHTML=${JSON.stringify(baseInjectedStyle)};document.head.appendChild(s);})();true;`
@@ -111,13 +105,7 @@ const HyloWebView = forwardRef<WebView, HyloWebViewProps>(function HyloWebView (
       const getCookieAsync = async () => {
         try {
           const fromToken = await sessionCookieFromToken()
-          authLog('HyloWebView cookie bridge:', fromToken ? 'token→session ✓' : 'no token, falling back to stored cookie')
           const newCookie = fromToken || await getSessionCookie()
-          authLog('HyloWebView final cookie:', newCookie ? `found (${newCookie.slice(0, 30)}…)` : 'none — WebView will not load')
-          authHandshakeEvent('WebView cookie bridge', {
-            fromToken: !!fromToken,
-            hasCookie: !!newCookie
-          }, newCookie ? 'info' : 'warning')
           if (newCookie) await ensureWebViewCookies()
           setCookie(newCookie)
           if (!newCookie) setIsLoading(false)
@@ -175,17 +163,14 @@ const HyloWebView = forwardRef<WebView, HyloWebViewProps>(function HyloWebView (
       if (fresh) {
         await ensureWebViewCookies()
         setCookie(fresh)
-        authHandshakeEvent('SESSION_READY sent to web')
         sendMessageFromWebView(webViewRef, WebViewMessageTypes.SESSION_READY)
       } else {
-        authHandshakeEvent('reverifyAuth: no cookie after from-token', {}, 'warning')
         onSessionRecoveryEnd?.()
         await clearSessionCookie()
         logout()
       }
     } catch (error) {
       console.warn('HyloWebView re-auth failed:', error)
-      authHandshakeEvent('reverifyAuth failed', { message: (error as Error)?.message || String(error) }, 'warning')
       onSessionRecoveryEnd?.()
       logout()
     }
@@ -196,21 +181,12 @@ const HyloWebView = forwardRef<WebView, HyloWebViewProps>(function HyloWebView (
     const { type } = parsedMessage
 
     if (type === WebViewMessageTypes.VERIFY_AUTH) {
-      authLog('HyloWebView VERIFY_AUTH from web — re-minting session')
-      authHandshakeEvent('VERIFY_AUTH received from web')
       reverifyAuth()
       return
     }
 
     if (type === WebViewMessageTypes.AUTH_SUCCESS) {
-      authLog('HyloWebView AUTH_SUCCESS from web')
-      authHandshakeEvent('AUTH_SUCCESS received from web')
       onSessionRecoveryEnd?.()
-      return
-    }
-
-    if (type === 'WEB_BOOT') {
-      authHandshakeEvent('WEB_BOOT from web', parsedMessage.data || {})
       return
     }
 

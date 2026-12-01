@@ -11,7 +11,6 @@ import { CookieConsentProvider } from 'contexts/CookieConsentContext'
 import CookiePreferencesPanel from 'components/CookiePreferencesPanel'
 import store, { history, sandboxBasename } from '../store'
 import RootRouter from 'routes/RootRouter'
-import RehydrationGate from 'components/RehydrationGate/RehydrationGate'
 import SandboxBanner from 'sandbox/SandboxBanner'
 import SandboxNoticeModal from 'sandbox/SandboxNoticeModal'
 import SandboxTimedModal from 'sandbox/SandboxTimedModal'
@@ -64,9 +63,7 @@ export default function App () {
                           <meta name='robots' content='noindex, nofollow' />
                         </Helmet>
                       )}
-                      <RehydrationGate>
-                        <RootRouter />
-                      </RehydrationGate>
+                      <RootRouter />
                       <CookiePreferencesPanel />
                     </Router>
                   </div>

@@ -38,12 +38,9 @@ jest.mock('react-use-intercom', () => ({
 jest.mock('client/errorReporter', () => ({
   __esModule: true,
   SENTRY_DEBUG: false,
-  SENTRY_TRACING_ENABLED: false,
   addBreadcrumb: jest.fn(),
-  withBootSpan: (name, fn) => fn(),
   default: {
     disabled: true,
-    diagnostic: jest.fn(),
     error: error => console.log(error),
     configure: jest.fn()
   }
