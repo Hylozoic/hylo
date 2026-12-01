@@ -67,6 +67,8 @@ const mockStripeClient = {
   paymentIntents: {
     retrieve: async () => ({})
   },
+  // Raw API calls (e.g. invoice payments, which stripe-node has no resource for); empty list by default
+  rawRequest: async () => ({ data: [] }),
   webhooks: {
     constructEvent: (payload, signature, secret) => {
       if (typeof global.__stripeWebhookConstructEvent === 'function') {

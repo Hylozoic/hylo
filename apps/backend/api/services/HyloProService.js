@@ -27,7 +27,8 @@
  *   stripe_logs with their own log types (hylo_pro_refund, hylo_pro_dispute), apart from the
  *   Connect refund/dispute rows that drive groups' dispute-rate alerts. A refund counts the same
  *   whoever made it (Hylo staff or the Stripe dashboard), and only a full refund counts as the
- *   payment being refunded (isFullRefund); a partial refund is only logged.
+ *   payment being refunded (isFullRefund). A full refund also cancels the subscription the charge
+ *   paid for, straight away (cancelRefundedSubscription); a partial refund is only logged.
  */
 
 const Stripe = require('stripe')
@@ -193,6 +194,26 @@ async function listAll (list, params) {
   return all
 }
 
+/**
+ * The id of the Stripe subscription a charge paid for (charge -> invoice payment -> invoice ->
+ * subscription), or null if it wasn't a subscription invoice payment. Since API 2025-03-31.basil
+ * charges have no `invoice` field; the link is the InvoicePayment, and the invoice's subscription is
+ * under parent.subscription_details. stripe-node has no invoicePayments resource, hence rawRequest.
+ * Stripe errors are thrown.
+ */
+async function chargeSubscriptionId (charge) {
+  const paymentIntent = idOf(charge.payment_intent)
+  const payment = paymentIntent
+    ? `payment[type]=payment_intent&payment[payment_intent]=${encodeURIComponent(paymentIntent)}`
+    : `payment[type]=charge&payment[charge]=${encodeURIComponent(charge.id)}`
+  const result = await stripe.rawRequest('GET', `/v1/invoice_payments?${payment}&expand[]=data.invoice&limit=10`, null)
+  for (const invoicePayment of result?.data || []) {
+    const subscription = idOf(invoicePayment.invoice?.parent?.subscription_details?.subscription)
+    if (subscription) return subscription
+  }
+  return null
+}
+
 function billingUrl (group) {
   return `${Frontend.Route.groupSettings(group)}/billing`
 }
@@ -208,6 +229,7 @@ module.exports = {
   RESYNC_SLOTS,
   alreadySubscribedError,
   isFullRefund,
+  chargeSubscriptionId,
 
   // Plans in display order, for the Billing page
   plans () {
@@ -528,9 +550,9 @@ module.exports = {
    * charge (refunds) or per dispute.
    *
    * A refund made in the Stripe dashboard counts the same as one made by Hylo staff: both arrive
-   * here as charge.refunded. Only a full refund counts as refunded (isFullRefund); a partial refund
-   * is only logged. Neither changes the subscription: a refund doesn't cancel it, and cancelling
-   * sends its own subscription events. resyncRefunds recovers a missed charge.refunded.
+   * here as charge.refunded. Only a full refund counts as refunded (isFullRefund), and it also
+   * cancels the subscription the charge paid for, straight away (see recordRefund); a partial refund
+   * is only logged. resyncRefunds recovers a missed charge.refunded.
    *
    * @returns {Promise<object|null>} the stripe_logs row, or null if the payment isn't a Pro payment
    */
@@ -570,8 +592,10 @@ module.exports = {
   /**
    * Upserts the hylo_pro_refund row for a charge (one per charge; amount is the total refunded so
    * far). status is 'refunded' only for a full refund (isFullRefund), else 'partially_refunded', and
-   * metadata.full_refund says the same. Use syncRefundById unless the caller holds the charge's lock
-   * and has just read it from Stripe.
+   * metadata.full_refund says the same. A full refund also cancels the subscription the charge paid
+   * for (cancelRefundedSubscription), in the same transaction: if that fails, nothing is recorded and
+   * the error is thrown, so Stripe retries the webhook, or the next re-sync finds the refund again.
+   * Use syncRefundById unless the caller holds the charge's lock and has just read it from Stripe.
    */
   async recordRefund (charge, { transacting } = {}) {
     const customerId = idOf(charge.customer)
@@ -580,7 +604,7 @@ module.exports = {
     const refunds = charge.refunds?.data || []
     const full = isFullRefund(charge)
     console.log(`Hylo Pro: charge ${charge.id} (group ${groupId}) ${full ? 'refunded in full' : `partially refunded (${charge.amount_refunded} of ${charge.amount}), logged only`}`)
-    return upsertStripeLog({
+    const row = await upsertStripeLog({
       group_id: groupId,
       log_type: LOG_TYPE_REFUND,
       external_id: charge.id,
@@ -596,6 +620,45 @@ module.exports = {
         full_refund: full,
         refund_ids: refunds.map(refund => refund.id)
       }
+    }, { transacting })
+    if (full) await this.cancelRefundedSubscription(charge, { customerId, transacting })
+    return row
+  },
+
+  /**
+   * Cancels, immediately, the Pro subscription a fully refunded charge paid for, and syncs its row.
+   * A full refund ends Pro whoever made it (Hylo staff or the Stripe dashboard), and whichever of
+   * the subscription's payments it was. Safe to repeat (webhook retries, the hourly re-sync, a staff
+   * cancel at the same moment): a subscription that is already over is only synced, and a cancel
+   * that fails because the subscription has just ended counts as done. Does nothing for a charge
+   * that paid for no subscription, or a subscription that isn't this customer's Pro subscription.
+   *
+   * @returns {Promise<HyloProSubscription|null>} the synced row, or null if there was nothing to cancel
+   */
+  async cancelRefundedSubscription (charge, { customerId = idOf(charge.customer), transacting } = {}) {
+    const subscriptionId = await chargeSubscriptionId(charge)
+    if (!subscriptionId) {
+      console.warn(`Hylo Pro: refunded charge ${charge.id} paid for no subscription, nothing to cancel`)
+      return null
+    }
+    const isOver = subscription => HyloProSubscription.TERMINAL_STRIPE_STATUSES.includes(subscription.status)
+    return withLock(`hylo_pro_subscription:${subscriptionId}`, async trx => {
+      let subscription = await stripe.subscriptions.retrieve(subscriptionId)
+      if (!proMetadataOf(subscription) || idOf(subscription.customer) !== customerId) {
+        console.warn(`Hylo Pro: refunded charge ${charge.id} paid for subscription ${subscriptionId}, which isn't customer ${customerId}'s Pro subscription; not cancelling it`)
+        return null
+      }
+      if (!isOver(subscription)) {
+        try {
+          subscription = await stripe.subscriptions.cancel(subscriptionId)
+          console.log(`Hylo Pro: cancelled subscription ${subscriptionId} because charge ${charge.id} was refunded in full`)
+        } catch (error) {
+          // Someone else (e.g. staff) may have cancelled it a moment ago: that's what we wanted
+          subscription = await stripe.subscriptions.retrieve(subscriptionId)
+          if (!isOver(subscription)) throw error
+        }
+      }
+      return this.syncSubscription(subscription, { transacting: trx })
     }, { transacting })
   },
 
@@ -697,7 +760,8 @@ module.exports = {
    * Recovers refunds of one group's Pro payments whose charge.refunded webhook was missed (see
    * resyncSubscriptions). Lists the customer's charges (the customer is only used for Pro) and, for
    * each refunded one whose hylo_pro_refund row is missing or out of date, re-reads it and records it
-   * as the webhook would (syncRefundById). Returns how many refunds were recorded or updated.
+   * as the webhook would (syncRefundById), which also cancels the subscription of a full refund.
+   * Returns how many refunds were recorded or updated.
    */
   async resyncRefunds ({ group_id: groupId, stripe_customer_id: customerId }) {
     const charges = await listAll(params => stripe.charges.list(params), { customer: customerId })

@@ -10,7 +10,7 @@ const Stripe = require('stripe')
 // test/setup/core makes every `new Stripe()` return one shared mock client, so stubbing it here
 // also stubs the client HyloProService created
 const stripeMock = new Stripe('sk_test_fake')
-const STUBBED_NAMESPACES = ['products', 'prices', 'subscriptions', 'checkout', 'billingPortal', 'customers', 'charges', 'disputes']
+const STUBBED_NAMESPACES = ['products', 'prices', 'subscriptions', 'checkout', 'billingPortal', 'customers', 'charges', 'disputes', 'rawRequest']
 
 const PERIOD_END = 4102444800 // 2100-01-01, so synced rows stay active whatever the real date
 const unix = date => Math.floor(date.getTime() / 1000)
@@ -50,6 +50,8 @@ describe('HyloProService', () => {
     group = await factories.group().save()
     saved = {}
     for (const name of STUBBED_NAMESPACES) saved[name] = stripeMock[name]
+    // Invoice payment lookups (chargeSubscriptionId): by default no charge paid for a subscription
+    stripeMock.rawRequest = async () => ({ data: [] })
     HyloProService.clearCache()
   })
 
@@ -688,6 +690,133 @@ describe('HyloProService', () => {
       expect(await proLogs()).to.deep.equal([])
     })
 
+    describe('a full refund', () => {
+      let subscriptions, subscriptionCalls, lookups
+
+      // Stripe's invoice payments: which subscription each charge (or payment intent) paid for
+      function stubInvoicePayments (subscriptionByPayment) {
+        lookups = []
+        stripeMock.rawRequest = async (method, path) => {
+          lookups.push([method, path])
+          const payment = decodeURIComponent(path.match(/payment\[(?:charge|payment_intent)\]=([^&]+)/)[1])
+          const subscription = subscriptionByPayment[payment]
+          return { data: subscription ? [{ invoice: { parent: { subscription_details: { subscription } } } }] : [] }
+        }
+      }
+
+      // Subscriptions in Stripe; cancel ends one now, and fails like Stripe once it is over
+      function stubSubscriptions (list) {
+        subscriptions = Object.fromEntries(list.map(sub => [sub.id, sub]))
+        subscriptionCalls = []
+        stripeMock.subscriptions = {
+          retrieve: async id => {
+            subscriptionCalls.push(['retrieve', id])
+            return subscriptions[id]
+          },
+          cancel: async id => {
+            subscriptionCalls.push(['cancel', id])
+            if (subscriptions[id].status === 'canceled') throw new Error('No such subscription: already canceled')
+            const now = unix(new Date())
+            subscriptions[id] = { ...subscriptions[id], status: 'canceled', canceled_at: now, ended_at: now }
+            return subscriptions[id]
+          }
+        }
+      }
+
+      const refundEvent = (id = 'evt_full') => ({ id, type: 'charge.refunded', data: { object: charge() } })
+      const rowFor = id => HyloProSubscription.where({ stripe_subscription_id: id }).fetch()
+
+      beforeEach(async () => {
+        await recordCustomer()
+        stubSubscriptions([subscriptionFixture({ metadata: { hylo_pro: 'true', group_id: String(group.id) } })])
+      })
+
+      it('cancels the subscription the charge paid for, straight away, and syncs its row', async () => {
+        stubCharge(charge({ payment_intent: 'pi_1' }))
+        stubInvoicePayments({ pi_1: 'sub_pro_1' })
+
+        const row = await HyloProService.handleChargeEvent(refundEvent())
+
+        expect(row).to.include({ status: 'refunded' })
+        expect(lookups).to.deep.equal([['GET', '/v1/invoice_payments?payment[type]=payment_intent&payment[payment_intent]=pi_1&expand[]=data.invoice&limit=10']])
+        expect(subscriptionCalls).to.deep.equal([['retrieve', 'sub_pro_1'], ['cancel', 'sub_pro_1']])
+        const synced = await rowFor('sub_pro_1')
+        expect(synced.get('status')).to.equal('canceled')
+        expect(synced.get('ended_at')).to.be.an.instanceof(Date)
+        expect(HyloProSubscription.isActive(synced)).to.be.false
+      })
+
+      it('is safe to repeat: a retried webhook or the re-sync only syncs an already cancelled subscription', async () => {
+        stubCharge(charge())
+        stubInvoicePayments({ ch_pro_1: 'sub_pro_1' })
+        await HyloProService.handleChargeEvent(refundEvent('evt_1'))
+        subscriptionCalls = []
+
+        const row = await HyloProService.handleChargeEvent(refundEvent('evt_2'))
+
+        expect(row).to.include({ status: 'refunded' })
+        expect(subscriptionCalls).to.deep.equal([['retrieve', 'sub_pro_1']])
+        expect((await rowFor('sub_pro_1')).get('status')).to.equal('canceled')
+        expect((await proLogs()).length).to.equal(1)
+      })
+
+      it('counts a cancel that fails because someone else just cancelled the subscription as done', async () => {
+        stubCharge(charge())
+        stubInvoicePayments({ ch_pro_1: 'sub_pro_1' })
+        stripeMock.subscriptions.cancel = async id => {
+          subscriptionCalls.push(['cancel', id])
+          subscriptions[id] = { ...subscriptions[id], status: 'canceled', ended_at: unix(new Date()) }
+          throw new Error('This subscription is already canceled')
+        }
+
+        const row = await HyloProService.handleChargeEvent(refundEvent())
+
+        expect(row).to.include({ status: 'refunded' })
+        expect(subscriptionCalls).to.deep.equal([['retrieve', 'sub_pro_1'], ['cancel', 'sub_pro_1'], ['retrieve', 'sub_pro_1']])
+        expect((await rowFor('sub_pro_1')).get('status')).to.equal('canceled')
+      })
+
+      it('records nothing when the cancel fails, so the webhook is retried', async () => {
+        stubCharge(charge())
+        stubInvoicePayments({ ch_pro_1: 'sub_pro_1' })
+        stripeMock.subscriptions.cancel = async () => { throw new Error('Stripe is down') }
+
+        await expect(HyloProService.handleChargeEvent(refundEvent())).to.be.rejectedWith('Stripe is down')
+
+        expect(await proLogs()).to.deep.equal([])
+        expect(await rowFor('sub_pro_1')).to.equal(null)
+      })
+
+      it('does not cancel anything for a partial refund', async () => {
+        stubCharge(charge({ amount_refunded: 400, refunded: false }))
+        stubInvoicePayments({ ch_pro_1: 'sub_pro_1' })
+
+        const row = await HyloProService.handleChargeEvent(refundEvent())
+
+        expect(row).to.include({ status: 'partially_refunded' })
+        expect(lookups).to.deep.equal([])
+        expect(subscriptionCalls).to.deep.equal([])
+      })
+
+      it("records the refund but cancels nothing when the charge paid for no subscription, or for one that isn't this customer's Pro subscription", async () => {
+        stubCharge(charge())
+        stubInvoicePayments({})
+        expect(await HyloProService.handleChargeEvent(refundEvent('evt_1'))).to.include({ status: 'refunded' })
+
+        stubSubscriptions([
+          subscriptionFixture({ id: 'sub_not_pro', metadata: {} }),
+          subscriptionFixture({ id: 'sub_other_customer', customer: 'cus_other', metadata: { hylo_pro: 'true', group_id: String(group.id) } })
+        ])
+        for (const subscriptionId of ['sub_not_pro', 'sub_other_customer']) {
+          stubInvoicePayments({ ch_pro_1: subscriptionId })
+          expect(await HyloProService.handleChargeEvent(refundEvent(`evt_${subscriptionId}`))).to.include({ status: 'refunded' })
+        }
+
+        expect(subscriptionCalls).to.deep.equal([['retrieve', 'sub_not_pro'], ['retrieve', 'sub_other_customer']])
+        expect(await bookshelf.knex('hylo_pro_subscriptions')).to.deep.equal([])
+      })
+    })
+
     it('leaves Connect refund and dispute counts alone', async () => {
       await recordCustomer()
       stubCharge(charge())
@@ -837,6 +966,30 @@ describe('HyloProService', () => {
       chargeRetrieveCalls = []
       expect(await HyloProService.resyncSubscriptions({ slot: 0, slots: 1 })).to.include({ refunds: 0 })
       expect(chargeRetrieveCalls).to.deep.equal([])
+    })
+
+    it('cancels the subscription of a full refund whose webhook was missed', async () => {
+      await recordCustomer()
+      stripeSubscriptions = [subscriptionFixture({ id: 'sub_refunded', metadata: metadataFor(group) })]
+      const cancelCalls = []
+      stripeMock.subscriptions.cancel = async id => {
+        cancelCalls.push(id)
+        const sub = stripeSubscriptions.find(s => s.id === id)
+        Object.assign(sub, { status: 'canceled', ended_at: unix(new Date()) })
+        return sub
+      }
+      stripeMock.rawRequest = async () => ({ data: [{ invoice: { parent: { subscription_details: { subscription: 'sub_refunded' } } } }] })
+      stripeCharges = [{ id: 'ch_missed', object: 'charge', customer: 'cus_pro_1', amount: 1000, amount_refunded: 1000, currency: 'usd', refunded: true, refunds: { data: [] } }]
+
+      const result = await HyloProService.resyncSubscriptions({ slot: 0, slots: 1 })
+
+      expect(result).to.include({ refunds: 1, failed: 0 })
+      expect(cancelCalls).to.deep.equal(['sub_refunded'])
+      expect((await HyloProSubscription.where({ stripe_subscription_id: 'sub_refunded' }).fetch()).get('status')).to.equal('canceled')
+
+      // The next day's run finds the refund recorded and the subscription over: nothing to do
+      expect(await HyloProService.resyncSubscriptions({ slot: 0, slots: 1 })).to.include({ refunds: 0, failed: 0 })
+      expect(cancelCalls).to.deep.equal(['sub_refunded'])
     })
 
     it('only takes the groups in its slot', async () => {
