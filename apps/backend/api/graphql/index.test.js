@@ -183,8 +183,9 @@ describe('graphql request handler', () => {
       expect(executionResult.errors).to.be.undefined
       const { hasPro, proState, proBilling } = executionResult.data.group
       expect(hasPro).to.equal(true)
-      expect(proState).to.equal('active')
-      expect(proBilling).to.deep.include({ hasPro: true, state: 'active', graceEndsAt: null, canUpgrade: false, canManage: true, needsPaymentUpdate: false, grant: null })
+      // The subscription is set to cancel at the period end
+      expect(proState).to.equal('cancelled')
+      expect(proBilling).to.deep.include({ hasPro: true, state: 'cancelled', graceEndsAt: null, canUpgrade: false, canManage: true, needsPaymentUpdate: false, grant: null })
       expect(proBilling.subscription).to.deep.include({
         source: 'stripe',
         status: 'active',
@@ -199,7 +200,7 @@ describe('graphql request handler', () => {
       ])
     })
 
-    it('hides billing details from other members', async () => {
+    it("hides billing details, and the 'cancelled' state, from other members", async () => {
       req.session.userId = member.id
       req.user = member
       const { executionResult } = await handler.inject({ document: query(proGroup.id), serverContext: { req, res } })

@@ -947,10 +947,11 @@ type Group {
   createdAt: Date
   # Group description text
   description: String
-  # Whether this group currently has Hylo Pro (a paid subscription or a manual grant): proState is 'active' or 'grace'
+  # Whether this group currently has Hylo Pro (a paid subscription or a manual grant): proState is 'active', 'cancelled' or 'grace'
   hasPro: Boolean
-  # This group's Hylo Pro state: 'active' (paid up or granted), 'grace' (payment failed, Pro still on for a few days;
-  # only shown to stewards with Administration, others see 'active'), 'lapsed' (had Pro, no longer does) or 'none' (never had Pro)
+  # This group's Hylo Pro state: 'active' (paid up or granted), 'cancelled' (set to cancel, Pro on until the period ends),
+  # 'grace' (payment failed, Pro still on for a few days), 'lapsed' (had Pro, no longer does) or 'none' (never had Pro).
+  # 'cancelled' and 'grace' are only shown to stewards with Administration; others see 'active'
   proState: String
   # gets the event calendar subscription URL
   eventCalendarUrl: String
@@ -4171,7 +4172,7 @@ type HyloProSubscription {
 type HyloProBilling {
   # Whether the group currently has Hylo Pro (a paid subscription or a manual grant)
   hasPro: Boolean
-  # The group's Hylo Pro state: 'active', 'grace', 'lapsed' or 'none' (see Group.proState)
+  # The group's Hylo Pro state: 'active', 'cancelled', 'grace', 'lapsed' or 'none' (see Group.proState)
   state: String
   # In the 'grace' state: when Pro stops unless the failed payment goes through
   graceEndsAt: Date

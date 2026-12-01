@@ -135,6 +135,41 @@ describe('HyloProSubscription', () => {
       expect(proState([inGrace(), stripeRow({ current_period_end: FUTURE })])).to.equal('active')
     })
 
+    it('is cancelled while a subscription set to cancel still gives Pro', () => {
+      const cancelling = stripeRow({ cancel_at_period_end: true, cancel_at: FUTURE, current_period_end: FUTURE })
+      expect(proState([cancelling])).to.equal('cancelled')
+      expect(HyloProSubscription.isCancelling(cancelling, NOW)).to.be.true
+      // cancel_at alone (a cancellation scheduled for a set date)
+      expect(proState([stripeRow({ cancel_at: FUTURE, current_period_end: FUTURE })])).to.equal('cancelled')
+      // cancel_at_period_end alone
+      expect(proState([stripeRow({ cancel_at_period_end: true, current_period_end: FUTURE })])).to.equal('cancelled')
+      // A renewing subscription, a cancel_at that has passed, and grants are never cancelling
+      expect(HyloProSubscription.isCancelling(stripeRow({ current_period_end: FUTURE }), NOW)).to.be.false
+      expect(HyloProSubscription.isCancelling(stripeRow({ cancel_at: PAST, current_period_end: FUTURE }), NOW)).to.be.false
+      expect(HyloProSubscription.isCancelling(manualRow({ expires_at: FUTURE, cancel_at_period_end: true }), NOW)).to.be.false
+      expect(HyloProSubscription.isCancelling(null, NOW)).to.be.false
+    })
+
+    it('is cancelled, not grace, when a past_due subscription is also set to cancel', () => {
+      const pastDueCancelling = stripeRow({ status: 'past_due', cancel_at_period_end: true, current_period_start: RECENT(), current_period_end: FUTURE })
+      expect(proState([pastDueCancelling])).to.equal('cancelled')
+      // And over a separate subscription in grace
+      expect(proState([inGrace(), stripeRow({ cancel_at_period_end: true, current_period_end: FUTURE })])).to.equal('cancelled')
+    })
+
+    it('is active, not cancelled, when a grant or another subscription also gives Pro', () => {
+      const cancelling = stripeRow({ cancel_at_period_end: true, current_period_end: FUTURE })
+      expect(proState([cancelling, manualRow({ expires_at: FUTURE })])).to.equal('active')
+      expect(proState([cancelling, stripeRow({ current_period_end: FUTURE })])).to.equal('active')
+    })
+
+    it('ends a cancellation at the period end (or cancel_at) with no grace, then is lapsed', () => {
+      expect(proState([stripeRow({ cancel_at_period_end: true, current_period_end: RECENT() })])).to.equal('lapsed')
+      expect(proState([stripeRow({ cancel_at_period_end: true, current_period_end: NOW })])).to.equal('lapsed')
+      expect(proState([stripeRow({ cancel_at: RECENT(), current_period_end: FUTURE })])).to.equal('lapsed')
+      expect(proState([stripeRow({ cancel_at: NOW, current_period_end: FUTURE })])).to.equal('lapsed')
+    })
+
     it('is lapsed once Pro has ended', () => {
       expect(proState([stripeRow({ status: 'past_due', current_period_start: GRACE_EDGE(), current_period_end: FUTURE })])).to.equal('lapsed')
       expect(proState([stripeRow({ status: 'unpaid', current_period_start: RECENT(), current_period_end: FUTURE })])).to.equal('lapsed')
@@ -145,9 +180,10 @@ describe('HyloProSubscription', () => {
     })
 
     it('says which states have Pro features and which refresh monthly limits', () => {
-      expect(HyloProSubscription.PRO_STATES).to.deep.equal(['active', 'grace', 'lapsed', 'none'])
-      expect(HyloProSubscription.PRO_STATES.filter(HyloProSubscription.stateHasPro)).to.deep.equal(['active', 'grace'])
-      expect(HyloProSubscription.PRO_STATES.filter(HyloProSubscription.stateRefreshesLimits)).to.deep.equal(['active'])
+      expect(HyloProSubscription.PRO_STATES).to.deep.equal(['active', 'cancelled', 'grace', 'lapsed', 'none'])
+      expect(HyloProSubscription.PRO_STATES.filter(HyloProSubscription.stateHasPro)).to.deep.equal(['active', 'cancelled', 'grace'])
+      // A cancelled plan (even a yearly one) keeps refreshing monthly limits until it ends
+      expect(HyloProSubscription.PRO_STATES.filter(HyloProSubscription.stateRefreshesLimits)).to.deep.equal(['active', 'cancelled'])
     })
   })
 
@@ -235,6 +271,19 @@ describe('HyloProSubscription', () => {
       expect((await HyloProSubscription.billingForGroup(group.id, later)).graceEndsAt).to.equal(null)
     })
 
+    it('is cancelled until a cancelling subscription ends, and lapsed after with no grace', async () => {
+      const periodEnd = new Date(NOW.getTime() + 2 * DAY)
+      await HyloProSubscription.forge({ group_id: group.id, source: 'stripe', status: 'active', stripe_subscription_id: 'sub_cancelling', stripe_customer_id: 'cus_1', cancel_at_period_end: true, cancel_at: periodEnd, current_period_start: PAST, current_period_end: periodEnd }).save()
+
+      const billing = await HyloProSubscription.billingForGroup(group.id, NOW)
+      expect(billing).to.include({ hasPro: true, state: 'cancelled', graceEndsAt: null })
+      expect(await HyloProSubscription.groupProState(group.id, NOW)).to.equal('cancelled')
+      expect(await HyloProSubscription.groupHasPro(group.id, NOW)).to.be.true
+
+      expect(await HyloProSubscription.groupProState(group.id, periodEnd)).to.equal('lapsed')
+      expect(await HyloProSubscription.groupHasPro(group.id, periodEnd)).to.be.false
+    })
+
     it('still shows a past_due subscription while a manual grant gives Pro, so it can be managed', async () => {
       const grant = await HyloProSubscription.forge({ group_id: group.id, source: 'manual', status: 'active', expires_at: FUTURE }).save()
       const pastDue = await HyloProSubscription.forge({ group_id: group.id, source: 'stripe', status: 'past_due', stripe_subscription_id: 'sub_past_due', stripe_customer_id: 'cus_1' }).save()
@@ -274,6 +323,12 @@ describe('HyloProSubscription', () => {
         stripeRow({ cancel_at: PAST }),
         stripeRow({ cancel_at: FUTURE }),
         stripeRow({ cancel_at: FUTURE, current_period_end: FUTURE }),
+        stripeRow({ cancel_at: FUTURE, current_period_end: RECENT() }),
+        stripeRow({ cancel_at: RECENT(), current_period_end: FUTURE }),
+        stripeRow({ cancel_at_period_end: true, cancel_at: FUTURE, current_period_end: FUTURE }),
+        stripeRow({ status: 'past_due', cancel_at_period_end: true, current_period_start: RECENT(), current_period_end: FUTURE }),
+        stripeRow({ status: 'past_due', cancel_at_period_end: true, current_period_start: GRACE_EDGE(), current_period_end: FUTURE }),
+        stripeRow({ status: 'past_due', cancel_at: FUTURE, current_period_start: RECENT(), current_period_end: FUTURE }),
         stripeRow({ current_period_end: PAST }),
         stripeRow({ ended_at: PAST }),
         stripeRow({ ended_at: FUTURE }),
