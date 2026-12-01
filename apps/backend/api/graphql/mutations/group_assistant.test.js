@@ -588,6 +588,21 @@ describe('group assistant', () => {
         await expectAssistantOn()
       })
 
+      it('keeps the assistant on while the subscription is set to cancel', async () => {
+        await removePro()
+        await HyloProSubscription.forge({
+          group_id: group.id,
+          source: 'stripe',
+          status: 'active',
+          stripe_subscription_id: 'sub_assistant_cancelling',
+          cancel_at_period_end: true,
+          current_period_start: new Date(Date.now() - 24 * 60 * 60 * 1000),
+          current_period_end: new Date('2099-01-01T00:00:00Z')
+        }).save()
+        expect(await (await Group.find(group.id)).proState()).to.equal('cancelled')
+        await expectAssistantOn()
+      })
+
       it('treats the assistant as off in any state without the feature, such as a plan that leaves it out', async () => {
         await removePro()
         await grantPro({ features: { [GROUP_ASSISTANT_PRO_FEATURE]: false } })
