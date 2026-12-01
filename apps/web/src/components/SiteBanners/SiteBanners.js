@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { useDispatch } from 'react-redux'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { X } from 'lucide-react'
+import { Heart, X } from 'lucide-react'
 import { DateTimeHelpers } from '@hylo/shared'
 import { origin } from '@hylo/navigation'
 import useAppearance from 'hooks/useAppearance'
@@ -17,7 +17,10 @@ import { fetchSiteBanners, dismissSiteBanner } from 'store/actions/siteBanners'
 const TYPE_STYLES = {
   info: 'bg-card border-foreground/10',
   warning: 'bg-accent border-accent-foreground/10',
-  alert: 'bg-destructive text-destructive-foreground border-destructive-foreground/10'
+  alert: 'bg-destructive text-destructive-foreground border-destructive-foreground/10',
+  // A request for support rather than a notice: the neutral card, set apart
+  // by a highlighted border and a heart beside the title
+  contribution: 'bg-card border-2 border-selected'
 }
 
 const MAX_VISIBLE_PEEK = 3
@@ -28,8 +31,6 @@ const MAX_VISIBLE_PEEK = 3
  * Dismissing the top card (via the X or the action button) reveals the next.
  */
 export default function SiteBanners () {
-  const { t } = useTranslation()
-  const { effectiveColorScheme } = useAppearance()
   const dispatch = useDispatch()
   const navigate = useNavigate()
   const location = useLocation()
@@ -79,13 +80,31 @@ export default function SiteBanners () {
   // takes the Next tap on Android, so people get stuck on Add Location.
   if (banners.length === 0 || location.pathname.startsWith('/welcome')) return null
 
+  return <SiteBannerDeck banners={banners} onDismiss={handleDismiss} onAction={handleAction} />
+}
+
+/**
+ * The scrim and stacked cards themselves, with no data fetching, so Management
+ * can show a draft exactly as people will see it. With `preview` set, a label
+ * above the card marks it as a preview; the caller decides what dismissing and
+ * the action button do.
+ */
+export function SiteBannerDeck ({ banners, onDismiss, onAction, preview = false }) {
+  const { t } = useTranslation()
+  const { effectiveColorScheme } = useAppearance()
+
   const visible = banners.slice(0, MAX_VISIBLE_PEEK)
 
   return (
     // Scrim over the whole app: an announcement asks for a moment of full
     // attention, so the content behind is covered until the card is handled
     <div className='fixed inset-0 z-[90] bg-darkening/50 backdrop-blur-sm flex items-center justify-center p-4'>
-      <div className='relative w-full max-w-md sm:max-w-lg'>
+      <div className='relative w-full max-w-lg sm:max-w-xl'>
+        {preview && (
+          <p className='absolute bottom-full inset-x-0 mb-2 text-center text-xs font-bold uppercase tracking-wide text-white'>
+            {t('Preview')}
+          </p>
+        )}
         {visible.map((banner, index) => {
           const isTop = index === 0
           // The colored variants (warning orange, alert red) need the light
@@ -96,6 +115,30 @@ export default function SiteBanners () {
           const createdOn = banner.createdAt
             ? DateTimeHelpers.toDateTime(banner.createdAt, { locale: getLocaleFromLocalStorage() }).toFormat('DD')
             : null
+          // A contribution banner exists for its button, so the buttons sit in a
+          // footer outside the scrolling body and stay visible however long the text is
+          const stickyActions = banner.type === 'contribution'
+          const actions = (
+            <>
+              <Button
+                variant='ghost'
+                size='sm'
+                onClick={() => onDismiss(banner.id)}
+              >
+                {t('Dismiss')}
+              </Button>
+              {banner.actionText && banner.actionUrl && (
+                <Button
+                  size='sm'
+                  className='bg-selected text-foreground font-bold hover:bg-selected/85'
+                  onClick={() => onAction(banner)}
+                >
+                  {banner.type === 'contribution' && <Heart className='w-4 h-4 mr-1' aria-hidden='true' />}
+                  {banner.actionText}
+                </Button>
+              )}
+            </>
+          )
           return (
             <div
               key={banner.id}
@@ -130,38 +173,31 @@ export default function SiteBanners () {
                     type='button'
                     aria-label={t('Dismiss')}
                     className='p-1 rounded-full opacity-60 hover:opacity-100 transition-opacity'
-                    onClick={() => handleDismiss(banner.id)}
+                    onClick={() => onDismiss(banner.id)}
                   >
                     <X className='w-4 h-4' />
                   </button>
                 </div>
               </div>
-              <div className='overflow-y-auto px-4 sm:px-5 pb-4 sm:pb-5'>
+              <div className='overflow-y-auto min-h-0 px-4 sm:px-5 pb-4 sm:pb-5'>
                 {/* block: ClickCatcher renders a span, whose vertical margin is inert */}
                 <ClickCatcher className='block min-w-0 break-words text-sm sm:text-base [&_a]:underline'>
-                  {banner.title && <p className='font-bold text-xl sm:text-2xl mb-0'>{banner.title}</p>}
+                  {banner.title && (
+                    <p className='font-bold text-xl sm:text-2xl mb-0'>
+                      {banner.type === 'contribution' && <Heart className='inline-block w-5 h-5 sm:w-6 sm:h-6 mr-2 align-[-0.125em] text-selected fill-selected' aria-hidden='true' />}
+                      {banner.title}
+                    </p>
+                  )}
                   {createdOn && <p className='text-xs opacity-60 mt-1 mb-3'>{createdOn}</p>}
                   <HyloHTML html={banner.text} />
                 </ClickCatcher>
-                <div className='flex justify-end items-center gap-2 mt-4'>
-                  <Button
-                    variant='ghost'
-                    size='sm'
-                    onClick={() => handleDismiss(banner.id)}
-                  >
-                    {t('Dismiss')}
-                  </Button>
-                  {banner.actionText && banner.actionUrl && (
-                    <Button
-                      size='sm'
-                      className='bg-selected text-foreground font-bold hover:bg-selected/85'
-                      onClick={() => handleAction(banner)}
-                    >
-                      {banner.actionText}
-                    </Button>
-                  )}
-                </div>
+                {!stickyActions && <div className='flex justify-end items-center gap-2 mt-4'>{actions}</div>}
               </div>
+              {stickyActions && (
+                <div className='flex justify-end items-center gap-2 px-4 sm:px-5 py-3 sm:py-4 border-t border-foreground/10 shrink-0'>
+                  {actions}
+                </div>
+              )}
             </div>
           )
         })}
