@@ -22,6 +22,12 @@ export {
   recordStripePurchase
 } from './contentAccess'
 export {
+  createUserProfileLink,
+  updateUserProfileLink,
+  deleteUserProfileLink,
+  reorderUserProfileLinks
+} from './userProfileLink'
+export {
   createComment,
   createMessage,
   deleteComment,
@@ -99,7 +105,9 @@ export { registerDevice } from './mobile'
 export {
   completePost,
   createPost,
+  followPost,
   fulfillPost,
+  unfollowPost,
   unfulfillPost,
   setProposalOptions,
   addProposalVote,
@@ -111,10 +119,6 @@ export {
   deletePost,
   pinPost
 } from './post'
-export {
-  followPost,
-  unfollowPost
-} from './followPost'
 export {
   savePost,
   unsavePost

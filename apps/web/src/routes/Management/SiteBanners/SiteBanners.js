@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { origin } from '@hylo/navigation'
@@ -10,6 +11,7 @@ import { Input } from 'components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from 'components/ui/select'
 import { Switch } from 'components/ui/switch'
 import { internalPathname } from 'components/ClickCatcher/ClickCatcher'
+import { SiteBannerDeck } from 'components/SiteBanners/SiteBanners'
 import { normalizeUserLinkHref } from 'util/url'
 import {
   fetchAllSiteBanners,
@@ -23,7 +25,8 @@ import {
 const TYPE_OPTIONS = [
   { value: 'info', label: 'Info' },
   { value: 'warning', label: 'Warning' },
-  { value: 'alert', label: 'Alert' }
+  { value: 'alert', label: 'Alert' },
+  { value: 'contribution', label: 'Contribution' }
 ]
 
 const EMPTY_DRAFT = { id: null, status: 'draft', title: '', type: 'info', actionText: '', actionUrl: '', showToNewUsers: false }
@@ -46,6 +49,7 @@ export default function SiteBanners () {
   const [draft, setDraft] = useState(EMPTY_DRAFT)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [previewBanner, setPreviewBanner] = useState(null)
 
   const loadBanners = useCallback(() => {
     return dispatch(fetchAllSiteBanners()).then(result => {
@@ -114,6 +118,34 @@ export default function SiteBanners () {
       setSaving(false)
     }
   }, [dispatch, draft, loadBanners, resetDraft, t])
+
+  const closePreview = useCallback(() => setPreviewBanner(null), [])
+
+  // Shows the form as it stands, saved or not, in the same overlay people get
+  const handlePreviewDraft = useCallback(() => {
+    const text = editorRef.current?.getHTML()
+    if (!text || editorRef.current?.isEmpty()) {
+      setError(t('Please write a message for the banner'))
+      return
+    }
+    setError(null)
+    setPreviewBanner({
+      id: 'preview',
+      title: draft.title,
+      text,
+      type: draft.type,
+      actionText: draft.actionText,
+      actionUrl: draft.actionUrl,
+      createdAt: new Date().toISOString()
+    })
+  }, [draft, t])
+
+  useEffect(() => {
+    if (!previewBanner) return
+    const onKeyDown = e => { if (e.key === 'Escape') setPreviewBanner(null) }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [previewBanner])
 
   const handleEdit = useCallback((banner) => {
     setDraft({ id: banner.id, status: statusOf(banner), title: banner.title || '', type: banner.type, actionText: banner.actionText || '', actionUrl: banner.actionUrl || '', showToNewUsers: !!banner.showToNewUsers })
@@ -196,14 +228,14 @@ export default function SiteBanners () {
               onChange={e => setDraft(d => ({ ...d, actionUrl: e.target.value }))}
               placeholder='https://... or /groups/...'
             />
-            {actionHint && <p className='text-xs text-foreground/50 mt-1'>{actionHint}</p>}
+            {actionHint && <p className='text-xs text-foreground-muted mt-1'>{actionHint}</p>}
           </div>
         </div>
 
         <div className='flex items-center justify-between gap-4 mb-4'>
           <div className='space-y-1'>
             <label className='block text-sm font-medium'>{t('Show to new users')}</label>
-            <p className='text-xs text-foreground/50'>
+            <p className='text-xs text-foreground-muted'>
               {t('People who join Hylo after this banner is published will also see it.')}
             </p>
           </div>
@@ -241,6 +273,9 @@ export default function SiteBanners () {
               </Button>
             </>
           )}
+          <Button variant='outline' disabled={saving} onClick={handlePreviewDraft}>
+            {t('Preview')}
+          </Button>
           {draft.id && (
             <Button variant='ghost' disabled={saving} onClick={resetDraft}>
               {t('Cancel')}
@@ -254,7 +289,7 @@ export default function SiteBanners () {
         {loading
           ? <Loading />
           : banners.length === 0
-            ? <div className='text-foreground/50 p-4 border border-foreground/20 rounded-md'>{t('No banners yet.')}</div>
+            ? <div className='text-foreground-muted p-4 border border-foreground/20 rounded-md'>{t('No banners yet.')}</div>
             : (
               <ul className='divide-y divide-foreground/10 border border-foreground/20 rounded-md'>
                 {banners.map(banner => (
@@ -264,11 +299,11 @@ export default function SiteBanners () {
                         {banner.title && <p className='font-bold mb-1'>{banner.title}</p>}
                         <HyloHTML className='text-sm mb-1' html={banner.text} />
                         {banner.actionText && (
-                          <p className='text-xs text-foreground/50 mb-1'>
+                          <p className='text-xs text-foreground-muted mb-1'>
                             {t('Button')}: {banner.actionText} &rarr; {banner.actionUrl}
                           </p>
                         )}
-                        <p className='text-xs text-foreground/50'>
+                        <p className='text-xs text-foreground-muted'>
                           {statusLabel(banner)}
                           {banner.creator?.name && ` · ${t('by')} ${banner.creator.name}`}
                           {typeof banner.dismissedCount === 'number' && banner.publishedAt && ` · ${t('{{count}} dismissed', { count: banner.dismissedCount })}`}
@@ -276,6 +311,7 @@ export default function SiteBanners () {
                         </p>
                       </div>
                       <div className='flex gap-2 shrink-0'>
+                        <Button variant='ghost' size='sm' onClick={() => setPreviewBanner(banner)}>{t('Preview')}</Button>
                         {!banner.publishedAt && (
                           <>
                             <Button variant='secondary' size='sm' onClick={() => handlePublish(banner.id)}>{t('Publish')}</Button>
@@ -302,6 +338,11 @@ export default function SiteBanners () {
               </ul>
               )}
       </div>
+
+      {previewBanner && createPortal(
+        <SiteBannerDeck banners={[previewBanner]} onDismiss={closePreview} onAction={closePreview} preview />,
+        document.body
+      )}
     </div>
   )
 }

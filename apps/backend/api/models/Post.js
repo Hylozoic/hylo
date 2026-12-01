@@ -246,8 +246,9 @@ module.exports = bookshelf.Model.extend(Object.assign({
     return type ? relation.query({ where: { type } }) : relation
   },
 
+  // Reports about the post itself; reports about one of its comments are left out
   moderationActions: function () {
-    return this.hasMany(ModerationAction)
+    return this.hasMany(ModerationAction).query(q => q.whereNull('moderation_actions.comment_id'))
   },
 
   postMemberships: function () {
@@ -439,13 +440,6 @@ module.exports = bookshelf.Model.extend(Object.assign({
     if (!userId) return null
     const pu = await this.loadPostInfoForUser(userId)
     return (pu && pu.get('saved_at')) || null
-  },
-
-  /** Whether this user is subscribed to updates on the post. */
-  async followingForUser (userId) {
-    if (!userId) return false
-    const pu = await this.loadPostInfoForUser(userId)
-    return !!(pu && pu.get('following') && pu.get('active'))
   },
 
   presentForEmail: function ({ clickthroughParams = '', context, fundingRound, group, type = 'full', locale }) {

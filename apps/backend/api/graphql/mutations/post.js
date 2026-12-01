@@ -60,7 +60,14 @@ export function deletePost (userId, postId) {
         throw new GraphQLError("You don't have permission to modify this post")
       }
       const isEvent = post.isEvent()
-      return Post.deactivate(postId).then(() => isEvent)
+      const isChat = post.get('type') === Post.Type.CHAT
+      // Rebuild the hour card before the response, so a refresh does not bring
+      // back a notice whose only chats are already deleted. The queued job is
+      // a backup when this request never reaches the rebuild.
+      return Post.deactivate(postId).then(() => {
+        if (!isChat) return isEvent
+        return Post.upsertChatActivityNotice({ postId }).then(() => isEvent)
+      })
     })
     .then(isEvent => {
       isEvent && Queue.classMethod('Post', 'processEventDeleted', { postId })
@@ -191,6 +198,26 @@ export async function updateProposalOutcome ({ userId, postId, proposalOutcome }
   await assertCanEditPost(userId, post)
   await post.updateProposalOutcome(proposalOutcome)
   return { success: true }
+}
+
+async function findPostToFollow (userId, postId) {
+  const post = await Post.find(postId)
+  if (!post || !(await Post.isVisibleToUser(postId, userId))) throw new GraphQLError('Post not found')
+  if (post.get('type') === Post.Type.THREAD) throw new GraphQLError('Message threads can be muted but not unfollowed')
+  return post
+}
+
+export async function followPost (userId, postId) {
+  const post = await findPostToFollow(userId, postId)
+  await post.addFollowers([userId])
+  return Post.find(postId)
+}
+
+// Keeps the posts_users row active so saved and read state survive
+export async function unfollowPost (userId, postId) {
+  const post = await findPostToFollow(userId, postId)
+  await post.updateFollowers([userId], { following: false })
+  return Post.find(postId)
 }
 
 export async function pinPost (userId, postId, viewId) {
