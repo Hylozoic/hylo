@@ -1445,7 +1445,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
     case UPDATE_POST: {
       // This is needed right now to make sure posts update in real time on the landing page
-      if (payload.data.updatePost.groups) {
+      if (payload.data?.updatePost?.groups) {
         payload.data.updatePost.groups.forEach(g => clearCacheFor(Group, g.id))
       }
       break
@@ -1454,6 +1454,10 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     case UPDATE_POST_PENDING: {
       // deleting all attachments and removing topics here because we restore them from the result of the UPDATE_POST action
       post = Post.withId(meta.id)
+      // The chat room edits its own copies of posts, which can outlive (or never
+      // have) a Post row here, e.g. a chat still waiting for its createPost
+      // result. Skip the optimistic update; UPDATE_POST extracts the saved post.
+      if (!post) break
       post.attachments.toModelArray().map(a => a.delete())
       const updates = { ...(meta.data || {}) }
       if (meta.topicNames !== undefined) {
