@@ -1,14 +1,19 @@
 import { useState, useEffect, useRef } from 'react'
 import { isDev } from 'config/index'
 
-const POLL_INTERVAL = 10 * 60 * 1000 // 10 minutes
+export const POLL_INTERVAL = 10 * 60 * 1000 // 10 minutes
+
+// Matches the main entry bundle in both the current Vite naming
+// (`assets/[name].[hash].js`, see vite.config.js) and the older default
+// (`assets/[name]-[hash].js`). Hashes may themselves contain "-" or "_".
+const BUNDLE_HASH_PATTERN = /\/assets\/index[.-]([^"'./?#\s]+)\.js/
 
 /**
- * Extracts the hash segment from a Vite main bundle script src,
- * e.g. "/assets/index-BfkNvL5j.js" → "BfkNvL5j"
+ * Extracts the hash segment from a Vite main bundle script src or from HTML
+ * containing it, e.g. "/assets/index.BfkNvL5j.js" → "BfkNvL5j"
  */
-const extractBundleHash = (html) => {
-  const match = html.match(/\/assets\/index-([^"'.]+)\.js/)
+export const extractBundleHash = (html) => {
+  const match = html && html.match(BUNDLE_HASH_PATTERN)
   return match ? match[1] : null
 }
 
