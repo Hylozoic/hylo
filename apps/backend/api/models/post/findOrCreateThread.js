@@ -3,6 +3,9 @@ import { pick } from 'lodash'
 import { uniq } from 'lodash/fp'
 import { personFilter } from '../../graphql/filters'
 
+/** Error code when some participants can't be messaged (extensions: { participantIds }). */
+export const CANNOT_MESSAGE_PARTICIPANTS = 'CANNOT_MESSAGE_PARTICIPANTS'
+
 export function findThread (userIds) {
   return Post.havingExactFollowers(userIds)
     .query(q => q.where('posts_users.following', true).where({ type: Post.Type.THREAD }))
@@ -37,10 +40,17 @@ export async function validateThreadData (userId, participantIds) {
   if (!(participantIds && participantIds.length)) {
     throw new GraphQLError("participantIds can't be empty")
   }
-  const validParticipantIds = await personFilter(userId)(User.where('id', 'in', participantIds)).fetchAll()
+  // Same rule as who the user can see: people in their groups, their connections
+  // (people they've messaged), people with public profiles, and Axolotl — never anyone
+  // blocked in either direction
+  const validParticipants = await personFilter(userId)(User.where('id', 'in', participantIds)).fetchAll()
+  const validIds = validParticipants.map(p => String(p.id))
+  const rejectedIds = participantIds.map(String).filter(id => !validIds.includes(id))
 
-  if (validParticipantIds.length !== participantIds.length) {
-    throw new GraphQLError("Cannot message a participant who doesn't share a group")
+  if (rejectedIds.length > 0) {
+    throw new GraphQLError("You can't start a conversation with some of these people", {
+      extensions: { code: CANNOT_MESSAGE_PARTICIPANTS, participantIds: rejectedIds }
+    })
   }
   return true
 }

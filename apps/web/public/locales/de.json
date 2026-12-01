@@ -3541,5 +3541,8 @@
   "Log in to change your notification settings": "Melde dich an, um deine Benachrichtigungseinstellungen zu ändern",
   "Your notification settings could not be loaded. Please try again later.": "Deine Benachrichtigungseinstellungen konnten nicht geladen werden. Bitte versuche es später erneut.",
   "Your notification settings have been saved.": "Deine Benachrichtigungseinstellungen wurden gespeichert.",
-  "Your notification settings could not be saved. Please try again.": "Deine Benachrichtigungseinstellungen konnten nicht gespeichert werden. Bitte versuche es erneut."
+  "Your notification settings could not be saved. Please try again.": "Deine Benachrichtigungseinstellungen konnten nicht gespeichert werden. Bitte versuche es erneut.",
+  "You can't start a conversation with {{names}}. You can message people in your groups and people you've messaged before.": "Du kannst keine Unterhaltung mit {{names}} beginnen. Du kannst Personen in deinen Gruppen und Personen, denen du schon geschrieben hast, Nachrichten senden.",
+  "You can't start a conversation with some of these people. You can message people in your groups and people you've messaged before.": "Du kannst mit einigen dieser Personen keine Unterhaltung beginnen. Du kannst Personen in deinen Gruppen und Personen, denen du schon geschrieben hast, Nachrichten senden.",
+  "Your message could not be sent. Please try again.": "Deine Nachricht konnte nicht gesendet werden. Bitte versuche es erneut."
 }

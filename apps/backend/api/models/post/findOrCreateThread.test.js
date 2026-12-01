@@ -1,4 +1,4 @@
-import findOrCreateThread, { validateThreadData } from './findOrCreateThread'
+import findOrCreateThread, { validateThreadData, CANNOT_MESSAGE_PARTICIPANTS } from './findOrCreateThread'
 import factories from '../../../test/setup/factories'
 
 describe('findOrCreateThread', () => {
@@ -53,7 +53,29 @@ describe('validateThreadData', () => {
     } catch (error) {
       err = error
     }
-    expect(err.message).to.equal("Cannot message a participant who doesn't share a group")
+    expect(err.message).to.equal("You can't start a conversation with some of these people")
+    expect(err.extensions.code).to.equal(CANNOT_MESSAGE_PARTICIPANTS)
+    expect(err.extensions.participantIds).to.deep.equal([String(userNotInGroup.id)])
+  })
+
+  it('rejects a blocked participant even when they share a group', async () => {
+    const blocked = await factories.user().save()
+    await blocked.joinGroup(group)
+    await BlockedUser.create(user.id, blocked.id)
+    let err
+    try {
+      await validateThreadData(user.id, [userSharingGroup.id, blocked.id])
+    } catch (error) {
+      err = error
+    }
+    expect(err.extensions.participantIds).to.deep.equal([String(blocked.id)])
+  })
+
+  it('accepts a connection or a public profile outside the user\'s groups', async () => {
+    const connection = await factories.user().save()
+    const publicProfile = await factories.user({ is_profile_public: true }).save()
+    await UserConnection.create(user.id, connection.id, UserConnection.Type.MESSAGE)
+    expect(await validateThreadData(user.id, [connection.id, publicProfile.id])).to.equal(true)
   })
 
   it('returns true if user shares group with all participants', async () => {

@@ -3542,5 +3542,8 @@
   "Log in to change your notification settings": "Connectez-vous pour modifier vos paramètres de notification",
   "Your notification settings could not be loaded. Please try again later.": "Vos paramètres de notification n’ont pas pu être chargés. Veuillez réessayer plus tard.",
   "Your notification settings have been saved.": "Vos paramètres de notification ont été enregistrés.",
-  "Your notification settings could not be saved. Please try again.": "Vos paramètres de notification n’ont pas pu être enregistrés. Veuillez réessayer."
+  "Your notification settings could not be saved. Please try again.": "Vos paramètres de notification n’ont pas pu être enregistrés. Veuillez réessayer.",
+  "You can't start a conversation with {{names}}. You can message people in your groups and people you've messaged before.": "Vous ne pouvez pas démarrer une conversation avec {{names}}. Vous pouvez écrire aux personnes de vos groupes et à celles à qui vous avez déjà écrit.",
+  "You can't start a conversation with some of these people. You can message people in your groups and people you've messaged before.": "Vous ne pouvez pas démarrer une conversation avec certaines de ces personnes. Vous pouvez écrire aux personnes de vos groupes et à celles à qui vous avez déjà écrit.",
+  "Your message could not be sent. Please try again.": "Votre message n'a pas pu être envoyé. Veuillez réessayer."
 }
