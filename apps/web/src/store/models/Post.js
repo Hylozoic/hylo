@@ -118,7 +118,6 @@ Post.fields = {
   projectManagementLink: attr(),
   sortOrder: attr(),
   startsAt: attr(),
-  taskCategory: attr(), // Tasks only: 'todo' | 'active' | 'done', shared by every board the task is on
   taskPlacements: attr(), // Tasks only: [{ groupId, taskStatusId, statusName, statusCategory, position }] per group
   timezone: attr(),
   title: attr(),

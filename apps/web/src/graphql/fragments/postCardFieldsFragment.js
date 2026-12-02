@@ -42,7 +42,6 @@ export default function postCardFieldsFragment ({ includeGroups = true } = {}) {
     }
   }
   fulfilledAt
-  taskCategory
   taskPlacements {
     id
     groupId

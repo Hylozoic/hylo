@@ -21,7 +21,6 @@ export const postFieldsFragment = gql`
     isAnonymousVote
     isPublic
     fulfilledAt
-    taskCategory
     taskPlacements {
       id
       groupId

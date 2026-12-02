@@ -1118,7 +1118,6 @@ function presentBoardCard (post) {
     endTime: post.endTime || null,
     fulfilledAt: post.fulfilledAt || null,
     commentsTotal: post.commentsTotal || 0,
-    taskCategory: post.taskCategory,
     creator: post.creator ? { id: post.creator.id } : null,
     members: post.members || { items: [], total: 0, hasMore: false }
   }
@@ -1129,7 +1128,6 @@ function presentTaskState (post) {
   return {
     id: post.id,
     fulfilledAt: post.fulfilledAt || null,
-    taskCategory: post.taskCategory,
     taskPlacements: post.taskPlacements || []
   }
 }
@@ -1194,12 +1192,10 @@ function recordTaskEvent (seed, type, post, groupId, meta = {}) {
   })
 }
 
-/** A task is done when the column it is in is a 'done' column. */
-function setTaskCategory (post, category) {
-  const wasDone = post.taskCategory === 'done'
-  post.taskCategory = category
+/** A task is done (fulfilledAt set) when the column it is in is a 'done' column. */
+function setTaskDone (post, category) {
   if (category === 'done') {
-    if (!wasDone || !post.fulfilledAt) post.fulfilledAt = new Date().toISOString()
+    if (!post.fulfilledAt) post.fulfilledAt = new Date().toISOString()
   } else {
     post.fulfilledAt = null
   }
@@ -1222,7 +1218,7 @@ function placeTask (seed, post, groupId, status, index) {
   placement.statusCategory = status.category
   column.splice(at, 0, post)
   column.forEach((task, i) => { placementIn(task, groupId).position = i + 1 })
-  setTaskCategory(post, status.category)
+  setTaskDone(post, status.category)
 }
 
 function moveTask (seed, { postId, groupId, taskStatusId, index }) {
@@ -1231,7 +1227,7 @@ function moveTask (seed, { postId, groupId, taskStatusId, index }) {
   if (!status) throw new Error('Column not found')
   const before = placementIn(post, groupId)
   const fromStatusId = before?.taskStatusId
-  const wasDone = post.taskCategory === 'done'
+  const wasDone = !!post.fulfilledAt
   placeTask(seed, post, groupId, status, index)
   post.updatedAt = new Date().toISOString()
   if (String(fromStatusId) !== String(status.id)) {
@@ -1313,7 +1309,7 @@ function updateTaskStatus (seed, { id, name, category, order }) {
     const placement = placementIn(post, groupId)
     placement.statusName = status.name
     placement.statusCategory = status.category
-    setTaskCategory(post, status.category)
+    setTaskDone(post, status.category)
   }
   return presentTaskStatus(status)
 }

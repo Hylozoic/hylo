@@ -9,7 +9,6 @@ import { cn } from 'util/index'
 export const DEFAULT_PROJECT_COLUMNS = [
   { key: 'todo', name: 'To do', category: 'todo' },
   { key: 'active', name: 'In progress', category: 'active' },
-  { key: 'review', name: 'Ready for review', category: 'active' },
   { key: 'done', name: 'Complete', category: 'done' }
 ]
 

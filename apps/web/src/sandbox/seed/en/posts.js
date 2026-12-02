@@ -282,8 +282,8 @@ export function buildPosts (peopleById, meId) {
         }
       }),
       taskPost('simple-104', peopleById[sid('person', 'starter', '003')], SIMPLE_GROUP_ID, -86400 * 33, {
-        status: 2,
-        position: 1,
+        status: 1,
+        position: 3,
         assignees: [peopleById[sid('person', 'starter', '003')]],
         title: 'Oakland Life',
         details: '<p>Would you like to see the Oakland community more connected, informed and part of a shared local culture? Oakland Life is a working group that came out of the It Takes a Town Reset Workshop with the aim of doing just this. We have recently set up the Oakland Life events calendar and are working on a welcome pack and welcome events for new and old community members.</p><p>Comment below or send a message if you want to get involved.</p>',
@@ -313,14 +313,14 @@ export function buildPosts (peopleById, meId) {
       taskPost('simple-133', peopleById[sid('person', 'starter', '003')], SIMPLE_GROUP_ID, -86400 * 9, {
         title: 'Draft the Oakland Life welcome pack',
         details: '<p>A short welcome pack for new neighbours: who we are, the events calendar, and how to join in. First draft is ready for comments.</p>',
-        status: 2,
-        position: 2,
+        status: 1,
+        position: 4,
         assignees: [peopleById[sid('person', 'starter', '003')], peopleById[sid('person', 'starter', '002')]]
       }),
       taskPost('simple-134', peopleById[sid('person', 'starter', '001')], SIMPLE_GROUP_ID, -86400 * 12, {
         title: 'Order 100 fruit trees for Fenceline Fruit',
         details: '<p>Order placed with the nursery — a mix of citrus, fig and plum. Delivery is booked for the first planting day.</p>',
-        status: 3,
+        status: 2,
         position: 1,
         assignees: [peopleById[sid('person', 'starter', '001')]],
         completedOffset: -86400 * 2
@@ -732,7 +732,7 @@ function offerPost (num, creator, groupId, createdAtOffset, extras = {}) {
 
 /**
  * A task on its group's Tasks board. `status` is the index of the board column it sits in
- * (the default columns: 0 To do, 1 In progress, 2 Ready for review, 3 Complete) and
+ * (the default columns: 0 To do, 1 In progress, 2 Complete) and
  * `position` its place in that column, top first. `assignees` are the people on the task.
  */
 function taskPost (num, creator, groupId, createdAtOffset, extras = {}) {
@@ -742,7 +742,6 @@ function taskPost (num, creator, groupId, createdAtOffset, extras = {}) {
   return basePost(num, creator, groupId, createdAtOffset, 'task', {
     ...withoutPlace(rest),
     fields: {
-      taskCategory: column.category,
       taskPlacements: [{
         id: sid('task-placement', num),
         groupId,

@@ -264,7 +264,6 @@ posts: viewPosts(
     }
   }
   fulfilledAt
-  taskCategory
   taskPlacements {
     id
     groupId

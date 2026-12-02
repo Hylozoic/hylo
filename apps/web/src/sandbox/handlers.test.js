@@ -497,13 +497,12 @@ describe('sandbox GraphQL handlers', () => {
       expect(columns.map(c => [c.name, c.category, c.order])).toEqual([
         ['To do', 'todo', 0],
         ['In progress', 'active', 1],
-        ['Ready for review', 'active', 2],
-        ['Complete', 'done', 3]
+        ['Complete', 'done', 2]
       ])
       expect(titles(columns[0])).toEqual(['Oakland Twilight Markets', 'Side by Side', 'Confirm the gazebo and trestle tables for the market stall'])
-      expect(titles(columns[1])).toEqual(['Front Fence Free Food Share', 'Print flyers for the Twilight Markets'])
-      expect(columns.map(c => c.tasksTotal)).toEqual([3, 2, 2, 1])
-      expect(columns[3].tasks[0].fulfilledAt).toBeTruthy()
+      expect(titles(columns[1])).toEqual(['Front Fence Free Food Share', 'Print flyers for the Twilight Markets', 'Oakland Life', 'Draft the Oakland Life welcome pack'])
+      expect(columns.map(c => c.tasksTotal)).toEqual([3, 4, 1])
+      expect(columns[2].tasks[0].fulfilledAt).toBeTruthy()
       expect(columns[1].tasks[0].members.items.length).toBe(1)
 
       const seededTasks = Object.values(seed.posts.byId).filter(post => post.type === 'task')
@@ -519,7 +518,7 @@ describe('sandbox GraphQL handlers', () => {
         expect(placement.groupId).toBe(SIMPLE_GROUP_ID)
         expect(placement.statusName).toBe(status.name)
         expect(placement.statusCategory).toBe(status.category)
-        expect(post.taskCategory).toBe(status.category)
+        expect(Boolean(post.fulfilledAt)).toBe(status.category === 'done')
       }
     })
 
@@ -534,35 +533,35 @@ describe('sandbox GraphQL handlers', () => {
     it('shows only my tasks when asked for one assignee', () => {
       const mine = board(SIMPLE_GROUP_ID, ME_ID)
       expect(mine.flatMap(titles)).toEqual(['Print flyers for the Twilight Markets'])
-      expect(mine.map(c => c.tasksTotal)).toEqual([0, 1, 0, 0])
+      expect(mine.map(c => c.tasksTotal)).toEqual([0, 1, 0])
     })
 
     it('gives a group without seeded tasks an empty board with the default columns', () => {
       const columns = board(MAIN_GROUP_ID)
-      expect(columns.map(c => c.name)).toEqual(['To do', 'In progress', 'Ready for review', 'Complete'])
+      expect(columns.map(c => c.name)).toEqual(['To do', 'In progress', 'Complete'])
       expect(columns.flatMap(c => c.tasks)).toEqual([])
       const ids = [...columns, ...board()].map(c => c.id)
       expect(new Set(ids).size).toBe(ids.length)
     })
 
     it('moves a task to another column and keeps it there', () => {
-      const [todo, , review] = board()
+      const [todo, active] = board()
       const task = todo.tasks[0]
-      const moved = run(moveTask({ postId: task.id, groupId: SIMPLE_GROUP_ID, taskStatusId: review.id, index: 1 })).data.moveTask
+      const moved = run(moveTask({ postId: task.id, groupId: SIMPLE_GROUP_ID, taskStatusId: active.id, index: 1 })).data.moveTask
 
-      expect(moved.taskCategory).toBe('active')
-      expect(moved.taskPlacements[0]).toMatchObject({ taskStatusId: review.id, statusName: 'Ready for review', statusCategory: 'active' })
+      expect(moved.fulfilledAt).toBeNull()
+      expect(moved.taskPlacements[0]).toMatchObject({ taskStatusId: active.id, statusName: 'In progress', statusCategory: 'active' })
 
       const after = board()
       expect(titles(after[0])).not.toContain(task.title)
-      expect(titles(after[2])[1]).toBe(task.title)
-      expect(after[2].tasksTotal).toBe(3)
+      expect(titles(after[1])[1]).toBe(task.title)
+      expect(after[1].tasksTotal).toBe(5)
 
       // The opened post and the stream show the new status too
       const opened = handleGraphql({ query: 'query FetchPost ($id: ID) { post(id: $id) { id } }', variables: { id: task.id } }, seed).data.post
-      expect(opened.taskPlacements[0].statusName).toBe('Ready for review')
+      expect(opened.taskPlacements[0].statusName).toBe('In progress')
       const inStream = seed.posts.simpleGroupStream.find(post => post.id === task.id)
-      expect(inStream.taskPlacements[0].statusName).toBe('Ready for review')
+      expect(inStream.taskPlacements[0].statusName).toBe('In progress')
     })
 
     it('reorders within a column and puts a task with no index at the bottom', () => {
@@ -575,10 +574,9 @@ describe('sandbox GraphQL handlers', () => {
     })
 
     it('completes a task moved to a done column and reopens it when moved back', () => {
-      const [todo, , , done] = board()
+      const [todo, , done] = board()
       const task = todo.tasks[0]
       const completed = run(moveTask({ postId: task.id, groupId: SIMPLE_GROUP_ID, taskStatusId: done.id, index: 0 })).data.moveTask
-      expect(completed.taskCategory).toBe('done')
       expect(completed.fulfilledAt).toBeTruthy()
 
       const events = run(fetchTaskEvents(SIMPLE_GROUP_ID)).data.group.taskEvents
@@ -586,7 +584,6 @@ describe('sandbox GraphQL handlers', () => {
       expect(events[1]).toMatchObject({ meta: { toStatusName: 'Complete', toCategory: 'done' }, actor: { id: ME_ID }, post: { id: task.id } })
 
       const reopened = run(moveTask({ postId: task.id, groupId: SIMPLE_GROUP_ID, taskStatusId: todo.id })).data.moveTask
-      expect(reopened.taskCategory).toBe('todo')
       expect(reopened.fulfilledAt).toBeNull()
     })
 
@@ -599,11 +596,11 @@ describe('sandbox GraphQL handlers', () => {
     it('adds a task to the bottom of a column', () => {
       const [, active] = board()
       const created = run(createTask({ groupId: SIMPLE_GROUP_ID, title: 'Book the hall', taskStatusId: active.id })).data.createPost
-      expect(created).toMatchObject({ title: 'Book the hall', taskCategory: 'active', members: { items: [] } })
+      expect(created).toMatchObject({ title: 'Book the hall', fulfilledAt: null, members: { items: [] } })
 
       const after = board()[1]
       expect(titles(after).pop()).toBe('Book the hall')
-      expect(after.tasksTotal).toBe(3)
+      expect(after.tasksTotal).toBe(5)
       expect(seed.posts.byId[created.id].taskPlacements[0]).toMatchObject({ groupId: SIMPLE_GROUP_ID, taskStatusId: active.id, statusName: 'In progress' })
       expect(seed.posts.simpleGroupStream[0].id).toBe(created.id)
     })
@@ -628,17 +625,17 @@ describe('sandbox GraphQL handlers', () => {
 
     it('adds, renames, recategorises and reorders columns', () => {
       const added = run(createTaskStatus({ groupId: SIMPLE_GROUP_ID, name: 'Blocked' })).data.createTaskStatus
-      expect(added).toMatchObject({ name: 'Blocked', category: 'active', order: 4 })
+      expect(added).toMatchObject({ name: 'Blocked', category: 'active', order: 3 })
 
       const [todo] = board()
       run(updateTaskStatus({ id: todo.id, name: 'Backlog', category: 'active' }))
       const renamed = seed.posts.byId[todo.tasks[0].id]
       expect(renamed.taskPlacements[0]).toMatchObject({ statusName: 'Backlog', statusCategory: 'active' })
-      expect(renamed.taskCategory).toBe('active')
+      expect(renamed.fulfilledAt).toBeFalsy()
 
       run(updateTaskStatus({ id: added.id, order: 0 }))
       expect(board().map(c => [c.name, c.order])).toEqual([
-        ['Blocked', 0], ['Backlog', 1], ['In progress', 2], ['Ready for review', 3], ['Complete', 4]
+        ['Blocked', 0], ['Backlog', 1], ['In progress', 2], ['Complete', 3]
       ])
     })
 
@@ -647,16 +644,16 @@ describe('sandbox GraphQL handlers', () => {
       expect(run(deleteTaskStatus(active.id)).data.deleteTaskStatus).toEqual({ success: true })
 
       const after = board()
-      expect(after.map(c => c.name)).toEqual(['To do', 'Ready for review', 'Complete'])
-      expect(after.map(c => c.order)).toEqual([0, 1, 2])
+      expect(after.map(c => c.name)).toEqual(['To do', 'Complete'])
+      expect(after.map(c => c.order)).toEqual([0, 1])
       expect(titles(after[0])).toEqual([...titles(todo), ...titles(active)])
     })
 
     it('keeps the board\'s only done column', () => {
-      const done = board()[3]
+      const done = board()[2]
       expect(() => run(deleteTaskStatus(done.id))).toThrow()
       expect(() => run(updateTaskStatus({ id: done.id, category: 'active' }))).toThrow()
-      expect(board().length).toBe(4)
+      expect(board().length).toBe(3)
     })
   })
 })

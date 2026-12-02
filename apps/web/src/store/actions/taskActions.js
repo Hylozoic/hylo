@@ -16,7 +16,6 @@ import {
 const taskStatusFields = `
   id
   fulfilledAt
-  taskCategory
   taskPlacements {
     id
     groupId
@@ -141,7 +140,6 @@ const boardCardFields = `
   endTime
   fulfilledAt
   commentsTotal
-  taskCategory
   creator {
     id
   }

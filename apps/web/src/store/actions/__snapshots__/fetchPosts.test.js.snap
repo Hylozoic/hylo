@@ -89,7 +89,6 @@ posts: viewPosts(
     }
   }
   fulfilledAt
-  taskCategory
   taskPlacements {
     id
     groupId
@@ -367,7 +366,6 @@ posts(
     }
   }
   fulfilledAt
-  taskCategory
   taskPlacements {
     id
     groupId

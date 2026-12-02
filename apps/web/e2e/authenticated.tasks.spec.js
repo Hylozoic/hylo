@@ -117,7 +117,7 @@ test('kanban board: add tasks, drag one to another column, complete one, and edi
   const board = page.getByTestId('task-board')
   await expect(board).toBeVisible(uiTimeout)
   const column = name => board.locator(`[data-testid="task-column"][data-column-name="${name}"]`)
-  for (const name of ['To do', 'In progress', 'Ready for review', 'Complete']) {
+  for (const name of ['To do', 'In progress', 'Complete']) {
     await expect(column(name)).toBeVisible(uiTimeout)
   }
 
@@ -197,12 +197,12 @@ test('project space: create one with its own columns and land on its board', asy
   await expect(page.locator('h2', { hasText: /Create a new space in/ })).toBeVisible(uiTimeout)
   await page.getByTestId('space-type-project').click()
 
-  // The board's starting columns: the default four, with one replaced
+  // The board's starting columns: the default three, with one replaced
   const columnsEditor = page.getByTestId('project-columns')
-  await expect(columnsEditor.getByTestId('project-column-row')).toHaveCount(4, uiTimeout)
-  await columnsEditor.getByTestId('project-column-remove').nth(2).click()
+  await expect(columnsEditor.getByTestId('project-column-row')).toHaveCount(3, uiTimeout)
+  await columnsEditor.getByTestId('project-column-remove').nth(1).click()
   await columnsEditor.getByTestId('project-column-add').click()
-  await columnsEditor.getByTestId('project-column-name').nth(2).fill('Blocked')
+  await columnsEditor.getByTestId('project-column-name').nth(1).fill('Blocked')
   await page.getByPlaceholder('Space name').fill(name)
   await columnsEditor.scrollIntoViewIfNeeded()
   await screenshot(page, 'project-space-dialog')
@@ -215,7 +215,7 @@ test('project space: create one with its own columns and land on its board', asy
   const board = page.getByTestId('task-board')
   await expect(board).toBeVisible(uiTimeout)
   const names = async () => board.getByTestId('task-column').evaluateAll(els => els.map(el => el.getAttribute('data-column-name')))
-  await expect.poll(names, uiTimeout).toEqual(['To do', 'In progress', 'Blocked', 'Complete'])
+  await expect.poll(names, uiTimeout).toEqual(['To do', 'Blocked', 'Complete'])
   await expect(board.getByTestId('task-board-members')).toHaveText(/1 member/, uiTimeout)
   await screenshot(page, 'project-space-board')
 })

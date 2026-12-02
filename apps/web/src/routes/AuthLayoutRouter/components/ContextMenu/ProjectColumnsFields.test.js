@@ -3,9 +3,9 @@ import { defaultProjectColumns, projectColumnsForCreate, projectColumnsValid, pr
 const t = key => key
 
 describe('project starting columns', () => {
-  it('starts with the four default columns, ending in a done column', () => {
+  it('starts with the three default columns, ending in a done column', () => {
     const columns = defaultProjectColumns(t)
-    expect(columns.map(c => c.category)).toEqual(['todo', 'active', 'active', 'done'])
+    expect(columns.map(c => c.category)).toEqual(['todo', 'active', 'done'])
     expect(projectColumnsValid(columns)).toBe(true)
   })
 

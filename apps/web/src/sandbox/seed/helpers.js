@@ -131,7 +131,6 @@ export function sid (kind, ...rest) {
 export const DEFAULT_TASK_STATUSES = [
   { name: 'To do', category: 'todo' },
   { name: 'In progress', category: 'active' },
-  { name: 'Ready for review', category: 'active' },
   { name: 'Complete', category: 'done' }
 ]
 
