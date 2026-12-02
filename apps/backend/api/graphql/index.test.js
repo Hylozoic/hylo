@@ -272,7 +272,7 @@ describe('graphql request handler', () => {
       req.user = member
       ;({ executionResult } = await handler.inject({ document: query(refundedGroup.id), serverContext: { req, res } }))
       expect(executionResult.errors).to.be.undefined
-      expect(executionResult.data.group).to.deep.equal({ hasPro: false, proState: 'refunded', proBilling: null })
+      expect(executionResult.data.group).to.deep.equal({ hasPro: false, proState: 'refunded', proFeatures: { designedViews: false, recording: false }, proBilling: null })
     })
 
     it('has no billing for spaces, even for their stewards', async () => {
