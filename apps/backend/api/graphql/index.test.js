@@ -245,6 +245,36 @@ describe('graphql request handler', () => {
       expect(executionResult.data.group).to.deep.equal({ hasPro: true, proState: 'active', proFeatures: { designedViews: true, recording: false }, proBilling: null })
     })
 
+    it("shows the 'refunded' state to every member, and explains it on the Billing tab", async () => {
+      const refundedGroup = await factories.group().save()
+      await steward.joinGroup(refundedGroup, { assignAdministrator: true })
+      await member.joinGroup(refundedGroup)
+      await HyloProSubscription.forge({
+        group_id: refundedGroup.id,
+        source: 'stripe',
+        status: 'canceled',
+        interval: 'month',
+        stripe_subscription_id: 'sub_graphql_refunded',
+        stripe_customer_id: 'cus_graphql_refunded',
+        current_period_end: new Date('2099-01-01T00:00:00Z'),
+        ended_at: new Date(Date.now() - 60 * 1000),
+        refunded_at: new Date(Date.now() - 60 * 1000)
+      }).save()
+
+      req.session.userId = steward.id
+      req.user = steward
+      let { executionResult } = await handler.inject({ document: query(refundedGroup.id), serverContext: { req, res } })
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data.group).to.deep.include({ hasPro: false, proState: 'refunded' })
+      expect(executionResult.data.group.proBilling).to.deep.include({ hasPro: false, state: 'refunded', canUpgrade: true })
+
+      req.session.userId = member.id
+      req.user = member
+      ;({ executionResult } = await handler.inject({ document: query(refundedGroup.id), serverContext: { req, res } }))
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data.group).to.deep.equal({ hasPro: false, proState: 'refunded', proBilling: null })
+    })
+
     it('has no billing for spaces, even for their stewards', async () => {
       const space = await factories.group({ type: 'space', parent_id: proGroup.id }).save()
       await steward.joinGroup(space, { assignAdministrator: true })

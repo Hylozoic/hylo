@@ -62,6 +62,9 @@ const STRIPE_GRACE_MS = STRIPE_GRACE_DAYS * 24 * 60 * 60 * 1000
  * - grace: the renewal payment failed less than STRIPE_GRACE_DAYS ago and Stripe is retrying.
  *   Pro features keep working, but monthly limits don't start afresh until the group pays again,
  *   and stewards are asked to update their payment method.
+ * - refunded: the payment for the group's most recent subscription was refunded in full
+ *   (refunded_at), which also cancelled it, and nothing else gives Pro. Pro stops at once, and what
+ *   the group made with Pro is hidden (not deleted) until it has Pro again.
  * - lapsed: the group had Pro and no longer does. What it made with Pro stays (a theme, designed
  *   views...), but it can't be changed with Pro features any more.
  * - none: the group never had Pro.
@@ -69,9 +72,10 @@ const STRIPE_GRACE_MS = STRIPE_GRACE_DAYS * 24 * 60 * 60 * 1000
 const PRO_STATE_ACTIVE = 'active'
 const PRO_STATE_CANCELLED = 'cancelled'
 const PRO_STATE_GRACE = 'grace'
+const PRO_STATE_REFUNDED = 'refunded'
 const PRO_STATE_LAPSED = 'lapsed'
 const PRO_STATE_NONE = 'none'
-const PRO_STATES = [PRO_STATE_ACTIVE, PRO_STATE_CANCELLED, PRO_STATE_GRACE, PRO_STATE_LAPSED, PRO_STATE_NONE]
+const PRO_STATES = [PRO_STATE_ACTIVE, PRO_STATE_CANCELLED, PRO_STATE_GRACE, PRO_STATE_REFUNDED, PRO_STATE_LAPSED, PRO_STATE_NONE]
 // States in which Pro features work (and hasPro is true)
 const PRO_FEATURE_STATES = [PRO_STATE_ACTIVE, PRO_STATE_CANCELLED, PRO_STATE_GRACE]
 // States in which a monthly limit or allowance may start a new month. Not 'grace': usage keeps
@@ -139,10 +143,13 @@ function effectiveTier (rows, now = new Date()) {
  *   until the period is over, so it keeps Pro until then. The period checks cover a missed
  *   customer.subscription.deleted (or a missed renewal, which re-syncs on the next Checkout attempt).
  * - manual: status active and expires_at unset or in the future.
+ *
+ * A row whose payment was refunded in full (refunded_at set) never grants Pro.
  */
 function isActive (row, now = new Date()) {
   if (!row) return false
   const attrs = attrsOf(row)
+  if (attrs.refunded_at) return false
   const nowTime = toDate(now).getTime()
   const passed = value => {
     const date = toDate(value)
@@ -198,12 +205,21 @@ function everGavePro (row) {
   return !NEVER_PAID_STRIPE_STATUSES.includes(attrs.status)
 }
 
+// Newest first by created_at, then id (rows without either sort last)
+function newestFirst (a, b) {
+  const time = row => toDate(attrsOf(row).created_at)?.getTime() ?? -Infinity
+  const byTime = time(b) - time(a)
+  if (byTime !== 0) return byTime
+  return Number(attrsOf(b).id || 0) - Number(attrsOf(a).id || 0)
+}
+
 /**
  * A group's Pro state at `now` from all of its rows (models or plain objects): 'active' if any row
  * gives Pro outright, neither in grace nor set to cancel (so a grant covers a failed payment or a
  * cancellation), else 'cancelled' if a subscription giving Pro is set to cancel (even if it is also
- * past_due), else 'grace' if a past_due subscription is in its grace period, else 'lapsed' if any
- * row ever gave Pro, else 'none'. See PRO_STATES.
+ * past_due), else 'grace' if a past_due subscription is in its grace period. With no row giving Pro:
+ * 'refunded' if the most recent row that ever gave Pro was refunded (refunded_at), else 'lapsed' if
+ * any row ever gave Pro, else 'none'. See PRO_STATES.
  */
 function proState (rows, now = new Date()) {
   const list = rows || []
@@ -211,8 +227,9 @@ function proState (rows, now = new Date()) {
   if (giving.some(row => !isInGrace(row, now) && !isCancelling(row, now))) return PRO_STATE_ACTIVE
   if (giving.some(row => isCancelling(row, now))) return PRO_STATE_CANCELLED
   if (giving.length > 0) return PRO_STATE_GRACE
-  if (list.some(everGavePro)) return PRO_STATE_LAPSED
-  return PRO_STATE_NONE
+  const gave = list.filter(everGavePro).sort(newestFirst)
+  if (gave.length === 0) return PRO_STATE_NONE
+  return attrsOf(gave[0]).refunded_at ? PRO_STATE_REFUNDED : PRO_STATE_LAPSED
 }
 
 // Whether Pro features work in a state ('active', 'cancelled' or 'grace')
@@ -241,9 +258,11 @@ function isOpenStripeSubscription (row, now = new Date()) {
 /**
  * Restricts a knex query to rows that grant Pro at `now` — the SQL version of isActive. A row set to
  * cancel ('cancelled') still grants Pro until its cancel_at or current_period_end, with no grace after.
+ * A refunded row (refunded_at) never grants Pro.
  */
 function whereActive (q, now = new Date()) {
   const graceStart = new Date(toDate(now).getTime() - STRIPE_GRACE_MS)
+  q.whereNull('refunded_at')
   q.where(function () {
     this.where(function () {
       this.where('source', SOURCE_MANUAL)
@@ -323,6 +342,7 @@ module.exports = bookshelf.Model.extend({
   PRO_STATE_ACTIVE,
   PRO_STATE_CANCELLED,
   PRO_STATE_GRACE,
+  PRO_STATE_REFUNDED,
   PRO_STATE_LAPSED,
   PRO_STATE_NONE,
   PRO_STATES,
@@ -355,8 +375,8 @@ module.exports = bookshelf.Model.extend({
   groupProState: async function (groupId, now = new Date()) {
     const rows = await bookshelf.knex('hylo_pro_subscriptions')
       .where('group_id', groupId)
-      .select('source', 'status', 'expires_at', 'current_period_start', 'current_period_end',
-        'cancel_at_period_end', 'cancel_at', 'ended_at')
+      .select('id', 'source', 'status', 'expires_at', 'current_period_start', 'current_period_end',
+        'cancel_at_period_end', 'cancel_at', 'ended_at', 'refunded_at', 'created_at')
     return proState(rows, now)
   },
 
