@@ -1,5 +1,9 @@
 # Hylo - Claude Code Project Guide
 
+How product decisions reach code (Briefs, `/ask` and `/decide`, spec updates in each PR) is in AGENTS.md, which Cursor reads too:
+
+@AGENTS.md
+
 ## Project Structure
 
 Monorepo with Yarn workspaces:
@@ -59,9 +63,11 @@ git checkout -b <issue-number>-short-description
 ```
 
 ### 3. Implement the changes
+- Read the Brief's `## Questions & decisions` first: decided items are binding, and open blocking ones stop the work (see AGENTS.md)
 - Read relevant code before modifying
 - Follow existing patterns and conventions
 - Keep changes focused on the ticket scope
+- Update `docs/spec/<area>.md` (and `docs/guide/` when users will notice) in the same PR
 
 ### 4. Test your work
 
@@ -93,6 +99,7 @@ cd apps/web && yarn build
 ### 5. Create the PR
 - PRs target `dev` branch
 - Link the issue in the PR body (`Closes #NUMBER`)
+- List `Decisions:` and `Defaults used:` by ID (`#1234/Q2`) in the PR body
 - Include Playwright screenshots for visual/UI changes
 - Include a test plan describing what was verified
 
@@ -139,6 +146,7 @@ For working through the backlog autonomously (investigate → fix → PR):
 - Scoped to a single component/area
 - Fix is deterministic (broken → correct)
 - Does NOT require: design mockups, product decisions, mobile-native debugging, or multi-system coordination
+- For features: a Brief whose `## Questions & decisions` has no `[open, blocking]` items (product decisions already made there are fine)
 
 ### Confidence levels:
 - **High** — clear bug, can fix and verify with screenshots
