@@ -1825,6 +1825,7 @@ CREATE TABLE public.hylo_pro_subscriptions (
     note text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    refunded_at timestamp with time zone,
     tier character varying(16) DEFAULT 'pro'::character varying NOT NULL,
     features jsonb,
     amount integer,

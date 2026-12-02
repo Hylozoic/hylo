@@ -1307,7 +1307,8 @@ export default function makeModels (userId, isAdmin, apiClient) {
         proState: async g => {
           const state = await g.proState()
           // A failed payment or a cancellation is the group's billing business: only stewards with
-          // Administration see 'grace' or 'cancelled'; to others Pro is simply on
+          // Administration see 'grace' or 'cancelled'; to others Pro is simply on. Everyone sees 'refunded',
+          // 'lapsed' and 'none', so Pro additions can be hidden for all
           if (![HyloProSubscription.PRO_STATE_GRACE, HyloProSubscription.PRO_STATE_CANCELLED].includes(state)) return state
           return userId && await GroupMembership.hasResponsibility(userId, g, Responsibility.constants.RESP_ADMINISTRATION)
             ? state

@@ -28,7 +28,8 @@
  *   Connect refund/dispute rows that drive groups' dispute-rate alerts. A refund counts the same
  *   whoever made it (Hylo staff or the Stripe dashboard), and only a full refund counts as the
  *   payment being refunded (isFullRefund). A full refund also cancels the subscription the charge
- *   paid for, straight away (cancelRefundedSubscription); a partial refund is only logged.
+ *   paid for, straight away, and marks it refunded (refunded_at: Pro state 'refunded', see
+ *   cancelRefundedSubscription); a partial refund is only logged.
  */
 
 const Stripe = require('stripe')
@@ -274,6 +275,12 @@ async function chargeSubscriptionId (charge) {
     if (subscription) return subscription
   }
   return null
+}
+
+// When a charge was refunded in full: its newest refund's time, or now
+function refundedAt (charge) {
+  const created = charge.refunds?.data?.[0]?.created
+  return created ? new Date(created * 1000) : new Date()
 }
 
 function billingUrl (group) {
@@ -688,7 +695,9 @@ module.exports = {
     const refunds = charge.refunds?.data || []
     const full = isFullRefund(charge)
     console.log(`Hylo Pro: charge ${charge.id} (group ${groupId}) ${full ? 'refunded in full' : `partially refunded (${charge.amount_refunded} of ${charge.amount}), logged only`}`)
-    const row = await upsertStripeLog({
+    // A full refund ends the subscription it paid for (cancelled and marked refunded) before it is logged
+    const ended = full ? await this.cancelRefundedSubscription(charge, { customerId, transacting }) : null
+    return upsertStripeLog({
       group_id: groupId,
       log_type: LOG_TYPE_REFUND,
       external_id: charge.id,
@@ -702,22 +711,26 @@ module.exports = {
         stripe_customer_id: customerId,
         charge_amount: charge.amount,
         full_refund: full,
-        refund_ids: refunds.map(refund => refund.id)
+        refund_ids: refunds.map(refund => refund.id),
+        // For a full refund: the Pro subscription it ended (null if it paid for none). resyncRefunds
+        // re-checks a full refund logged without this key.
+        ...(full ? { subscription_id: ended?.subscriptionId || null } : {})
       }
     }, { transacting })
-    if (full) await this.cancelRefundedSubscription(charge, { customerId, transacting })
-    return row
   },
 
   /**
-   * Cancels, immediately, the Pro subscription a fully refunded charge paid for, and syncs its row.
-   * A full refund ends Pro whoever made it (Hylo staff or the Stripe dashboard), and whichever of
-   * the subscription's payments it was. Safe to repeat (webhook retries, the hourly re-sync, a staff
-   * cancel at the same moment): a subscription that is already over is only synced, and a cancel
-   * that fails because the subscription has just ended counts as done. Does nothing for a charge
-   * that paid for no subscription, or a subscription that isn't this customer's Pro subscription.
+   * Cancels, immediately, the Pro subscription a fully refunded charge paid for, syncs its row, and
+   * marks the row refunded (refunded_at, Pro state 'refunded'), so Pro stops at once and stays off
+   * until the group subscribes again. A full refund ends Pro whoever made it (Hylo staff or the
+   * Stripe dashboard), and whichever of the subscription's payments it was. Safe to repeat (webhook
+   * retries, the hourly re-sync, a staff cancel at the same moment): a subscription that is already
+   * over is only synced, a cancel that fails because the subscription has just ended counts as done,
+   * and refunded_at keeps its first value. Does nothing for a charge that paid for no subscription,
+   * or a subscription that isn't this customer's Pro subscription.
    *
-   * @returns {Promise<HyloProSubscription|null>} the synced row, or null if there was nothing to cancel
+   * @returns {Promise<{ subscriptionId: string, subscription: HyloProSubscription }|null>} the
+   *   subscription ended and its synced row, or null if there was nothing to end
    */
   async cancelRefundedSubscription (charge, { customerId = idOf(charge.customer), transacting } = {}) {
     const subscriptionId = await chargeSubscriptionId(charge)
@@ -742,7 +755,13 @@ module.exports = {
           if (!isOver(subscription)) throw error
         }
       }
-      return this.syncSubscription(subscription, { transacting: trx })
+      const row = await this.syncSubscription(subscription, { transacting: trx })
+      if (!row) return null
+      if (!row.get('refunded_at')) {
+        await trx('hylo_pro_subscriptions').where({ id: row.id }).whereNull('refunded_at').update({ refunded_at: refundedAt(charge), updated_at: new Date() })
+        await row.refresh({ transacting: trx })
+      }
+      return { subscriptionId, subscription: row }
     }, { transacting })
   },
 
@@ -844,7 +863,9 @@ module.exports = {
    * Recovers refunds of one group's Pro payments whose charge.refunded webhook was missed (see
    * resyncSubscriptions). Lists the customer's charges (the customer is only used for Pro) and, for
    * each refunded one whose hylo_pro_refund row is missing or out of date, re-reads it and records it
-   * as the webhook would (syncRefundById), which also cancels the subscription of a full refund.
+   * as the webhook would (syncRefundById), which also cancels the subscription of a full refund and
+   * marks it refunded. A full refund logged before that was done (no metadata.subscription_id) is
+   * recorded again, so the re-sync fills in refunded_at for it.
    * Returns how many refunds were recorded or updated.
    */
   async resyncRefunds ({ group_id: groupId, stripe_customer_id: customerId }) {
@@ -855,14 +876,17 @@ module.exports = {
     const logged = await bookshelf.knex('stripe_logs')
       .where({ log_type: LOG_TYPE_REFUND, group_id: groupId })
       .whereIn('external_id', refunded.map(charge => charge.id))
-      .select('external_id', 'amount', 'status')
+      .select('external_id', 'amount', 'status', 'metadata')
     const loggedById = new Map(logged.map(row => [row.external_id, row]))
 
     let recorded = 0
     for (const charge of refunded) {
       const row = loggedById.get(charge.id)
-      const status = isFullRefund(charge) ? 'refunded' : 'partially_refunded'
-      if (row && Number(row.amount) === charge.amount_refunded && row.status === status) continue
+      const full = isFullRefund(charge)
+      const status = full ? 'refunded' : 'partially_refunded'
+      // A full refund logged before it ended its subscription (no subscription_id) is done again
+      const ended = !full || Object.prototype.hasOwnProperty.call(row?.metadata || {}, 'subscription_id')
+      if (row && Number(row.amount) === charge.amount_refunded && row.status === status && ended) continue
       if (await this.syncRefundById(charge.id)) recorded++
     }
     return recorded

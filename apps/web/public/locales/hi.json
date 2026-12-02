@@ -3572,6 +3572,7 @@
   "Pro access until {{date}}": "{{date}} तक Pro एक्सेस",
   "No end date": "कोई समाप्ति तिथि नहीं",
   "Your Hylo Pro subscription ended on {{date}}.": "आपकी Hylo Pro सदस्यता {{date}} को समाप्त हो गई।",
+  "This group's Hylo Pro subscription was refunded, so it has ended and Pro features are off. Anything made with Pro features is hidden, not deleted, and comes back if the group subscribes again.": "इस समूह की Hylo Pro सदस्यता का पैसा वापस कर दिया गया, इसलिए यह समाप्त हो गई है और Pro सुविधाएँ बंद हैं। Pro सुविधाओं से बनाई गई हर चीज़ छिपी हुई है, हटाई नहीं गई है, और समूह के फिर से सदस्यता लेने पर वापस आ जाएगी।",
   "Upgrade monthly": "मासिक अपग्रेड करें",
   "Upgrade yearly": "वार्षिक अपग्रेड करें",
   "{{price}}/month": "{{price}}/माह",

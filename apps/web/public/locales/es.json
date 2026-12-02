@@ -3580,6 +3580,7 @@
   "Pro access until {{date}}": "Acceso Pro hasta el {{date}}",
   "No end date": "Sin fecha de finalización",
   "Your Hylo Pro subscription ended on {{date}}.": "Tu suscripción a Hylo Pro terminó el {{date}}.",
+  "This group's Hylo Pro subscription was refunded, so it has ended and Pro features are off. Anything made with Pro features is hidden, not deleted, and comes back if the group subscribes again.": "La suscripción a Hylo Pro de este grupo fue reembolsada, así que ha terminado y las funciones Pro están desactivadas. Todo lo creado con funciones Pro está oculto, no eliminado, y volverá si el grupo se suscribe de nuevo.",
   "Upgrade monthly": "Mejorar con pago mensual",
   "Upgrade yearly": "Mejorar con pago anual",
   "{{price}}/month": "{{price}}/mes",
