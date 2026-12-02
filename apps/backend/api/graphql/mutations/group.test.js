@@ -841,6 +841,28 @@ describe('mutations/group', () => {
         expect(await savedSettings()).to.not.have.property('theme')
       })
 
+      it('keeps a refunded group\'s theme (hidden on the web) and lets it be removed, but refuses changes', async () => {
+        await updateGroupTheme(admin.id, group.id, theme)
+        await removePro()
+        await HyloProSubscription.forge({
+          group_id: group.id,
+          source: 'stripe',
+          status: 'canceled',
+          stripe_subscription_id: 'sub_theme_refunded',
+          ended_at: new Date(Date.now() - 86400000),
+          refunded_at: new Date(Date.now() - 86400000)
+        }).save()
+        expect(await group.proState()).to.equal('refunded')
+        expect((await savedSettings()).theme).to.deep.equal(theme)
+
+        const error = await updateGroupTheme(admin.id, group.id, { light: { background: '1 2% 3%' } }).catch(err => err)
+        expect(error.extensions).to.deep.include({ code: 'HYLO_PRO_REQUIRED', feature: 'groupThemes' })
+        expect((await savedSettings()).theme).to.deep.equal(theme)
+
+        await updateGroupTheme(admin.id, group.id, null)
+        expect(await savedSettings()).to.not.have.property('theme')
+      })
+
       it('still lets a group in its payment grace period save a theme', async () => {
         await removePro()
         await HyloProSubscription.forge({

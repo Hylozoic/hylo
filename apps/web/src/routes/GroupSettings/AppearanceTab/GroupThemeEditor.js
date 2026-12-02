@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CornerDownRight, Sparkles } from 'lucide-react'
 import useAppearance from 'hooks/useAppearance'
-import useProFeature from 'hooks/useProFeature'
+import useProFeature, { proAdditionsHidden } from 'hooks/useProFeature'
 import getMe from 'store/selectors/getMe'
 import { isHyloProEnabled } from 'config/featureFlags'
 import { groupUrl } from '@hylo/navigation'
@@ -309,9 +309,11 @@ export default function GroupThemeEditor ({ group }) {
           <div>
             <p className='m-0 font-bold'>{t('Group themes are part of Hylo Pro')}</p>
             <p className='m-0 text-foreground/70'>
-              {saved
-                ? t("This group's theme stays as it is. To change it, the group needs Hylo Pro. You can still try changes here, or reset to Hylo's default look.")
-                : t('You can try colors, fonts and corners here and preview them. To save a theme, the group needs Hylo Pro.')}
+              {saved && proAdditionsHidden(group)
+                ? t("This group's Hylo Pro was refunded, so its theme is hidden. It isn't deleted and comes back if the group subscribes again. You can still try changes here, or reset to Hylo's default look.")
+                : saved
+                  ? t("This group's theme stays as it is. To change it, the group needs Hylo Pro. You can still try changes here, or reset to Hylo's default look.")
+                  : t('You can try colors, fonts and corners here and preview them. To save a theme, the group needs Hylo Pro.')}
             </p>
             {hyloProEnabled && (
               <Link to={groupUrl(group.slug, 'settings/billing')} className='inline-block mt-1 font-bold text-accent underline'>

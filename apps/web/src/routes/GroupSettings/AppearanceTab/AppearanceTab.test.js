@@ -238,6 +238,14 @@ describe('AppearanceTab group theme editor', () => {
       expect(mockDispatch.mock.calls[0][0].graphql.variables).toEqual({ groupId: '42', theme: null })
     })
 
+    it('says the theme is hidden, not deleted, after a refund, and still lets it be reset', async () => {
+      renderTab(savedTheme, { hasGroupThemes: false, proState: 'refunded' })
+      expect(screen.getByTestId('group-theme-pro-notice')).toHaveTextContent("This group's Hylo Pro was refunded, so its theme is hidden. It isn't deleted")
+      fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
+      await waitFor(() => expect(mockDispatch).toHaveBeenCalled())
+      expect(mockDispatch.mock.calls[0][0].graphql.variables).toEqual({ groupId: '42', theme: null })
+    })
+
     it('keeps the feature for a group whose subscription is set to cancel', () => {
       renderTab(savedTheme, { hasGroupThemes: true, proState: 'cancelled' })
       expect(screen.queryByTestId('group-theme-pro-notice')).toBeNull()

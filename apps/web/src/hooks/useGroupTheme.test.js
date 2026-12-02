@@ -49,6 +49,18 @@ describe('useGroupTheme', () => {
     expect(document.body.style.getPropertyValue('--radius')).toEqual('0.875rem')
   })
 
+  it('hides the theme after a refund of the group\'s Hylo Pro, and shows it again with Pro', () => {
+    const { result, rerender } = renderHook(({ group }) => useGroupTheme(group), { initialProps: { group: { ...themedGroup, proState: 'refunded' } } })
+    expect(result.current.hasGroupTheme).toBe(false)
+    expect(document.body.style.getPropertyValue('--background')).toEqual('')
+
+    // A lapse keeps it on show
+    rerender({ group: { ...themedGroup, proState: 'lapsed' } })
+    expect(result.current.hasGroupTheme).toBe(true)
+    rerender({ group: { ...themedGroup, proState: 'active' } })
+    expect(document.body.style.getPropertyValue('--background')).toEqual('150 22% 88%')
+  })
+
   it("gives the global nav the viewer's own theme back", () => {
     const { result } = renderHook(() => useGroupTheme(themedGroup))
     expect(result.current.globalNavStyle['--background']).toEqual(themes.forest.light.background)

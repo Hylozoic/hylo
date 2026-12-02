@@ -4,9 +4,12 @@ import useAppearance from 'hooks/useAppearance'
 import getMe from 'store/selectors/getMe'
 import { getAppearanceFromSettings } from 'util/appearance'
 import { appThemeCssVars, groupThemeCssVars, loadGroupThemeFonts } from 'util/groupTheme'
+import { proAdditionsHidden } from 'hooks/useProFeature'
 
 /**
  * Applies a group's theme (group.settings.theme) while that group is on screen.
+ * After a full refund of its Hylo Pro (proState 'refunded') the theme is hidden, not
+ * deleted, and comes back when the group has Pro again.
  *
  * The group's tokens are set on <body>, so the group menu, the main column and
  * anything rendered in a portal (dialogs, popovers, dropdowns) all pick them up.
@@ -24,7 +27,7 @@ export default function useGroupTheme (group) {
   const { effectiveColorScheme } = useAppearance()
 
   // Settings objects are replaced on every fetch, so key the memo on the content
-  const themeKey = JSON.stringify(group?.settings?.theme || null)
+  const themeKey = JSON.stringify((!proAdditionsHidden(group) && group?.settings?.theme) || null)
 
   const groupVars = useMemo(
     () => groupThemeCssVars(JSON.parse(themeKey), effectiveColorScheme),
