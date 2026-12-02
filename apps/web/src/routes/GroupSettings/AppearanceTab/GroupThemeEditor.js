@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Sparkles } from 'lucide-react'
+import { AlertTriangle, CornerDownRight, Sparkles } from 'lucide-react'
 import useAppearance from 'hooks/useAppearance'
 import useProFeature from 'hooks/useProFeature'
 import getMe from 'store/selectors/getMe'
@@ -25,6 +25,7 @@ import {
   COLOR_SCHEMES,
   DEFAULT_BORDER_WIDTH_OPTION,
   DEFAULT_RADIUS_OPTION,
+  MUTED_TEXT_SOURCE_ROLES,
   PRESET_NAMES,
   RADIUS_OPTIONS,
   THEME_ROLES,
@@ -32,6 +33,7 @@ import {
   compactTheme,
   draftFromSavedTheme,
   getContrastIssues,
+  getMutedTextColor,
   getRoleColors,
   hexToHslTriple,
   hslTripleToHex,
@@ -78,6 +80,16 @@ const FONT_FIELDS = [
   { key: 'fontBody', label: 'Body font', defaultLabel: 'Default (Onest)' }
 ]
 
+// Why the muted text color just changed, by the role the steward edited
+const MUTED_TEXT_CHANGE_MESSAGES = {
+  text: 'Updated with your text color, so muted text stays readable',
+  background: 'Updated with your background color, so muted text stays readable',
+  card: 'Updated with your card color, so muted text stays readable'
+}
+
+// How long the muted text swatch stays highlighted after it changes
+export const MUTED_TEXT_HIGHLIGHT_MS = 2500
+
 const PRESET_SWATCHES = ['background', 'card', 'primary', 'accent', 'selected']
 
 function swatchColor (triple) {
@@ -108,6 +120,41 @@ function ContrastWarning ({ issue }) {
 }
 
 /**
+ * The muted text color, shown under the text role. It is derived, so it is a
+ * swatch and not an input. `change` says which role edit last moved it.
+ */
+function DerivedMutedText ({ color, change, highlighted }) {
+  const { t } = useTranslation()
+  const hex = hslTripleToHex(color)
+  return (
+    <div className='mt-2 ml-4 flex items-start gap-2' data-testid='group-theme-derived-muted-text'>
+      <CornerDownRight className='h-4 w-4 mt-2 shrink-0 text-foreground-muted' aria-hidden='true' />
+      <span
+        className={cn(
+          'mt-0.5 inline-block h-7 w-10 shrink-0 rounded border border-foreground/20 motion-safe:transition-shadow motion-safe:duration-500',
+          highlighted && 'ring-2 ring-offset-2 ring-offset-background ring-focus'
+        )}
+        style={{ backgroundColor: swatchColor(color) }}
+        data-testid='group-theme-derived-muted-text-swatch'
+        data-highlighted={highlighted ? 'true' : 'false'}
+        aria-hidden='true'
+      />
+      <div className='flex flex-col'>
+        <span className='text-sm font-medium'>
+          {t('Muted text')} <span className='font-mono text-xs text-foreground-muted' data-testid='group-theme-derived-muted-text-hex'>{hex}</span>
+        </span>
+        <span className='text-xs text-foreground-muted'>
+          {t('Worked out from your text and background colors to stay readable. It changes when they do.')}
+        </span>
+        <span role='status' aria-live='polite' className='text-xs font-medium text-foreground' data-testid='group-theme-derived-muted-text-change'>
+          {change ? t(MUTED_TEXT_CHANGE_MESSAGES[change.role]) : ''}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/**
  * Lets a steward pick, preview and save the group's theme (group.settings.theme).
  */
 export default function GroupThemeEditor ({ group }) {
@@ -132,11 +179,22 @@ export default function GroupThemeEditor ({ group }) {
   const [override, setOverride] = useState(false)
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState(null)
+  // The last role edit that changed the muted text color: { role, scheme, id }
+  const [mutedTextChange, setMutedTextChange] = useState(null)
+  const [mutedTextHighlighted, setMutedTextHighlighted] = useState(false)
+
+  useEffect(() => {
+    setMutedTextHighlighted(!!mutedTextChange)
+    if (!mutedTextChange) return
+    const timer = setTimeout(() => setMutedTextHighlighted(false), MUTED_TEXT_HIGHLIGHT_MS)
+    return () => clearTimeout(timer)
+  }, [mutedTextChange?.id])
 
   // A new saved theme (after saving, or a refetch that changed it) starts a fresh draft
   useEffect(() => {
     setDraft(draftFromSavedTheme(saved))
     setOverride(false)
+    setMutedTextChange(null)
   }, [savedKey])
 
   const [fontFamilies, setFontFamilies] = useState([])
@@ -181,9 +239,20 @@ export default function GroupThemeEditor ({ group }) {
   const otherScheme = scheme === 'light' ? 'dark' : 'light'
   const schemeLabel = value => value === 'dark' ? t('Dark') : t('Light')
 
-  const edit = nextDraft => {
+  // Any edit other than a role color clears the "muted text updated" note
+  const edit = (nextDraft, { keepMutedTextChange = false } = {}) => {
     setDraft(nextDraft)
     setStatus(null)
+    if (!keepMutedTextChange) setMutedTextChange(null)
+  }
+
+  const mutedTextColor = getMutedTextColor(draft, scheme)
+
+  const editRoleColor = (role, triple) => {
+    const nextDraft = setRoleColor(draft, scheme, role, triple)
+    const moved = MUTED_TEXT_SOURCE_ROLES.includes(role) && getMutedTextColor(nextDraft, scheme) !== mutedTextColor
+    edit(nextDraft, { keepMutedTextChange: true })
+    if (moved) setMutedTextChange(change => ({ role, scheme, id: (change?.id || 0) + 1 }))
   }
 
   const save = async theme => {
@@ -323,7 +392,7 @@ export default function GroupThemeEditor ({ group }) {
                     value={hslTripleToHex(roleColors[role]) || '#000000'}
                     onChange={e => {
                       const triple = hexToHslTriple(e.target.value)
-                      if (triple) edit(setRoleColor(draft, scheme, role, triple))
+                      if (triple) editRoleColor(role, triple)
                     }}
                     className='h-9 w-12 cursor-pointer rounded border border-foreground/20 bg-transparent p-0.5'
                   />
@@ -335,6 +404,13 @@ export default function GroupThemeEditor ({ group }) {
                 {issuesByRole(role).map(issue => (
                   <ContrastWarning key={`${issue.text}-${issue.surface}`} issue={issue} />
                 ))}
+                {role === 'text' && (
+                  <DerivedMutedText
+                    color={mutedTextColor}
+                    change={mutedTextChange?.scheme === scheme ? mutedTextChange : null}
+                    highlighted={mutedTextHighlighted && mutedTextChange?.scheme === scheme}
+                  />
+                )}
               </div>
             )
           })}

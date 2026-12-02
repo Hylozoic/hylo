@@ -4,7 +4,9 @@ import { isHyloProEnabled } from 'config/featureFlags'
 import { UPDATE_GROUP_THEME } from 'store/actions/updateGroupTheme'
 import { IMPORT_GROUP_THEME_FROM_URL } from 'store/actions/importGroupThemeFromUrl'
 import { themes, defaultTheme } from '../../../themes'
-import { presetToDraft, prepareThemeForSave } from 'util/groupThemeEditor'
+import { getMutedTextColor, hexToHslTriple, hslTripleToHex, presetToDraft, prepareThemeForSave, setRoleColor } from 'util/groupThemeEditor'
+import { act } from 'react-dom/test-utils'
+import { MUTED_TEXT_HIGHLIGHT_MS } from './GroupThemeEditor'
 import { PREVIEW_STYLE_ID } from './useGroupThemePreview'
 import getMe from 'store/selectors/getMe'
 import AppearanceTab from './AppearanceTab'
@@ -270,6 +272,63 @@ describe('AppearanceTab group theme editor', () => {
     renderTab()
     fireEvent.change(screen.getByLabelText(/Background/), { target: { value: '#ff0000' } })
     expect(previewStyle().textContent).toContain('--background: 0 100% 50% !important')
+  })
+
+  describe('derived muted text color', () => {
+    const mutedText = () => screen.getByTestId('group-theme-derived-muted-text')
+    const mutedHex = () => screen.getByTestId('group-theme-derived-muted-text-hex').textContent
+    const mutedChange = () => screen.getByTestId('group-theme-derived-muted-text-change')
+    const swatchHighlighted = () => screen.getByTestId('group-theme-derived-muted-text-swatch').dataset.highlighted
+
+    afterEach(() => jest.useRealTimers())
+
+    it('shows the muted text color under the text role, as a swatch and not an input', () => {
+      renderTab()
+      expect(screen.getByTestId('group-theme-role-text')).toContainElement(mutedText())
+      expect(mutedHex()).toEqual(hslTripleToHex(themes[defaultTheme].light['foreground-muted']))
+      expect(mutedText().querySelector('input')).toBeNull()
+      expect(mutedText()).toHaveTextContent('Worked out from your text and background colors')
+      expect(mutedChange()).toHaveTextContent('')
+      expect(swatchHighlighted()).toEqual('false')
+    })
+
+    it('updates live when the text color changes, and says why', () => {
+      jest.useFakeTimers()
+      renderTab()
+      const before = mutedHex()
+      fireEvent.change(screen.getByLabelText(/Main text color/), { target: { value: '#1a3d8f' } })
+
+      const expected = getMutedTextColor(setRoleColor({}, 'light', 'text', hexToHslTriple('#1a3d8f')), 'light')
+      expect(mutedHex()).not.toEqual(before)
+      expect(mutedHex()).toEqual(hslTripleToHex(expected))
+      expect(previewStyle().textContent).toContain(`--foreground-muted: ${expected} !important`)
+      expect(mutedChange()).toHaveTextContent('Updated with your text color, so muted text stays readable')
+      expect(mutedChange()).toHaveAttribute('role', 'status')
+      expect(swatchHighlighted()).toEqual('true')
+
+      act(() => { jest.advanceTimersByTime(MUTED_TEXT_HIGHLIGHT_MS) })
+      expect(swatchHighlighted()).toEqual('false')
+      expect(mutedChange()).toHaveTextContent('Updated with your text color')
+    })
+
+    it('names the background when that is the color that moved it', () => {
+      renderTab()
+      fireEvent.change(screen.getByLabelText(/Background/), { target: { value: '#f0e6d2' } })
+      expect(mutedChange()).toHaveTextContent('Updated with your background color, so muted text stays readable')
+    })
+
+    it('is not marked as changed by edits that do not touch it', () => {
+      renderTab()
+      fireEvent.change(screen.getByLabelText(/Accent/), { target: { value: '#ff0000' } })
+      expect(mutedChange()).toHaveTextContent('')
+
+      fireEvent.change(screen.getByLabelText(/Main text color/), { target: { value: '#1a3d8f' } })
+      expect(mutedChange()).not.toHaveTextContent('')
+      // Picking a preset replaces every color, so the note about the last edit goes
+      fireEvent.click(screen.getByTestId('group-theme-preset-snow'))
+      expect(mutedChange()).toHaveTextContent('')
+      expect(mutedHex()).toEqual(hslTripleToHex(getMutedTextColor(presetToDraft('snow'), 'light')))
+    })
   })
 
   it('blocks saving on contrast failures until the steward overrides', async () => {

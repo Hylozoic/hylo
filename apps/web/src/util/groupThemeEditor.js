@@ -212,6 +212,18 @@ export function getRoleColors (draft, scheme) {
   return roles
 }
 
+// Secondary text (dates, captions). Stewards never set it: it is worked out
+// from the text, background and card roles, and shown next to the text role.
+export const MUTED_TEXT_TOKEN = 'foreground-muted'
+export const MUTED_TEXT_SOURCE_ROLES = ['text', 'background', 'card']
+
+/**
+ * The muted text color a draft gives in one scheme, falling back to the default theme.
+ */
+export function getMutedTextColor (draft, scheme) {
+  return resolveGroupThemeTokens(draft, scheme)[MUTED_TEXT_TOKEN]
+}
+
 /**
  * A new draft with one role changed in one scheme and the tokens that depend
  * on it recalculated. Other tokens (from a preset, say) are left alone.

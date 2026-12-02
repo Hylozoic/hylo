@@ -10,7 +10,11 @@ import {
   deriveTokensFromRoles,
   draftFromSavedTheme,
   getContrastIssues,
+  getMutedTextColor,
   getRoleColors,
+  MUTED_TEXT_SOURCE_ROLES,
+  MUTED_TEXT_TOKEN,
+  ROLE_DEPENDENTS,
   hexToHslTriple,
   hslTripleToHex,
   mixHslTriples,
@@ -122,6 +126,21 @@ describe('deriveTokensFromRoles', () => {
   it('places the midground between the background and the card', () => {
     const tokens = deriveTokensFromRoles({ ...roles, background: '0 0% 80%', card: '0 0% 100%' })
     expect(tokens.midground).toEqual('0 0% 90%')
+  })
+})
+
+describe('getMutedTextColor', () => {
+  it('falls back to the default theme', () => {
+    expect(getMutedTextColor(null, 'dark')).toEqual(themes[defaultTheme].dark['foreground-muted'])
+  })
+
+  it('is recalculated by each of its source roles and no other', () => {
+    Object.entries(ROLE_DEPENDENTS).forEach(([role, tokens]) => {
+      expect(tokens.includes(MUTED_TEXT_TOKEN)).toBe(MUTED_TEXT_SOURCE_ROLES.includes(role))
+    })
+    const draft = setRoleColor({}, 'light', 'text', '220 70% 30%')
+    expect(getMutedTextColor(draft, 'light')).toEqual(draft.light['foreground-muted'])
+    expect(getMutedTextColor(draft, 'light')).not.toEqual(getMutedTextColor({}, 'light'))
   })
 })
 
