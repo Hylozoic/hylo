@@ -582,6 +582,25 @@ describe('group assistant', () => {
         await expectAssistantOn()
       })
 
+      it('treats the assistant as off after a refund, keeping everything for when Pro is back', async () => {
+        await removePro()
+        await HyloProSubscription.forge({
+          group_id: group.id,
+          source: 'stripe',
+          status: 'canceled',
+          stripe_subscription_id: 'sub_assistant_refunded',
+          current_period_end: new Date('2099-01-01T00:00:00Z'),
+          ended_at: new Date(Date.now() - 60 * 1000),
+          refunded_at: new Date(Date.now() - 60 * 1000)
+        }).save()
+        expect(await (await Group.find(group.id)).proState()).to.equal('refunded')
+        await expectAssistantOff()
+
+        // Members' answers and the agreement are kept for when the group has Pro again
+        await grantPro()
+        await expectAssistantOn()
+      })
+
       it('treats the assistant as off in any state without the feature, such as a plan that leaves it out', async () => {
         await removePro()
         await grantPro({ features: { [GROUP_ASSISTANT_PRO_FEATURE]: false } })
