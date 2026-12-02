@@ -170,6 +170,29 @@ describe('designed views', () => {
       expect(renamed.get('name')).to.equal('Still here')
       expect(renamed.get('settings')).to.deep.equal({ design: storedDesign })
     })
+
+    it('after a refund, keeps the view and its design (hidden on the web) but refuses changing it, until Pro is back', async () => {
+      const view = await create(admin.id)
+      await removePro()
+      await HyloProSubscription.forge({
+        group_id: group.id,
+        source: 'stripe',
+        status: 'canceled',
+        stripe_subscription_id: 'sub_designed_views_refunded',
+        current_period_end: new Date(Date.now() + 30 * DAY),
+        ended_at: new Date(Date.now() - DAY),
+        refunded_at: new Date(Date.now() - DAY)
+      }).save()
+      expect(await Group.find(group.id).then(g => g.proState())).to.equal('refunded')
+
+      const error = await updateGroupView({ userId: admin.id, id: view.id, settings: { design } }).catch(err => err)
+      expect(error.extensions).to.deep.include({ code: 'HYLO_PRO_REQUIRED', feature: 'designedViews' })
+      expect((await GroupView.where({ id: view.id }).fetch()).get('settings')).to.deep.equal({ design: storedDesign })
+
+      await HyloProSubscription.forge({ group_id: group.id, source: 'manual', status: 'active' }).save()
+      const updated = await updateGroupView({ userId: admin.id, id: view.id, settings: { design } })
+      expect(updated.get('settings')).to.deep.equal({ design: storedDesign })
+    })
   })
 
   describe('with a Hylo Pro plan that leaves out designedViews', () => {

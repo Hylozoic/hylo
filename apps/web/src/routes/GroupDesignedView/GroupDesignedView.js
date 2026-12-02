@@ -11,6 +11,7 @@ import PostDialog from 'components/PostDialog'
 import { useViewHeader } from 'contexts/ViewHeaderContext'
 import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import useGroupViews from 'hooks/useGroupViews'
+import { proAdditionsHidden } from 'hooks/useProFeature'
 import fetchGroupViews from 'store/actions/fetchGroupViews'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import getMe from 'store/selectors/getMe'
@@ -49,6 +50,8 @@ export default function GroupDesignedView () {
   }, [setHeaderDetails, title, headerIcon])
 
   if (!group || !groupViewsLoaded) return <Loading />
+  // Designed views are hidden while the group's Hylo Pro is refunded (getGroupViews leaves them out)
+  if (proAdditionsHidden(group)) return <p className='p-4 text-foreground/60' data-testid='designed-view-hidden'>{t("This page is hidden because the group's Hylo Pro was refunded. It isn't deleted and comes back if the group subscribes again.")}</p>
   if (!view) return <p className='p-4 text-foreground/60'>{t('This page could not be found')}</p>
 
   return (

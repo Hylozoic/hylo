@@ -3836,6 +3836,7 @@
   "Name in the menu": "Nom dans le menu",
   "Add to menu": "Ajouter au menu",
   "This page could not be found": "Cette page est introuvable",
+  "This page is hidden because the group's Hylo Pro was refunded. It isn't deleted and comes back if the group subscribes again.": "Cette page est masquée car le Hylo Pro du groupe a été remboursé. Elle n'est pas supprimée et reviendra si le groupe s'abonne à nouveau.",
   "This list could not be loaded.": "Cette liste n'a pas pu être chargée.",
   "Nothing here yet.": "Rien ici pour le moment.",
   "No upcoming events.": "Aucun événement à venir.",
