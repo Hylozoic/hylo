@@ -6,6 +6,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [7.1.15] - 2026-12-01
+
+### Added
+- Contribution type site banner type and a Preview button for site banners.
+- Detect new app versions and tell users to refresh the app to get the latest version.
+
+### Changed
+- Update the active user metrics to reflect all people who looked at Hylo at all that day. Import old active data from Mixpanel.
+
+### Fixed
+- Crash when a mention suggestion closes while a reposition is pending
+- Crash when editing a post that hadn't fully saved yet
+
+## [7.1.14] - 2026-11-27
+
+### Fixed
+- Logging in on mobile
+- Don't crash chat posts when a reaction has no user (blocked or deleted user)
+- Tell the user when a remote site refuses an upload by URL
+- Member profile crash when switching tabs in other languages
+- Show save and expired-link messages on the emailed notification settings page
+- Browser crash when geolocating on browser that doesn't support geolocation
+- Overlapping elements on login form on shorter phones
+
+## [7.1.13] - 2026-11-25
+
+### Added
+- Replaced the old profile website URL, Facebook, X and LinkedIn links with the ability to add any number of links to your profile. Links from known platforms use the platform's icon.
+- Default to sorting the Group Explorer by new "Recently active"
+- Post type descriptions when creating a post
+- Point people who are in no groups to exploring or creating one
+
+### Changed
+- Name the web app Hylo in its manifest, so saved Home Screen shortcuts work correctly
+
+### Fixed
+- Broken back loop when going straight to a post link over search results
+- Delete chat activity notices that become empty when a chat is deleted
+- Uploading various file type attachments on iOS devices
+- Get video attachment uploads working again
+- Let proposal authors record an outcome once voting completes on its own
+- Take a failed chat message out of the stream's chat activity notice
+- The unfollow link in post emails actually now unfollows the post
+- Fixed the manage notifications page linked to from email footers
+
 ## [7.1.12] - 2026-11-11
 
 ### Changed

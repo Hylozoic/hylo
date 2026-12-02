@@ -124,7 +124,11 @@ import { isPromise } from 'util/index'
 import { applyGroupViewsOrder, appendGroupViewToMenu, preserveViewLoadedPosts, removeGroupViewFromAllMenus, setGroupViewHiddenInAllMenus, syncAcceptedPostTypesInMenus, updateGroupViewInMenu, updateGroupViewInAllMenus } from 'store/util/groupViewsOrder'
 import {
   confirmOptimisticChatInNotice,
+  deleteChatActivityNotice,
+  isClearedChatActivityNotice,
+  reapplyRemovedChats,
   reconcileChatActivityNoticesAfterFetch,
+  removeChatFromActivityNotices,
   replaceOptimisticChatActivityNotice,
   snapshotChatActivityNotices,
   upsertOptimisticChatActivityNotice,
@@ -906,6 +910,8 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     }
 
     case DELETE_POST_PENDING:
+      // Take the chat off activity cards before the post row itself is removed.
+      removeChatFromActivityNotices(session, { chatId: meta.id })
       // Posts sourced from a view's raw collectionPosts (e.g. TrackActionsView)
       // aren't normalized into the Post table, so they may not exist here.
       post = Post.idExists(meta.id) ? Post.withId(meta.id) : null
@@ -1075,7 +1081,13 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
     case RECEIVE_POST: {
       if (payload.data?.post?.type === 'chat_activity') {
-        replaceOptimisticChatActivityNotice(session, payload.data.post)
+        const incoming = payload.data.post
+        if (isClearedChatActivityNotice(incoming)) {
+          deleteChatActivityNotice(session, incoming)
+        } else {
+          replaceOptimisticChatActivityNotice(session, incoming)
+          reapplyRemovedChats(session)
+        }
         break
       }
       const post = Post.withId(payload.data?.post?.id)
@@ -1433,7 +1445,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
     case UPDATE_POST: {
       // This is needed right now to make sure posts update in real time on the landing page
-      if (payload.data.updatePost.groups) {
+      if (payload.data?.updatePost?.groups) {
         payload.data.updatePost.groups.forEach(g => clearCacheFor(Group, g.id))
       }
       break
@@ -1442,6 +1454,10 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     case UPDATE_POST_PENDING: {
       // deleting all attachments and removing topics here because we restore them from the result of the UPDATE_POST action
       post = Post.withId(meta.id)
+      // The chat room edits its own copies of posts, which can outlive (or never
+      // have) a Post row here, e.g. a chat still waiting for its createPost
+      // result. Skip the optimistic update; UPDATE_POST extracts the saved post.
+      if (!post) break
       post.attachments.toModelArray().map(a => a.delete())
       const updates = { ...(meta.data || {}) }
       if (meta.topicNames !== undefined) {
@@ -1559,7 +1575,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
       if (comment) {
         const commentReactions = comment.commentReactions.filter(reaction => {
-          if (reaction.emojiFull === emojiFull && reaction.user.id === me.id) return false
+          if (reaction.emojiFull === emojiFull && reaction.user?.id === me.id) return false
           return true
         })
         comment.update({ commentReactions })
@@ -1569,7 +1585,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       const message = session.Message.withId(meta.commentId)
       if (message) {
         const commentReactions = (message.commentReactions || []).filter(reaction => {
-          if (reaction.emojiFull === emojiFull && reaction.user.id === me.id) return false
+          if (reaction.emojiFull === emojiFull && reaction.user?.id === me.id) return false
           return true
         })
         message.update({ commentReactions })
@@ -1600,7 +1616,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       const emojiFull = meta.data.emojiFull
       me = Me.first()
       const postReactions = (post.postReactions || []).filter(reaction => {
-        if (reaction.emojiFull === emojiFull && reaction.user.id === me.id) return false
+        if (reaction.emojiFull === emojiFull && reaction.user?.id === me.id) return false
         return true
       })
       post.update({ postReactions })

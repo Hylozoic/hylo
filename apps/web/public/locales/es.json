@@ -497,6 +497,7 @@
   "Contribute": "Contribuir",
   "Contribute to Hylo": "Contribuir a Hylo",
   "Contributing Via Stripe": "Contribuir a través de Stripe",
+  "Contribution": "Contribución",
   "Contributions so far: {{totalContributions}}": "Contribuciones hasta ahora: {{totalContributions}}",
   "Control when and how this offering is visible": "Controla cuándo y cómo se muestra esta oferta",
   "Advanced": "Avanzado",
@@ -1278,6 +1279,7 @@
   "Please write a message for the banner": "Por favor escribe un mensaje para el aviso",
   "Post to one or more groups": "Publica en uno o varios grupos",
   "Posts from spaces": "Publicaciones de espacios",
+  "Preview": "Vista previa",
   "Privacy, agreements, join questions, and member roles are managed here.": "La privacidad, los acuerdos, las preguntas de ingreso y los roles se gestionan aquí.",
   "Public posts": "Publicaciones públicas",
   "Remove from main menu": "Quitar del menú principal",
@@ -3317,6 +3319,8 @@
   "Time": "Hora",
   "Something went wrong sending your request. Please try again.": "Algo salió mal al enviar tu solicitud. Inténtalo de nuevo.",
   "Your request has been sent to the Hylo team": "Tu solicitud ha sido enviada al equipo de Hylo",
+  "Your report has been sent to moderators of the {{groups}}": "Tu reporte se ha enviado a los moderadores de {{groups}}",
+  "Your report has been sent to moderators": "Tu reporte se ha enviado a los moderadores",
   "Request sent on {{date}}": "Solicitud enviada el {{date}}",
   "The Hylo team will review it and email you when they've made a decision.": "El equipo de Hylo la revisará y te enviará un correo cuando haya tomado una decisión.",
   "Your request from {{date}} was not approved": "Tu solicitud del {{date}} no fue aprobada",
@@ -3540,6 +3544,12 @@
   "Files must be smaller than 50 MB": "Los archivos deben pesar menos de 50 MB",
   "You can attach up to {{max}} files at a time": "Puedes adjuntar hasta {{max}} archivos a la vez",
   "Upload failed. Please try again.": "Error al subir. Inténtalo de nuevo.",
+  "We couldn't download that file. The site may not allow it. Try downloading it and uploading it directly.": "No pudimos descargar ese archivo. Es posible que el sitio no lo permita. Descárgalo y súbelo directamente.",
   "Give this view a name of at least 2 characters": "Dale a esta vista un nombre de al menos 2 caracteres",
-  "Choose at least one post type": "Elige al menos un tipo de publicación"
+  "Choose at least one post type": "Elige al menos un tipo de publicación",
+  "This link has expired or is no longer valid.": "Este enlace ha caducado o ya no es válido.",
+  "Log in to change your notification settings": "Inicia sesión para cambiar tus ajustes de notificaciones",
+  "Your notification settings could not be loaded. Please try again later.": "No se pudieron cargar tus ajustes de notificaciones. Inténtalo de nuevo más tarde.",
+  "Your notification settings have been saved.": "Tus ajustes de notificaciones se han guardado.",
+  "Your notification settings could not be saved. Please try again.": "No se pudieron guardar tus ajustes de notificaciones. Inténtalo de nuevo."
 }

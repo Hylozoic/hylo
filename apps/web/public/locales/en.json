@@ -496,6 +496,7 @@
   "Contribute": "Contribute",
   "Contribute to Hylo": "Contribute to Hylo",
   "Contributing Via Stripe": "Contributing Via Stripe",
+  "Contribution": "Contribution",
   "Contributions so far: {{totalContributions}}": "Contributions so far: {{totalContributions}}",
   "Control when and how this offering is visible": "Control when and how this offering is visible",
   "Advanced": "Advanced",
@@ -1286,6 +1287,7 @@
   "Please write a message for the banner": "Please write a message for the banner",
   "Post to one or more groups": "Post to one or more groups",
   "Posts from spaces": "Posts from spaces",
+  "Preview": "Preview",
   "Privacy, agreements, join questions, and member roles are managed here.": "Privacy, agreements, join questions, and member roles are managed here.",
   "Public posts": "Public posts",
   "Remove from main menu": "Remove from main menu",
@@ -3306,6 +3308,8 @@
   "Time": "Time",
   "Something went wrong sending your request. Please try again.": "Something went wrong sending your request. Please try again.",
   "Your request has been sent to the Hylo team": "Your request has been sent to the Hylo team",
+  "Your report has been sent to moderators of the {{groups}}": "Your report has been sent to moderators of the {{groups}}",
+  "Your report has been sent to moderators": "Your report has been sent to moderators",
   "Request sent on {{date}}": "Request sent on {{date}}",
   "The Hylo team will review it and email you when they've made a decision.": "The Hylo team will review it and email you when they've made a decision.",
   "Your request from {{date}} was not approved": "Your request from {{date}} was not approved",
@@ -3529,6 +3533,12 @@
   "Files must be smaller than 50 MB": "Files must be smaller than 50 MB",
   "You can attach up to {{max}} files at a time": "You can attach up to {{max}} files at a time",
   "Upload failed. Please try again.": "Upload failed. Please try again.",
+  "We couldn't download that file. The site may not allow it. Try downloading it and uploading it directly.": "We couldn't download that file. The site may not allow it. Try downloading it and uploading it directly.",
   "Give this view a name of at least 2 characters": "Give this view a name of at least 2 characters",
-  "Choose at least one post type": "Choose at least one post type"
+  "Choose at least one post type": "Choose at least one post type",
+  "This link has expired or is no longer valid.": "This link has expired or is no longer valid.",
+  "Log in to change your notification settings": "Log in to change your notification settings",
+  "Your notification settings could not be loaded. Please try again later.": "Your notification settings could not be loaded. Please try again later.",
+  "Your notification settings have been saved.": "Your notification settings have been saved.",
+  "Your notification settings could not be saved. Please try again.": "Your notification settings could not be saved. Please try again."
 }
