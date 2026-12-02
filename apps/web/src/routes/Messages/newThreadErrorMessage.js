@@ -22,9 +22,9 @@ export default function newThreadErrorMessage (error, participants, t, language)
       .map(person => person.name)
       .filter(Boolean)
     if (names.length > 0) {
-      return t("You can't start a conversation with {{names}}. You can message people in your groups and people you've messaged before.", { names: formatList(names, language) })
+      return t("You can't start a conversation with {{names}}. You can message people in your groups, and people you've messaged or who have messaged you.", { names: formatList(names, language) })
     }
-    return t("You can't start a conversation with some of these people. You can message people in your groups and people you've messaged before.")
+    return t("You can't start a conversation with some of these people. You can message people in your groups, and people you've messaged or who have messaged you.")
   }
   return t('Your message could not be sent. Please try again.')
 }

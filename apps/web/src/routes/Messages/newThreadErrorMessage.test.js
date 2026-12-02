@@ -16,7 +16,7 @@ function rejection (participantIds) {
 describe('newThreadErrorMessage', () => {
   it('names the recipients the server rejected', () => {
     expect(newThreadErrorMessage(rejection(['2', '3']), participants, t, 'en'))
-      .toBe("You can't start a conversation with Bo and Cy. You can message people in your groups and people you've messaged before.")
+      .toBe("You can't start a conversation with Bo and Cy. You can message people in your groups, and people you've messaged or who have messaged you.")
   })
 
   it('matches numeric ids', () => {

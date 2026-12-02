@@ -138,6 +138,36 @@ describe('Messages component', () => {
       expect(screen.getByText('Bo Stranger')).toBeInTheDocument()
       expect(createMessageCalls).toBe(0)
     })
+
+    it('searches my groups and my connections for the typed name', async () => {
+      const peopleSearches = []
+      const connectionSearches = []
+      mockGraphqlServer.use(
+        graphql.query('PeopleQuery', ({ variables }) => {
+          peopleSearches.push(variables)
+          return HttpResponse.json({ data: { groups: { items: [] } } })
+        }),
+        graphql.query('RecentContactsQuery', ({ variables }) => {
+          connectionSearches.push(variables)
+          return HttpResponse.json({ data: { connections: { items: [] } } })
+        })
+      )
+      const ormSession = orm.mutableSession(orm.getEmptyState())
+      ormSession.Me.create({ id: '1', name: 'Test User' })
+      ormSession.Group.create({ id: 'g1', name: 'My Group' })
+      ormSession.Membership.create({ id: 'm1', person: '1', group: 'g1' })
+      render(
+        <Messages />,
+        null,
+        AllTheProviders({ orm: ormSession.state }, ['/messages/new'])
+      )
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a new message to...'), { target: { value: 'Bo' } })
+
+      await waitFor(() => expect(peopleSearches.some(v => v.autocomplete === 'Bo')).toBe(true))
+      expect(peopleSearches.find(v => v.autocomplete === 'Bo').groupIds).toEqual(['g1'])
+      await waitFor(() => expect(connectionSearches.some(v => v.autocomplete === 'Bo')).toBe(true))
+    })
   })
 
   describe('refreshing the open thread', () => {

@@ -141,6 +141,39 @@ describe('graphql request handler', () => {
     })
   })
 
+  describe('connections', () => {
+    it('includes people who messaged me only with includeIncoming, once each, as the other person', async () => {
+      const messagedMe = await factories.user().save()
+      const messagedEachOther = await factories.user().save()
+      const blockedMe = await factories.user().save()
+      await UserConnection.create(messagedMe.id, user.id, UserConnection.Type.MESSAGE)
+      await UserConnection.create(messagedEachOther.id, user.id, UserConnection.Type.MESSAGE)
+      await UserConnection.create(user.id, messagedEachOther.id, UserConnection.Type.MESSAGE)
+      await UserConnection.create(blockedMe.id, user.id, UserConnection.Type.MESSAGE)
+      await BlockedUser.create(blockedMe.id, user.id)
+
+      let executionResult
+      try {
+        ({ executionResult } = await handler.inject({
+          document: `{
+            outgoing: connections(first: 50) { items { person { id } } }
+            both: connections(first: 50, includeIncoming: true) { total items { person { id } } }
+          }`,
+          serverContext: { req, res }
+        }))
+      } finally {
+        // Later tests query as this user: a block hides posts with no author, for example
+        await bookshelf.knex('blocked_users').where('user_id', blockedMe.id).del()
+        await bookshelf.knex('user_connections').where('user_id', user.id).orWhere('other_user_id', user.id).del()
+      }
+      expect(executionResult.errors).to.be.undefined
+      const personIds = set => set.items.map(c => c.person.id).sort()
+      expect(personIds(executionResult.data.outgoing)).to.deep.equal([String(messagedEachOther.id)])
+      expect(personIds(executionResult.data.both)).to.deep.equal([String(messagedEachOther.id), String(messagedMe.id)].sort())
+      expect(executionResult.data.both.total).to.equal(2)
+    })
+  })
+
   describe('deprecated social profile fields', () => {
     it('still resolves to null on Me and Person for older mobile app builds', async () => {
       const { executionResult } = await handler.inject({

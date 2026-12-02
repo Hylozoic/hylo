@@ -291,11 +291,14 @@ export const getParticipantsFromQuerystring = ormCreateSelector(
 )
 
 /**
- * People the new-message picker may offer: members of the current user's groups and
- * the user's connections (people they have messaged). The backend's findOrCreateThread
- * accepts these, so the picker must not fall back to every Person in the store — that
- * also holds people loaded elsewhere with looser visibility (thread participants,
- * public post authors, project members), whom the server rejects.
+ * People the new-message picker may offer, the same rule as the backend's
+ * findOrCreateThread (User.messageableIdsFor): members of the current user's groups
+ * (Group.members holds active members only) and the user's connections in both
+ * directions (people they have messaged or who have messaged them, loaded by
+ * fetchRecentContacts; the server leaves out anyone blocked). The picker must not fall
+ * back to every Person in the store: that also holds people loaded elsewhere with looser
+ * visibility (thread participants, public post authors, public profiles, project
+ * members), whom the server rejects.
  * @param {Object} session - redux-orm session
  * @returns {Array} Person models
  */

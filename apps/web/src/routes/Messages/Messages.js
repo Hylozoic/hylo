@@ -93,10 +93,15 @@ const Messages = () => {
   const createMessageAction = useCallback((threadId, text, isNew, attachments) => dispatch(createMessage(threadId, text, isNew, attachments)), [dispatch])
   const changeQuerystringParamAction = useCallback((param, value) => dispatch(changeQuerystringParam(location, param, value)), [location])
   const fetchRecentContactsAction = useCallback(() => dispatch(fetchRecentContacts()), [dispatch])
-  const fetchPeopleAction = useCallback((options) => {
+  // Loads people the picker may offer: members of my groups and, when searching, my
+  // connections. PeopleSelector calls it with the typed text.
+  const fetchPeopleAction = useCallback((autocomplete) => {
+    const search = typeof autocomplete === 'string' && autocomplete.trim() ? autocomplete.trim() : undefined
+    if (search) dispatch(fetchRecentContacts({ autocomplete: search }))
     // Always include groupIds to ensure we only show people who share a group
     const groupIds = memberships.map(m => m.group?.id).filter(Boolean)
-    return dispatch(fetchPeople({ ...options, groupIds }))
+    if (groupIds.length === 0) return
+    return dispatch(fetchPeople({ autocomplete: search, groupIds }))
   }, [dispatch, memberships])
   const updateThreadReadTimeAction = useCallback((threadId, time) => dispatch(updateThreadReadTime(threadId, time)), [dispatch])
   const fetchThreadAction = useCallback(() => dispatch(fetchThread(messageThreadId)), [dispatch, messageThreadId])
@@ -172,11 +177,8 @@ const Messages = () => {
   })
 
   useEffect(() => {
-    // Get group IDs from user's memberships to filter people who share a group
-    const groupIds = memberships.map(m => m.group?.id).filter(Boolean)
-    if (groupIds.length > 0) {
-      fetchPeopleAction({ groupIds })
-    }
+    // Members of my groups, for the recipient picker
+    fetchPeopleAction()
 
     if (forParticipants) {
       forParticipants.forEach(p => addParticipant(p))

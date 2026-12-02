@@ -155,6 +155,9 @@ type Query {
     autocomplete: String,
     # Exclude people who are already members of this group
     excludeGroupId: ID,
+    # When true, also return people who have messaged the current user but whom the user
+    # hasn't messaged back. Their \`person\` is the other person, as for the user's own connections
+    includeIncoming: Boolean,
     # When true, omit connections whose name is blank or missing
     requireName: Boolean
   ): PersonConnectionQuerySet
@@ -2464,7 +2467,8 @@ type PersonQuerySet {
   items: [Person]
 }
 
-# Only type of connection tracked right now is who has sent a message to who. Also this can only be used to find connections for the current logged in user
+# Only type of connection tracked right now is who has sent a message to who. Also this can only be used to find connections for the current logged in user.
+# connections(includeIncoming: true) also returns connections other people made to the current user
 type PersonConnection {
   id: ID
   createdAt: Date

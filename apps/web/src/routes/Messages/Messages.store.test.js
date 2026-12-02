@@ -339,16 +339,27 @@ describe('getContactsList', () => {
     // Loaded elsewhere, e.g. as an old thread's participant or a public post's author
     session.Person.create({ id: '6', name: 'Alex Stranger' })
     session.PersonConnection.create({ id: 'c1', person: '5', type: 'message' })
+    // Messaged me; I never replied. fetchRecentContacts asks for these (includeIncoming)
+    // and the server returns them like my own connections.
+    session.Person.create({ id: '7', name: 'Alva Messaged Me' })
+    session.PersonConnection.create({ id: 'c2', person: '7', type: 'message' })
+    // Was in My Group but left: they're not in its members, only an old membership is cached
+    session.Person.create({ id: '8', name: 'Albert Left My Group' })
+    session.Membership.create({ id: 'm8', person: '8', group: 'g1' })
   })
 
   const state = (contactsSearch = '') => ({ orm: session.state, Messages: { contactsSearch } })
   const ids = list => list.map(p => p.id).sort()
 
-  it('offers only members of my groups and my connections', () => {
-    expect(ids(getContactsList(state()))).toEqual(['2', '5'])
+  it('offers only members of my groups and my connections in both directions', () => {
+    expect(ids(getContactsList(state()))).toEqual(['2', '5', '7'])
   })
 
-  it('searches only members of my groups and my connections', () => {
-    expect(ids(getContactsList(state('al')))).toEqual(['2', '5'])
+  it('searches only members of my groups and my connections in both directions', () => {
+    expect(ids(getContactsList(state('al')))).toEqual(['2', '5', '7'])
+  })
+
+  it('does not offer someone who has left my group', () => {
+    expect(ids(getContactsList(state('albert')))).toEqual([])
   })
 })
