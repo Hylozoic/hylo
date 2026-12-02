@@ -169,6 +169,17 @@ describe('BillingTab', () => {
     expect(screen.getByTestId('billing-manage')).toBeInTheDocument()
   })
 
+  it('explains a refunded subscription and lets the group subscribe again', async () => {
+    const refunded = stripeSub({ status: 'canceled', active: false, endsAt: null, endedAt: '2026-11-30T12:00:00.000Z' })
+    mockBillingApi({ billing: { ...billingFor({ subscription: refunded }), state: 'refunded' } })
+    renderTab()
+
+    expect(await screen.findByTestId('billing-refunded')).toHaveTextContent("This group's Hylo Pro subscription was refunded")
+    expect(screen.getByTestId('billing-plan-name')).toHaveTextContent('Free')
+    expect(screen.queryByTestId('billing-plan-detail')).not.toBeInTheDocument()
+    expect(screen.getByTestId('billing-upgrade-month')).toBeInTheDocument()
+  })
+
   it('shows a connection error and stays on the page when Checkout cannot be reached', async () => {
     mockBillingApi({ checkout: () => HttpResponse.error() })
     const startHref = window.location.href

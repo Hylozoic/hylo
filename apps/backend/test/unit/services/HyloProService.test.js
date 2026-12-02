@@ -616,7 +616,7 @@ describe('HyloProService', () => {
         reason: 'requested_by_customer',
         status: 'refunded'
       })
-      expect(rows[0].metadata).to.deep.equal({ stripe_customer_id: 'cus_pro_1', charge_amount: 1000, full_refund: true, refund_ids: ['re_2', 're_1'] })
+      expect(rows[0].metadata).to.deep.equal({ stripe_customer_id: 'cus_pro_1', charge_amount: 1000, full_refund: true, refund_ids: ['re_2', 're_1'], subscription_id: null })
     })
 
     it('counts only a full refund as refunded; a partial one is only logged', async () => {
@@ -731,19 +731,23 @@ describe('HyloProService', () => {
         stubSubscriptions([subscriptionFixture({ metadata: { hylo_pro: 'true', group_id: String(group.id) } })])
       })
 
-      it('cancels the subscription the charge paid for, straight away, and syncs its row', async () => {
-        stubCharge(charge({ payment_intent: 'pi_1' }))
+      it('cancels the subscription the charge paid for, straight away, syncs its row and marks it refunded', async () => {
+        const refundTime = unix(new Date('2026-11-30T10:00:00Z'))
+        stubCharge(charge({ payment_intent: 'pi_1', refunds: { data: [{ id: 're_1', reason: null, created: refundTime }] } }))
         stubInvoicePayments({ pi_1: 'sub_pro_1' })
 
         const row = await HyloProService.handleChargeEvent(refundEvent())
 
         expect(row).to.include({ status: 'refunded' })
+        expect(row.metadata.subscription_id).to.equal('sub_pro_1')
         expect(lookups).to.deep.equal([['GET', '/v1/invoice_payments?payment[type]=payment_intent&payment[payment_intent]=pi_1&expand[]=data.invoice&limit=10']])
         expect(subscriptionCalls).to.deep.equal([['retrieve', 'sub_pro_1'], ['cancel', 'sub_pro_1']])
         const synced = await rowFor('sub_pro_1')
         expect(synced.get('status')).to.equal('canceled')
         expect(synced.get('ended_at')).to.be.an.instanceof(Date)
         expect(HyloProSubscription.isActive(synced)).to.be.false
+        expect(synced.get('refunded_at').getTime()).to.equal(refundTime * 1000)
+        expect(await HyloProSubscription.groupProState(group.id)).to.equal('refunded')
       })
 
       it('is safe to repeat: a retried webhook or the re-sync only syncs an already cancelled subscription', async () => {
@@ -752,10 +756,13 @@ describe('HyloProService', () => {
         await HyloProService.handleChargeEvent(refundEvent('evt_1'))
         subscriptionCalls = []
 
+        const firstRefundedAt = (await rowFor('sub_pro_1')).get('refunded_at')
         const row = await HyloProService.handleChargeEvent(refundEvent('evt_2'))
 
         expect(row).to.include({ status: 'refunded' })
         expect(subscriptionCalls).to.deep.equal([['retrieve', 'sub_pro_1']])
+        // refunded_at keeps its first value
+        expect((await rowFor('sub_pro_1')).get('refunded_at').getTime()).to.equal(firstRefundedAt.getTime())
         expect((await rowFor('sub_pro_1')).get('status')).to.equal('canceled')
         expect((await proLogs()).length).to.equal(1)
       })
@@ -794,6 +801,7 @@ describe('HyloProService', () => {
         const row = await HyloProService.handleChargeEvent(refundEvent())
 
         expect(row).to.include({ status: 'partially_refunded' })
+        expect(row.metadata).to.not.have.property('subscription_id')
         expect(lookups).to.deep.equal([])
         expect(subscriptionCalls).to.deep.equal([])
       })
@@ -985,11 +993,31 @@ describe('HyloProService', () => {
 
       expect(result).to.include({ refunds: 1, failed: 0 })
       expect(cancelCalls).to.deep.equal(['sub_refunded'])
-      expect((await HyloProSubscription.where({ stripe_subscription_id: 'sub_refunded' }).fetch()).get('status')).to.equal('canceled')
+      const ended = await HyloProSubscription.where({ stripe_subscription_id: 'sub_refunded' }).fetch()
+      expect(ended.get('status')).to.equal('canceled')
+      expect(ended.get('refunded_at')).to.be.an.instanceof(Date)
 
       // The next day's run finds the refund recorded and the subscription over: nothing to do
       expect(await HyloProService.resyncSubscriptions({ slot: 0, slots: 1 })).to.include({ refunds: 0, failed: 0 })
       expect(cancelCalls).to.deep.equal(['sub_refunded'])
+    })
+
+    it('marks the subscription of a full refund logged before refunds ended subscriptions, once', async () => {
+      await recordCustomer()
+      stripeSubscriptions = [subscriptionFixture({ id: 'sub_old_refund', metadata: metadataFor(group), status: 'canceled', ended_at: 1000 })]
+      await bookshelf.knex('hylo_pro_subscriptions').insert({ group_id: group.id, source: 'stripe', status: 'canceled', stripe_subscription_id: 'sub_old_refund', stripe_customer_id: 'cus_pro_1', ended_at: new Date(1000000) })
+      stripeMock.rawRequest = async () => ({ data: [{ invoice: { parent: { subscription_details: { subscription: 'sub_old_refund' } } } }] })
+      stripeCharges = [{ id: 'ch_old', object: 'charge', customer: 'cus_pro_1', amount: 1000, amount_refunded: 1000, currency: 'usd', refunded: true, refunds: { data: [] } }]
+      // Logged in full, but without metadata.subscription_id
+      await bookshelf.knex('stripe_logs').insert({ group_id: group.id, log_type: 'hylo_pro_refund', external_id: 'ch_old', charge_id: 'ch_old', amount: 1000, currency: 'usd', status: 'refunded', metadata: { full_refund: true }, created_at: new Date(), updated_at: new Date() })
+
+      expect(await HyloProService.resyncSubscriptions({ slot: 0, slots: 1 })).to.include({ refunds: 1, failed: 0 })
+      expect((await HyloProSubscription.where({ stripe_subscription_id: 'sub_old_refund' }).fetch()).get('refunded_at')).to.be.an.instanceof(Date)
+      expect(await HyloProSubscription.groupProState(group.id)).to.equal('refunded')
+
+      chargeRetrieveCalls = []
+      expect(await HyloProService.resyncSubscriptions({ slot: 0, slots: 1 })).to.include({ refunds: 0, failed: 0 })
+      expect(chargeRetrieveCalls).to.deep.equal([])
     })
 
     it('only takes the groups in its slot', async () => {
