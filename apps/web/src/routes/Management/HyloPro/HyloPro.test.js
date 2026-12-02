@@ -143,6 +143,21 @@ describe('HyloPro management page', () => {
     await waitFor(() => expect(requests.HyloProSubscriptions.at(-1)).toMatchObject({ filter: 'past_due', search: 'partner' }))
   })
 
+  it('lists refunded subscriptions under their own filter, with a Refunded badge', async () => {
+    const refunded = row({ id: '3', status: 'canceled', active: false, group: { id: '12', name: 'Refunded Group', slug: 'refunded' }, stripeSubscriptionId: 'sub_r', endedAt: '2026-11-30T00:00:00.000Z', refundedAt: '2026-11-30T00:00:00.000Z' })
+    const requests = mockApi({
+      HyloProSubscriptions: ({ filter }) => HttpResponse.json({ data: { hyloProSubscriptions: filter === 'refunded' ? { total: 1, hasMore: false, items: [refunded] } : { total: ROWS.length, hasMore: false, items: ROWS } } })
+    })
+    renderPage()
+    const paying = await findRow('Paying Group')
+    expect(within(paying).queryByTestId('hylo-pro-refunded')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Refunded' }))
+    await waitFor(() => expect(requests.HyloProSubscriptions.at(-1)).toMatchObject({ filter: 'refunded' }))
+    const sub = await findRow('Refunded Group')
+    expect(within(sub).getByTestId('hylo-pro-refunded')).toHaveTextContent('Refunded')
+  })
+
   it('ignores a slow response for an earlier filter that arrives after the current one', async () => {
     mockApi({
       HyloProSubscriptions: async ({ filter }) => {

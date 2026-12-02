@@ -114,8 +114,9 @@ function featureOverrides (row) {
  *
  * Follows the group's Pro state (proState): features work in 'active', 'cancelled' (set to cancel,
  * paid until the period ends) and 'grace' (a failed payment within the grace period), and are all
- * off in 'lapsed' and 'none'. Once Pro has lapsed, what the group made with Pro stays, but gates
- * using these features refuse to change it.
+ * off in 'refunded', 'lapsed' and 'none'. Once Pro has lapsed, what the group made with Pro stays, but
+ * gates using these features refuse to change it; after a refund it is also hidden until the group
+ * has Pro again.
  */
 function effectiveFeatures (rows, now = new Date()) {
   if (!stateHasPro(proState(rows, now))) return noProFeatures()
@@ -398,8 +399,8 @@ module.exports = bookshelf.Model.extend({
     const rows = await bookshelf.knex('hylo_pro_subscriptions')
       .where('group_id', groupId)
       .modify(q => whereActive(q, now))
-      .select('source', 'status', 'tier', 'features', 'expires_at', 'current_period_start', 'current_period_end',
-        'cancel_at_period_end', 'cancel_at', 'ended_at')
+      .select('id', 'source', 'status', 'tier', 'features', 'expires_at', 'current_period_start', 'current_period_end',
+        'cancel_at_period_end', 'cancel_at', 'ended_at', 'refunded_at', 'created_at')
     return effectiveFeatures(rows, now)
   },
 

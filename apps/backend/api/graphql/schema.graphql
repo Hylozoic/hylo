@@ -582,7 +582,7 @@ type Query {
   # Hylo Pro management (Hylo staff only)
   # Counts and recurring revenue derived from Hylo Pro subscriptions and grants
   hyloProMetrics: HyloProMetrics
-  # Subscription and grant rows, newest first. filter: active (default), past_due, manual, stripe or all. search matches the group's name or slug
+  # Subscription and grant rows, newest first. filter: active (default), past_due, refunded, manual, stripe or all. search matches the group's name or slug
   hyloProSubscriptions(filter: String, search: String, first: Int, offset: Int): HyloProAdminSubscriptionQuerySet
   # Active groups matching a slug or (all-digit) id typed by staff: the slug match and the id match, both when they differ
   hyloProGroups(slugOrId: String!): [HyloProAdminGroup]
@@ -4419,6 +4419,8 @@ type HyloProAdminSubscription {
   endsAt: Date
   canceledAt: Date
   endedAt: Date
+  # When the payment for this subscription was refunded in full, which ended it (Pro state 'refunded'); null otherwise
+  refundedAt: Date
   createdAt: Date
   # Stripe rows, as of the last sync: price per billing period in cents, before discounts (null until synced)
   amount: Int

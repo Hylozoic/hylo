@@ -40,6 +40,7 @@ export default function HyloPro () {
   const filters = [
     { value: 'active', label: t('Has Pro now') },
     { value: 'past_due', label: t('Payment failed') },
+    { value: 'refunded', label: t('Refunded') },
     { value: 'manual', label: t('Grants') },
     { value: 'stripe', label: t('Subscriptions') },
     { value: 'all', label: t('All') }
