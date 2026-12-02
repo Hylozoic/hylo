@@ -523,6 +523,50 @@ module.exports = bookshelf.Model.extend({
     })
   },
 
+  // Assigned to a task, a task you're on or created changed column, or a task you're on is due
+  // soon. The message is the push text. Replies go to the task as comments, like post emails.
+  sendTaskEmail: async function () {
+    const post = this.post()
+    const actor = this.actor()
+    const reader = this.reader()
+    const activity = this.relations.activity
+    const locale = this.locale()
+    const meta = activity.get('meta') || {}
+    const reason = Notification.priorityReason(meta.reasons)
+    const replyTo = Email.postReplyAddress(post.id, reader.id)
+    const group = await groupForNotificationForUser(post, activity, reader.id)
+
+    const clickthroughParams = '?' + new URLSearchParams({
+      ctt: 'task_email',
+      cti: reader.id,
+      ...(group ? { ctcn: group.get('name') } : {})
+    }).toString()
+
+    // A due reminder isn't anyone's action, so it comes from the group rather than the task's creator
+    const senderName = reason === 'taskDueSoon' && group
+      ? await senderNameForGroup(group, locale)
+      : senderNameViaHylo(actor.get('name'), locale)
+    const message = PushNotification.textForTask(post, actor, reason, meta, locale)
+
+    return Email.sendTaskNotification({
+      email: reader.get('email'),
+      locale,
+      sender: {
+        address: replyTo,
+        reply_to: replyTo,
+        name: senderName
+      },
+      data: {
+        email_settings_url: Frontend.Route.notificationsSettings(clickthroughParams, reader),
+        group_name: group ? await groupNameForNewPostEmail(group) : null,
+        message,
+        subject: message,
+        task_title: post.summary(),
+        task_url: Frontend.Route.post(post, group, clickthroughParams)
+      }
+    })
+  },
+
   sendMemberJoinedGroupPush: async function () {
     const group = await this.relations.activity.group().fetch()
     const actor = await this.relations.activity.actor().fetch()
@@ -572,6 +616,10 @@ module.exports = bookshelf.Model.extend({
       case 'postFulfilled':
       case 'postUnfulfilled':
         return this.sendPostModeratedFulfillmentEmail()
+      case 'taskAssigned':
+      case 'taskDueSoon':
+      case 'taskStatusChanged':
+        return this.sendTaskEmail()
       case 'fundingRoundNewSubmission':
         return this.sendFundingRoundNewSubmissionEmail()
       case 'fundingRoundPhaseTransition':
