@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql'
 
-const VALID_TYPES = ['info', 'warning', 'alert']
+const VALID_TYPES = ['info', 'warning', 'alert', 'contribution']
 
 // Adds a scheme to bare hosts (e.g. "hylo.com/x" -> "https://hylo.com/x") and
 // rejects anything that isn't a safe http(s) or root-relative destination, so

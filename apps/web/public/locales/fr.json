@@ -480,6 +480,7 @@
   "Contribute": "Contribuer",
   "Contribute to Hylo": "Contribuer à Hylo",
   "Contributing Via Stripe": "Contribuer via Stripe",
+  "Contribution": "Contribution",
   "Contributions so far: {{totalContributions}}": "Contributions jusqu'à présent : {{totalContributions}}",
   "Control when and how this offering is visible": "Contrôler quand et comment cette offre est visible",
   "Advanced": "Avancé",
@@ -1249,6 +1250,7 @@
   "Please write a message for the banner": "Veuillez rédiger un message pour la bannière",
   "Post to one or more groups": "Publier dans un ou plusieurs groupes",
   "Posts from spaces": "Publications des espaces",
+  "Preview": "Aperçu",
   "Privacy, agreements, join questions, and member roles are managed here.": "La confidentialité, les accords, les questions d'adhésion et les rôles se gèrent ici.",
   "Public posts": "Publications publiques",
   "Remove from main menu": "Retirer du menu principal",
@@ -3309,6 +3311,8 @@
   "Time": "Heure",
   "Something went wrong sending your request. Please try again.": "Un problème est survenu lors de l'envoi de votre demande. Veuillez réessayer.",
   "Your request has been sent to the Hylo team": "Votre demande a été envoyée à l'équipe Hylo",
+  "Your report has been sent to moderators of the {{groups}}": "Votre signalement a été envoyé aux modérateurs de {{groups}}",
+  "Your report has been sent to moderators": "Votre signalement a été envoyé aux modérateurs",
   "Request sent on {{date}}": "Demande envoyée le {{date}}",
   "The Hylo team will review it and email you when they've made a decision.": "L'équipe Hylo l'examinera et vous enverra un e-mail une fois sa décision prise.",
   "Your request from {{date}} was not approved": "Votre demande du {{date}} n'a pas été approuvée",
@@ -3533,6 +3537,12 @@
   "Files must be smaller than 50 MB": "Les fichiers doivent faire moins de 50 Mo",
   "You can attach up to {{max}} files at a time": "Vous pouvez joindre jusqu'à {{max}} fichiers à la fois",
   "Upload failed. Please try again.": "Échec du téléversement. Veuillez réessayer.",
+  "We couldn't download that file. The site may not allow it. Try downloading it and uploading it directly.": "Nous n'avons pas pu télécharger ce fichier. Le site ne l'autorise peut-être pas. Téléchargez-le sur votre appareil, puis téléversez-le directement.",
   "Give this view a name of at least 2 characters": "Donnez à cette vue un nom d'au moins 2 caractères",
-  "Choose at least one post type": "Choisissez au moins un type de publication"
+  "Choose at least one post type": "Choisissez au moins un type de publication",
+  "This link has expired or is no longer valid.": "Ce lien a expiré ou n’est plus valide.",
+  "Log in to change your notification settings": "Connectez-vous pour modifier vos paramètres de notification",
+  "Your notification settings could not be loaded. Please try again later.": "Vos paramètres de notification n’ont pas pu être chargés. Veuillez réessayer plus tard.",
+  "Your notification settings have been saved.": "Vos paramètres de notification ont été enregistrés.",
+  "Your notification settings could not be saved. Please try again.": "Vos paramètres de notification n’ont pas pu être enregistrés. Veuillez réessayer."
 }
