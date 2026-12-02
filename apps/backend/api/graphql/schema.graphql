@@ -1046,13 +1046,6 @@ type Group {
 
   # The agreements required to participate in this Group
   agreements: AgreementQuerySet
-  # The columns of this Group's or Space's Tasks board, in board order. The default columns are created the first time a member asks for them
-  taskStatuses: [TaskStatus]
-  # One column of this Group's or Space's Tasks board, for loading more of its tasks. Null when the column is on another board
-  taskStatus(id: ID): TaskStatus
-  # Recent activity on this Group's or Space's tasks, oldest first, for the daily summary. Members only.
-  # sinceDaysAgo: how many days back to look (default 1, at most 14)
-  taskEvents(sinceDaysAgo: Int): [TaskEvent]
 
   # Child groups of this group
   childGroups(
@@ -1325,6 +1318,14 @@ type Group {
   # Skills suggested to new users joining this group to see if they want to add to their profile
   suggestedSkills: SkillQuerySet
 
+  # Recent activity on this Group's or Space's tasks, oldest first, for the daily summary. Members only.
+  # sinceDaysAgo: how many days back to look (default 1, at most 14)
+  taskEvents(sinceDaysAgo: Int): [TaskEvent]
+  # One column of this Group's or Space's Tasks board, for loading more of its tasks. Null when the column is on another board
+  taskStatus(id: ID): TaskStatus
+  # The columns of this Group's or Space's Tasks board, in board order. The default columns are created the first time a member asks for them
+  taskStatuses: [TaskStatus]
+
   tracks(
     # Only return tracks whose name starts with the autocomplete string
     autocomplete: String,
@@ -1440,56 +1441,6 @@ type GroupQuerySet {
   total: Int
   hasMore: Boolean
   items: [Group]
-}
-
-# A column for a new task board
-input TaskStatusInput {
-  name: String!
-  # todo, active or done. Defaults to active.
-  category: String
-}
-
-# A column on a Group's or Space's Tasks board
-type TaskStatus {
-  id: ID
-  # The Group or Space whose board this column is on
-  group: Group
-  name: String
-  # 'todo' (not started), 'active' (in progress) or 'done'. Tasks in a 'done' column count as completed
-  category: String
-  # Position of the column on the board, starting at 0
-  order: Int
-  # The tasks in this column that the viewer can see, in board order (top first).
-  # assigneeId limits them to tasks that person is on
-  tasks(first: Int, offset: Int, assigneeId: ID): [Post]
-  # How many tasks are in this column (that the viewer can see)
-  tasksTotal(assigneeId: ID): Int
-}
-
-# Something that happened to a task on a group's board: 'created', 'moved', 'completed',
-# 'reopened', 'assigned', 'unassigned' or 'edited'
-type TaskEvent {
-  id: ID
-  type: String
-  createdAt: Date
-  # Details of the event, e.g. { toStatusName, toCategory } for 'moved' or { userId, userName } for 'assigned'
-  meta: JSON
-  # Who did it
-  actor: Person
-  # The task it happened to
-  post: Post
-}
-
-# Where a task sits on one group's Tasks board
-type TaskPlacement {
-  id: ID
-  groupId: ID
-  taskStatusId: ID
-  # The column's name and category ('todo', 'active' or 'done'), so a task's status can be shown without loading the board
-  statusName: String
-  statusCategory: String
-  # Sort key within the column, ascending. Only meaningful relative to other tasks in the same column
-  position: Float
 }
 
 # A View within a Group's or Space's navigation menu (see docs/spaces-and-views-engineering-spec.md section 2.5)
@@ -2581,10 +2532,6 @@ type Post {
   followersTotal: Int
   # When the posr creator marked it as "fulfilled" or "complete"
   fulfilledAt: Date
-  # Tasks only: 'todo', 'active' or 'done'. Shared by every board the task is on
-  taskCategory: String
-  # Tasks only: the column and position of this task on the board of each group it is posted to
-  taskPlacements: [TaskPlacement]
   # Whether the creator lets members who manage content in the post's group edit it (only applies while the post is in a single group)
   groupAdminsCanEdit: Boolean
   # The funding round this post is associated with
@@ -2639,6 +2586,8 @@ type Post {
   savedAt: Date
   # When this post "starts". Used for events, resources, projects, requests and offers right now
   startTime: Date
+  # Tasks only: the column and position of this task on the board of each group it is posted to
+  taskPlacements: [TaskPlacement]
   # The timezone of the post
   timezone: String
   # The title text for the post
@@ -2887,6 +2836,51 @@ type SkillQuerySet {
   total: Int
   hasMore: Boolean
   items: [Skill]
+}
+
+# Something that happened to a task on a group's board: 'created', 'moved', 'completed',
+# 'reopened', 'assigned', 'unassigned' or 'edited'
+type TaskEvent {
+  id: ID
+  # Who did it
+  actor: Person
+  createdAt: Date
+  # Details of the event, e.g. { toStatusName, toCategory } for 'moved' or { userId, userName } for 'assigned'
+  meta: JSON
+  # The task it happened to
+  post: Post
+  type: String
+}
+
+# Where a task sits on one group's Tasks board
+type TaskPlacement {
+  id: ID
+  groupId: ID
+  # Sort key within the column, ascending. Only meaningful relative to other tasks in the same column
+  position: Float
+  # The column's category ('todo', 'active' or 'done'), so a task's status can be shown without loading the board
+  statusCategory: String
+  # The column's name
+  statusName: String
+  taskStatusId: ID
+}
+
+# A column on a Group's or Space's Tasks board
+type TaskStatus {
+  id: ID
+  # 'todo' (not started), 'active' (in progress) or 'done'. Tasks in a 'done' column are completed (their fulfilledAt is set).
+  # todo and active only place a task on this board; whether a task is done is shared by every board it is on
+  category: String
+  # The Group or Space whose board this column is on
+  group: Group
+  name: String
+  # Position of the column on the board, starting at 0
+  order: Int
+  # The tasks in this column that the viewer can see, in board order (top first).
+  # assigneeId limits them to tasks that person is on
+  tasks(first: Int, offset: Int, assigneeId: ID): [Post]
+  # How many tasks are in this column (that the viewer can see)
+  tasksTotal(assigneeId: ID): Int
 }
 
 # A Topic object represnts a tag on a post
@@ -3514,6 +3508,8 @@ type Mutation {
   allocateTokensToSubmission(postId: ID, tokens: Int): Post
   # NOT USED RIGHT NOW. Toggle whether a Group allows non-hosts to invite new people to the Group. Only a group steward can call this.
   allowGroupInvites(groupId: ID, data: Boolean): Group
+  # Add someone to a task (yourself when userId is omitted). They must belong to one of the task's groups
+  assignTask(postId: ID, userId: ID): Post
   # For logged in user to block a user, meaning they will no longer see the user's posts and that user can no longer see theirs or message them.
   blockUser(blockedUserId: ID): GenericResult
   # Cancel a pending change of your login email. The verification code and link sent to the new address stop working
@@ -3681,6 +3677,10 @@ type Mutation {
   convertSpaceToChildGroup(id: ID!): Group
   # Convert a child Group into a Space of its single parent
   convertGroupToSpace(id: ID!, parentGroupId: ID!): Group
+  # Turn a legacy project post into a project Space under one of its groups (groupId, or the first group
+  # the post is in). Only the post's creator, and only where they can create Spaces. The post's text
+  # becomes the Space's description and the post stays behind as a discussion
+  convertProjectToSpace(postId: ID!, groupId: ID): Group
   # Turn a chat-only space into one discussion post. Chat messages become comments. The room is removed. No notifications are sent.
   convertChatSpaceToDiscussion(
     spaceId: ID!
@@ -3691,10 +3691,6 @@ type Mutation {
   # Join a Space (creates a group membership + per-view unread rows).
   # accessCode or invitationToken pre-approves Closed and Restricted spaces, but not role-gated ones; a member's invitation never does.
   joinSpace(spaceId: ID!, accessCode: String, invitationToken: String): Membership
-  # Turn a legacy project post into a project Space under one of its groups (groupId, or the first group
-  # the post is in). Only the post's creator, and only where they can create Spaces. The post's text
-  # becomes the Space's description and the post stays behind as a discussion
-  convertProjectToSpace(postId: ID!, groupId: ID): Group
   # Update the current logged in user's last-read position for a chat GroupView, recalculating newPostCount
   updateGroupViewUser(viewId: ID!, lastReadPostId: ID): GroupView
   # Mark a View as read for the current logged in user
@@ -3726,6 +3722,9 @@ type Mutation {
   createProjectRole(projectId: ID, roleName: String): GenericResult
   # Create a new Saved Search for the map
   createSavedSearch(data: SavedSearchInput): SavedSearch
+  # Add a column to a group's Tasks board. Defaults to an 'active' column placed before the first 'done' column.
+  # Needs Manage Content or Administration in the group
+  createTaskStatus(groupId: ID, name: String, category: String): TaskStatus
   # Create a new topic within a Group
   createTopic(topicName: String, groupId: ID, isDefault: Boolean, isSubscribing: Boolean): Topic
   # Create a new track
@@ -3770,6 +3769,8 @@ type Mutation {
   deleteReaction(entityId: ID, data: ReactionInput): Post
   # Delete a SavedSearch you created
   deleteSavedSearch(id: ID): ID
+  # Delete a column. Its tasks move to the board's first remaining column. A board keeps at least one 'done' column
+  deleteTaskStatus(id: ID): GenericResult
   # Delete a Zapier trigger (called by Zapier)
   deleteZapierTrigger(id: ID): Boolean
   # Perform a phase transition for a funding round
@@ -3811,20 +3812,6 @@ type Mutation {
   rejoinGroup(groupId: ID!): Membership
   # Join a project Post as a member
   joinProject(id: ID): GenericResult
-  # Add someone to a task (yourself when userId is omitted). They must belong to one of the task's groups
-  assignTask(postId: ID, userId: ID): Post
-  # Remove someone from a task (yourself when userId is omitted)
-  unassignTask(postId: ID, userId: ID): Post
-  # Move a task to a column on one group's board. index is its place among the column's other tasks (0 = top, omitted = bottom).
-  # Moving into a column of another category (todo / active / done) also updates the task's other boards
-  moveTask(postId: ID, groupId: ID, taskStatusId: ID, index: Int): Post
-  # Add a column to a group's Tasks board. Defaults to an 'active' column placed before the first 'done' column.
-  # Needs Manage Content or Administration in the group
-  createTaskStatus(groupId: ID, name: String, category: String): TaskStatus
-  # Rename, re-categorise or move (order = new index) a column on a Tasks board
-  updateTaskStatus(id: ID, name: String, category: String, order: Int): TaskStatus
-  # Delete a column. Its tasks move to the board's first remaining column. A board keeps at least one 'done' column
-  deleteTaskStatus(id: ID): GenericResult
   # Leave a funding round
   leaveFundingRound(id: ID): FundingRound
   # Leave a group
@@ -3857,6 +3844,9 @@ type Mutation {
   markThreadUnread(messageThreadId: ID): MessageThread,
   # Send a message to all the stewards of a Group
   messageGroupStewards(groupId: ID): ID
+  # Move a task to a column on one group's board. index is its place among the column's other tasks (0 = top, omitted = bottom).
+  # Moving into or out of a 'done' column completes or reopens the task (fulfilledAt), and moves it into or out of done on its other boards
+  moveTask(postId: ID, groupId: ID, taskStatusId: ID, index: Int): Post
   # Pin a post to a View. Only a group moderator can call this. Toggles if already pinned. Max 3 per view.
   pinPost(postId: ID, viewId: ID): GenericResult
   # Called when typing in front end, matches with peopleTyping subscription
@@ -3935,6 +3925,8 @@ type Mutation {
   subscribe(groupId: ID, topicId: ID, isSubscribing: Boolean): GenericResult
   # Swap votes on a proposal
   swapProposalVote(postId: ID, addOptionId: ID, removeOptionId: ID): GenericResult
+  # Remove someone from a task (yourself when userId is omitted)
+  unassignTask(postId: ID, userId: ID): Post
   # Unlink profile from previously linked social platform. Provider can be 'facebook', 'twitter', or 'linkedin'
   unlinkAccount(provider: String): GenericResult
   # Unblock a user
@@ -4000,6 +3992,8 @@ type Mutation {
   updateProposalOutcome(postId: ID, proposalOutcome: String): GenericResult
   # NOT USED RIGHT NOW
   updateStripeAccount(accountId: String): GenericResult
+  # Rename, re-categorise or move (order = new index) a column on a Tasks board
+  updateTaskStatus(id: ID, name: String, category: String, order: Int): TaskStatus
   # Update settings related to a Person following a Topic in a Group
   updateTopicFollow(id: ID, data: TopicFollowInput): TopicFollow
   # Update a track
@@ -4800,7 +4794,8 @@ input PostInput {
   quorum: Int
   # When this post "starts". Used for events, resources, projects, requests and offers right now
   startTime: Date
-  # Tasks only, on create: the column to start in. It applies on that column's own board; other boards use their first column of the same category
+  # Tasks only, on create: the column to start in, on that column's own board. On the task's other boards it goes to
+  # the first 'done' column when this column is a 'done' one, otherwise to the first column that isn't 'done'
   taskStatusId: ID
   # The timezone of the post
   timezone: String
@@ -4879,6 +4874,13 @@ input SavedSearchInput {
   topicIds: [ID]
   # The user creating the search
   userId: ID
+}
+
+# A column for a new task board
+input TaskStatusInput {
+  # todo, active or done. Defaults to active.
+  category: String
+  name: String!
 }
 
 input TrackInput {

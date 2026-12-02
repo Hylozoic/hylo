@@ -110,12 +110,7 @@ export async function convertProjectToSpace (userId, { postId, groupId }, contex
     }
 
     if (requestIds.length > 0) {
-      await knex.raw(`
-        update posts
-        set type = 'task',
-            task_category = case when fulfilled_at is not null then 'done' else 'todo' end
-        where id = any(?)
-      `, [requestIds]).transacting(transacting)
+      await knex('posts').transacting(transacting).whereIn('id', requestIds).update({ type: Post.Type.TASK })
     }
 
     const spacePostIds = children.map(c => c.id)
