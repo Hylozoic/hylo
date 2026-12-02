@@ -588,7 +588,7 @@ type Query {
   # Hylo Pro management (Hylo staff only)
   # Counts and recurring revenue derived from Hylo Pro subscriptions and grants
   hyloProMetrics: HyloProMetrics
-  # Subscription and grant rows, newest first. filter: active (default), past_due, manual, stripe or all. search matches the group's name or slug
+  # Subscription and grant rows, newest first. filter: active (default), past_due, refunded, manual, stripe or all. search matches the group's name or slug
   hyloProSubscriptions(filter: String, search: String, first: Int, offset: Int): HyloProAdminSubscriptionQuerySet
   # Active groups matching a slug or (all-digit) id typed by staff: the slug match and the id match, both when they differ
   hyloProGroups(slugOrId: String!): [HyloProAdminGroup]
@@ -979,8 +979,9 @@ type Group {
   # Not enough to gate a feature: see proFeatures
   hasPro: Boolean
   # This group's Hylo Pro state: 'active' (paid up or granted), 'cancelled' (set to cancel, Pro on until the period ends),
-  # 'grace' (payment failed, Pro still on for a few days), 'lapsed' (had Pro, no longer does) or 'none' (never had Pro).
-  # 'cancelled' and 'grace' are only shown to stewards with Administration; others see 'active'
+  # 'grace' (payment failed, Pro still on for a few days), 'refunded' (the payment was refunded in full: Pro is off and
+  # what the group made with Pro is hidden until it has Pro again), 'lapsed' (had Pro, no longer does) or 'none' (never had Pro).
+  # 'cancelled' and 'grace' are only shown to stewards with Administration; others see 'active'. 'refunded' is shown to everyone
   proState: String
   # Which Hylo Pro features this group has now (all false without Pro, so all false once Pro has lapsed)
   proFeatures: HyloProFeatures
@@ -4343,7 +4344,7 @@ type HyloProSubscription {
 type HyloProBilling {
   # Whether the group currently has Hylo Pro (a paid subscription or a manual grant)
   hasPro: Boolean
-  # The group's Hylo Pro state: 'active', 'cancelled', 'grace', 'lapsed' or 'none' (see Group.proState)
+  # The group's Hylo Pro state: 'active', 'cancelled', 'grace', 'refunded', 'lapsed' or 'none' (see Group.proState)
   state: String
   # In the 'grace' state: when Pro stops unless the failed payment goes through
   graceEndsAt: Date
@@ -4451,6 +4452,8 @@ type HyloProAdminSubscription {
   endsAt: Date
   canceledAt: Date
   endedAt: Date
+  # When the payment for this subscription was refunded in full, which ended it (Pro state 'refunded'); null otherwise
+  refundedAt: Date
   createdAt: Date
   # Stripe rows, as of the last sync: price per billing period in cents, before discounts (null until synced)
   amount: Int
