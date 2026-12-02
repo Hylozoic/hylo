@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [7.1.15] - 2026-12-01
+
+### Added
+- Contribution type site banner type and a Preview button for site banners.
+- Detect new app versions and tell users to refresh the app to get the latest version.
+
+### Changed
+- Update the active user metrics to reflect all people who looked at Hylo at all that day. Import old active data from Mixpanel.
+
+### Fixed
+- Crash when a mention suggestion closes while a reposition is pending
+- Crash when editing a post that hadn't fully saved yet
+
 ## [7.1.14] - 2026-11-27
 
 ### Fixed

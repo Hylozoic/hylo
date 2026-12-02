@@ -2,6 +2,7 @@ import orm from 'store/models' // this initializes redux-orm
 import ormReducer from './index'
 import { RECEIVE_POST } from 'components/SocketListener/SocketListener.store'
 import toggleGroupTopicSubscribe from 'store/actions/toggleGroupTopicSubscribe'
+import updatePost from 'store/actions/updatePost'
 import {
   CLEAR_MODERATION_ACTION_PENDING,
   CREATE_MESSAGE,
@@ -21,6 +22,7 @@ import {
   TOGGLE_GROUP_TOPIC_SUBSCRIBE_PENDING,
   UPDATE_COMMENT_PENDING,
   UPDATE_MEMBERSHIP_NAV_ORDER_PENDING,
+  UPDATE_POST,
   UPDATE_POST_PENDING,
   REACT_ON_POST_PENDING,
   REMOVE_POST_PENDING,
@@ -817,6 +819,49 @@ describe('on UPDATE_POST_PENDING', () => {
     const newSession = orm.session(newState)
     const post = newSession.Post.withId(postId)
     expect(post.topics.toModelArray().map(t => t.id)).toEqual(['t1'])
+  })
+
+  it('skips the optimistic update when the post is not in the store', () => {
+    const pendingAction = {
+      type: UPDATE_POST_PENDING,
+      meta: {
+        id: 'not-in-store',
+        topicNames: [],
+        data: { details: 'edited chat message' }
+      }
+    }
+
+    let newState
+    expect(() => { newState = ormReducer(session.state, pendingAction) }).not.toThrow()
+    expect(orm.session(newState).Post.idExists('not-in-store')).toBe(false)
+  })
+})
+
+describe('on UPDATE_POST', () => {
+  it('saves the edited post even when it was not in the store', () => {
+    const session = orm.session(orm.getEmptyState())
+    const action = updatePost({
+      id: '456',
+      details: 'edited chat message',
+      groups: [{ id: '1' }]
+    })
+    const pendingState = ormReducer(session.state, { ...action, type: UPDATE_POST_PENDING })
+
+    const newState = ormReducer(pendingState, {
+      type: UPDATE_POST,
+      payload: {
+        data: {
+          updatePost: {
+            id: '456',
+            details: 'edited chat message',
+            groups: [{ id: '1' }]
+          }
+        }
+      },
+      meta: action.meta
+    })
+
+    expect(orm.session(newState).Post.withId('456').details).toEqual('edited chat message')
   })
 })
 
