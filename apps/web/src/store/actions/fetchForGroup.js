@@ -1,3 +1,4 @@
+import { HYLO_PRO_FEATURE_KEYS } from '@hylo/shared'
 import { get } from 'lodash/fp'
 import { FETCH_FOR_GROUP } from 'store/constants'
 
@@ -42,8 +43,11 @@ const queryFragment = `group(slug: $slug, updateLastViewed: $updateLastViewed) {
       showWelcomePage
       showPostNoticesInChat
       layout
+      theme
       autoAddMembers
     }
+    proFeatures { ${HYLO_PRO_FEATURE_KEYS.join(' ')} }
+    proState
     slug
     type
     status
