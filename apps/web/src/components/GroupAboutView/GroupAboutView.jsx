@@ -40,6 +40,7 @@ import {
 } from 'store/models/Group'
 import presentGroup from 'store/presenters/presentGroup'
 import SupporterBadge from 'components/SupporterBadge/SupporterBadge'
+import AskAxl from 'routes/GroupAssistant/AskAxl'
 import { AssistantConsentControl, isGroupAssistantAgreement, useAssistantAgreementText } from 'routes/GroupAssistant/AssistantAgreement'
 import { bgImageStyle, cn } from 'util/index'
 
@@ -198,6 +199,7 @@ function AboutPanel ({ group, parentGroup, isSpace, membership, onLeave, onOpenM
               )}
         </div>
       </AboutCard>
+      {group.assistantForMe?.answerMembers && <AskAxl group={group} />}
       {agreements && (
         <AboutCard
           title={t('Agreements')}
