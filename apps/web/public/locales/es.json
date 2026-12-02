@@ -3551,5 +3551,9 @@
   "Log in to change your notification settings": "Inicia sesión para cambiar tus ajustes de notificaciones",
   "Your notification settings could not be loaded. Please try again later.": "No se pudieron cargar tus ajustes de notificaciones. Inténtalo de nuevo más tarde.",
   "Your notification settings have been saved.": "Tus ajustes de notificaciones se han guardado.",
-  "Your notification settings could not be saved. Please try again.": "No se pudieron guardar tus ajustes de notificaciones. Inténtalo de nuevo."
+  "Your notification settings could not be saved. Please try again.": "No se pudieron guardar tus ajustes de notificaciones. Inténtalo de nuevo.",
+  "About analytics cookies": "Acerca de las cookies de análisis",
+  "About support cookies": "Acerca de las cookies de soporte",
+  "Accept analytics": "Aceptar análisis",
+  "cookieConsentAnalyticsInfo": "Ayúdanos a mejorar los servicios que te ofrecemos aceptando nuestras analíticas. <1>Haz clic aquí</1> para ver qué datos se recopilan y cómo se usan."
 }

@@ -3544,5 +3544,9 @@
   "Log in to change your notification settings": "Connectez-vous pour modifier vos paramètres de notification",
   "Your notification settings could not be loaded. Please try again later.": "Vos paramètres de notification n’ont pas pu être chargés. Veuillez réessayer plus tard.",
   "Your notification settings have been saved.": "Vos paramètres de notification ont été enregistrés.",
-  "Your notification settings could not be saved. Please try again.": "Vos paramètres de notification n’ont pas pu être enregistrés. Veuillez réessayer."
+  "Your notification settings could not be saved. Please try again.": "Vos paramètres de notification n’ont pas pu être enregistrés. Veuillez réessayer.",
+  "About analytics cookies": "À propos des cookies d'analyse",
+  "About support cookies": "À propos des cookies d'assistance",
+  "Accept analytics": "Accepter l'analyse",
+  "cookieConsentAnalyticsInfo": "Aidez-nous à améliorer les services que nous vous proposons en acceptant nos outils d'analyse. <1>Cliquez ici</1> pour voir quelles données sont collectées et comment elles sont utilisées."
 }
