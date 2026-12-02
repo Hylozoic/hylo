@@ -2,8 +2,9 @@ import { GraphQLError } from 'graphql'
 import { notifyTaskStatusChanged } from './notifications'
 
 // Where a task sits on each group's board lives on groups_posts (task_status_id, task_position).
-// Its category (todo / active / done) lives on the post and is shared by every board:
-// completing a task on one board completes it on all of them.
+// The only state shared by all of a task's boards is whether it is done, which is the post's
+// fulfilled_at: completing a task on one board completes it on all of them. To do vs in progress
+// is just where the task sits on each board.
 
 /** Gap left between neighbouring cards so a drop usually updates a single row. */
 export const POSITION_GAP = 1024
@@ -79,30 +80,34 @@ export async function placementsForPost (postId, { transacting } = {}) {
   }))
 }
 
+const isDone = status => !!status && status.get('category') === TaskStatus.Category.DONE
+
+/** The column a task lands in on a board it's new to: the first done column if it's done, otherwise the first column that isn't. */
+const landingColumn = (statuses, done) =>
+  (done ? TaskStatus.firstOfCategory(statuses, TaskStatus.Category.DONE) : statuses.find(s => !isDone(s))) || statuses[0]
+
 /**
  * Gives a task a column on every board it doesn't have one on yet (after create, or when
- * its groups change). It goes to the bottom of the first column matching its category.
- * `statusId`, when given, picks the starting column on that column's own board.
+ * its groups change). It goes to the bottom of the board's first done column if the task is
+ * done, otherwise of its first column that isn't done. `statusId`, when given, picks the
+ * starting column on that column's own board (and a done column there completes the task).
  */
 export async function placeTaskOnBoards (post, { statusId, transacting } = {}) {
   const placements = await placementsForPost(post.id, { transacting })
   const requested = statusId ? await TaskStatus.find(statusId, { transacting }) : null
-  let category = post.get('task_category')
+  const requestedIsOnBoard = requested && placements.some(p => p.groupId === String(requested.get('group_id')))
+  const unplaced = placements.filter(p => !p.taskStatusId)
 
-  if (!category) {
-    const requestedIsOnBoard = requested && placements.some(p => p.groupId === String(requested.get('group_id')))
-    category = requestedIsOnBoard ? requested.get('category') : TaskStatus.Category.TODO
-    const attrs = { task_category: category }
-    if (category === TaskStatus.Category.DONE && !post.get('fulfilled_at')) attrs.fulfilled_at = new Date()
-    await post.save(attrs, { patch: true, transacting })
+  // A brand new task (no column anywhere yet) started in a done column is done
+  if (requestedIsOnBoard && isDone(requested) && unplaced.length === placements.length && !post.get('fulfilled_at')) {
+    await post.save({ fulfilled_at: new Date() }, { patch: true, transacting })
   }
+  const done = !!post.get('fulfilled_at')
 
-  for (const placement of placements) {
-    if (placement.taskStatusId) continue
+  for (const placement of unplaced) {
     const statuses = await TaskStatus.ensureForGroup(placement.groupId, { transacting })
-    const column = (requested && String(requested.get('group_id')) === placement.groupId && requested) ||
-      TaskStatus.firstOfCategory(statuses, category) ||
-      statuses[0]
+    const column = (requestedIsOnBoard && String(requested.get('group_id')) === placement.groupId && isDone(requested) === done && requested) ||
+      landingColumn(statuses, done)
     const position = await positionForIndex(column.id, post.id, null, transacting)
     await knexFor('groups_posts', transacting).where({ id: placement.id }).update({
       task_status_id: column.id,
@@ -112,33 +117,25 @@ export async function placeTaskOnBoards (post, { statusId, transacting } = {}) {
 }
 
 /**
- * Sets the category shared by all of a task's boards. Entering "done" marks the post
- * fulfilled, leaving it clears that. Boards whose column is in a different category move
- * the task to their first column of the new one (top of the column for done, bottom
- * otherwise); a board with no such column is left alone.
+ * Marks a task done (fulfilled_at set) or not done (cleared), and brings its other boards in
+ * line: a board whose column disagrees moves the task to the top of its first done column, or
+ * the bottom of its first column that isn't done. Returns whether the task's done state changed.
  */
-export async function syncTaskCategory (post, category, { exceptGroupId, transacting } = {}) {
-  const previous = post.get('task_category')
-  if (previous === category) return false
+export async function syncTaskDone (post, done, { exceptGroupId, transacting } = {}) {
+  const wasDone = !!post.get('fulfilled_at')
+  if (wasDone === done) return false
 
-  const attrs = { task_category: category }
-  if (category === TaskStatus.Category.DONE) {
-    attrs.fulfilled_at = post.get('fulfilled_at') || new Date()
-  } else if (previous === TaskStatus.Category.DONE || post.get('fulfilled_at')) {
-    attrs.fulfilled_at = null
-  }
-  await post.save(attrs, { patch: true, transacting })
+  await post.save({ fulfilled_at: done ? new Date() : null }, { patch: true, transacting })
 
   const placements = await placementsForPost(post.id, { transacting })
   for (const placement of placements) {
     if (exceptGroupId && placement.groupId === String(exceptGroupId)) continue
     const statuses = await TaskStatus.ensureForGroup(placement.groupId, { transacting })
     const current = statuses.find(s => String(s.id) === placement.taskStatusId)
-    if (current && current.get('category') === category) continue
-    const target = TaskStatus.firstOfCategory(statuses, category)
-    if (!target) continue
-    const index = category === TaskStatus.Category.DONE ? 0 : null
-    const position = await positionForIndex(target.id, post.id, index, transacting)
+    if (current && isDone(current) === done) continue
+    const target = landingColumn(statuses, done)
+    if (!target || isDone(target) !== done) continue
+    const position = await positionForIndex(target.id, post.id, done ? 0 : null, transacting)
     await knexFor('groups_posts', transacting).where({ id: placement.id }).update({
       task_status_id: target.id,
       task_position: position
@@ -148,8 +145,8 @@ export async function syncTaskCategory (post, category, { exceptGroupId, transac
 }
 
 /**
- * Moves a task to a column (and a place within it) on one group's board, then brings
- * the task's other boards in line if the move changed its category.
+ * Moves a task to a column (and a place within it) on one group's board. Moving into or out
+ * of a done column completes or reopens the task, which also moves it on its other boards.
  */
 export async function moveTask ({ post, groupId, statusId, index, actorId }) {
   if (post.get('type') !== Post.Type.TASK) throw new GraphQLError('This post is not a task')
@@ -170,8 +167,8 @@ export async function moveTask ({ post, groupId, statusId, index, actorId }) {
     })
 
     const changedColumn = !fromStatus || String(fromStatus.id) !== String(status.id)
-    const previousCategory = post.get('task_category')
-    const changedCategory = await syncTaskCategory(post, status.get('category'), { exceptGroupId: groupId, transacting })
+    const nowDone = isDone(status)
+    const changedDone = await syncTaskDone(post, nowDone, { exceptGroupId: groupId, transacting })
 
     if (changedColumn) {
       await TaskEvent.log({
@@ -190,15 +187,10 @@ export async function moveTask ({ post, groupId, statusId, index, actorId }) {
       await notifyTaskStatusChanged({ post, status, actorId, groupId, transacting })
     }
 
-    if (changedCategory) {
-      const { DONE } = TaskStatus.Category
-      const type = status.get('category') === DONE
-        ? TaskEvent.Type.COMPLETED
-        : previousCategory === DONE ? TaskEvent.Type.REOPENED : null
-      if (type) {
-        const placements = await placementsForPost(post.id, { transacting })
-        await TaskEvent.log({ postId: post.id, groupIds: placements.map(p => p.groupId), actorId, type }, { transacting })
-      }
+    if (changedDone) {
+      const type = nowDone ? TaskEvent.Type.COMPLETED : TaskEvent.Type.REOPENED
+      const placements = await placementsForPost(post.id, { transacting })
+      await TaskEvent.log({ postId: post.id, groupIds: placements.map(p => p.groupId), actorId, type }, { transacting })
     }
 
     return post

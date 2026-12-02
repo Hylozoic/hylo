@@ -1,5 +1,5 @@
 import { GraphQLError } from 'graphql'
-import { POSITION_GAP, syncTaskCategory } from './placement'
+import { POSITION_GAP, syncTaskDone } from './placement'
 
 // Managing the columns of a board: add, rename, re-categorise, reorder and delete.
 // A board always keeps at least one "done" column so completion has somewhere to land.
@@ -34,18 +34,19 @@ function tasksInColumn (statusId, transacting) {
     .select('groups_posts.id', 'groups_posts.post_id')
 }
 
-/** Applies a column's (new) category to every task in it, and to those tasks' other boards. */
+/** Completes or reopens every task in a column to match whether it is (now) a done column, and moves them on their other boards to match. */
 async function syncColumnTasks (status, transacting) {
+  const done = status.get('category') === TaskStatus.Category.DONE
   const rows = await tasksInColumn(status.id, transacting)
   for (const row of rows) {
     const post = await Post.find(row.post_id, { transacting })
-    if (post) await syncTaskCategory(post, status.get('category'), { exceptGroupId: status.get('group_id'), transacting })
+    if (post) await syncTaskDone(post, done, { exceptGroupId: status.get('group_id'), transacting })
   }
 }
 
 /**
  * Gives a new board its starting columns, in the order given ({ name, category } each).
- * Used when a project space is created with its own columns instead of the default four.
+ * Used when a project space is created with its own columns instead of the defaults.
  */
 export async function seedTaskStatuses (groupId, columns, { transacting } = {}) {
   const rows = (columns || []).map(column => {
@@ -112,7 +113,7 @@ export function updateTaskStatus ({ id, name, category, order }) {
 
 /**
  * Deletes a column. Its tasks move to the bottom of the board's first remaining column,
- * keeping their order, and take that column's category.
+ * keeping their order, and are completed or reopened to match it.
  */
 export function deleteTaskStatus ({ id }) {
   return bookshelf.knex.transaction(async transacting => {

@@ -1,6 +1,8 @@
 /**
  * A column on a group's (or space's) Tasks board. The name is free text; the category
- * (todo / active / done) is what the platform uses to know whether a task is complete.
+ * (todo / active / done) says whether a task in it is complete: moving a task into a done
+ * column sets the post's fulfilled_at, moving it out clears it. todo vs active only matters
+ * on this board.
  */
 module.exports = bookshelf.Model.extend({
   tableName: 'task_statuses',
@@ -22,7 +24,6 @@ module.exports = bookshelf.Model.extend({
   DEFAULTS: [
     { name: 'To do', category: 'todo' },
     { name: 'In progress', category: 'active' },
-    { name: 'Ready for review', category: 'active' },
     { name: 'Complete', category: 'done' }
   ],
 
@@ -40,7 +41,7 @@ module.exports = bookshelf.Model.extend({
   },
 
   /**
-   * A group's columns, creating the default four when it has none.
+   * A group's columns, creating the default ones when it has none.
    * Takes a per-group advisory lock so two requests can't both seed the defaults.
    */
   ensureForGroup: async function (groupId, { transacting } = {}) {

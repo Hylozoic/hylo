@@ -135,7 +135,7 @@ export async function createSpace (userId, { parentGroupId, name, slug, accepted
     // No setupSystemRoles / assignAdministrator — spaces inherit roles from the parent
     await space.addMembers([userId], { lastReadAt: new Date(), analyticsSource: GroupMembership.JoinSource.CREATOR }, { transacting: trx })
     await Group.setupSpaceViews(space.id, acceptedPostTypes, viewTypes, { transacting: trx })
-    // A project space can start with its own board columns rather than the default four
+    // A project space can start with its own board columns rather than the defaults
     if (taskStatuses && taskStatuses.length > 0) {
       await seedTaskStatuses(space.id, taskStatuses, { transacting: trx })
     }

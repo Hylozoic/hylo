@@ -58,23 +58,31 @@ describe('tasks', () => {
       const second = await newTask(steward.id, { title: 'second' })
 
       const statuses = await columns(group.id)
-      expect(statuses.map(s => s.get('name'))).to.deep.equal(['To do', 'In progress', 'Ready for review', 'Complete'])
-      expect(statuses.map(s => s.get('category'))).to.deep.equal(['todo', 'active', 'active', 'done'])
+      expect(statuses.map(s => s.get('name'))).to.deep.equal(['To do', 'In progress', 'Complete'])
+      expect(statuses.map(s => s.get('category'))).to.deep.equal(['todo', 'active', 'done'])
 
       const task = await Post.find(first.id)
       expect(task.get('type')).to.equal('task')
-      expect(task.get('task_category')).to.equal('todo')
+      expect(task.get('fulfilled_at')).to.not.exist
       expect((await placementIn(first.id, group.id)).taskStatusId).to.equal(String(statuses[0].id))
       expect((await columnOrder(statuses[0].id)).slice(-2)).to.deep.equal(['first', 'second'])
       expect(await eventTypes(second.id, group.id)).to.deep.equal(['created'])
     })
 
-    it('starts in the requested column and takes its category', async () => {
-      const review = await columnNamed(group.id, 'Ready for review')
-      const post = await newTask(member.id, { taskStatusId: review.id })
+    it('starts in the requested column', async () => {
+      const doing = await columnNamed(group.id, 'In progress')
+      const post = await newTask(member.id, { taskStatusId: doing.id })
       const task = await Post.find(post.id)
-      expect(task.get('task_category')).to.equal('active')
-      expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(String(review.id))
+      expect(task.get('fulfilled_at')).to.not.exist
+      expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(String(doing.id))
+    })
+
+    it('is completed when it starts in a done column', async () => {
+      const done = await columnNamed(group.id, 'Complete')
+      const post = await newTask(member.id, { taskStatusId: done.id })
+      const task = await Post.find(post.id)
+      expect(task.get('fulfilled_at')).to.exist
+      expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(String(done.id))
     })
 
     it('refuses a new post sent with the project type (an older client), and saves nothing', async () => {
@@ -131,14 +139,12 @@ describe('tasks', () => {
       await moveTask(member.id, { postId: post.id, groupId: group.id, taskStatusId: done.id })
 
       const task = await Post.find(post.id)
-      expect(task.get('task_category')).to.equal('done')
       expect(task.get('fulfilled_at')).to.exist
       expect(await eventTypes(post.id, group.id)).to.deep.equal(['created', 'moved', 'completed'])
 
       const todo = await columnNamed(group.id, 'To do')
       await moveTask(member.id, { postId: post.id, groupId: group.id, taskStatusId: todo.id })
       const reopened = await Post.find(post.id)
-      expect(reopened.get('task_category')).to.equal('todo')
       expect(reopened.get('fulfilled_at')).to.not.exist
       expect((await eventTypes(post.id, group.id)).slice(-2)).to.deep.equal(['moved', 'reopened'])
     })
@@ -161,18 +167,15 @@ describe('tasks', () => {
       expect(b.id).to.exist
     })
 
-    it('keeps a cross-posted task in step on its other board', async () => {
+    it('shares only done / not done between a cross-posted task\'s boards', async () => {
       const post = await newTask(steward.id, { groupIds: [group.id, otherGroup.id] })
       const otherColumns = await columns(otherGroup.id)
       expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherColumns[0].id))
 
-      // Within a category each board keeps its own column
+      // To do vs in progress is per board: the other board keeps its column
       const doing = await columnNamed(group.id, 'In progress')
-      const review = await columnNamed(group.id, 'Ready for review')
       await moveTask(steward.id, { postId: post.id, groupId: group.id, taskStatusId: doing.id })
-      expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherColumns[1].id))
-      await moveTask(steward.id, { postId: post.id, groupId: group.id, taskStatusId: review.id })
-      expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherColumns[1].id))
+      expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherColumns[0].id))
 
       // Done on one board is done on both
       const done = await columnNamed(group.id, 'Complete')
@@ -180,6 +183,28 @@ describe('tasks', () => {
       const otherDone = otherColumns.find(s => s.get('category') === 'done')
       expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherDone.id))
       expect(await eventTypes(post.id, otherGroup.id)).to.deep.equal(['created', 'completed'])
+
+      // Reopening it on one board puts it back in the other board's first column that isn't done
+      await moveTask(steward.id, { postId: post.id, groupId: group.id, taskStatusId: doing.id })
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.not.exist
+      expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherColumns[0].id))
+      expect(await eventTypes(post.id, otherGroup.id)).to.deep.equal(['created', 'completed', 'reopened'])
+    })
+
+    it('puts a task added to another group in that board\'s first column that isn\'t done, or its done column if it is done', async () => {
+      const doing = await columnNamed(group.id, 'In progress')
+      const done = await columnNamed(group.id, 'Complete')
+      const otherColumns = await TaskStatus.ensureForGroup(otherGroup.id)
+      const otherDone = otherColumns.find(s => s.get('category') === 'done')
+
+      const started = await newTask(steward.id, { taskStatusId: doing.id })
+      await updatePost(steward.id, { id: started.id, data: { groupIds: [group.id, otherGroup.id] } })
+      expect((await placementIn(started.id, group.id)).taskStatusId).to.equal(String(doing.id))
+      expect((await placementIn(started.id, otherGroup.id)).taskStatusId).to.equal(String(otherColumns[0].id))
+
+      const finished = await newTask(steward.id, { taskStatusId: done.id })
+      await updatePost(steward.id, { id: finished.id, data: { groupIds: [group.id, otherGroup.id] } })
+      expect((await placementIn(finished.id, otherGroup.id)).taskStatusId).to.equal(String(otherDone.id))
     })
 
     it('rejects people outside the task\'s groups, and columns from another board', async () => {
@@ -309,7 +334,7 @@ describe('tasks', () => {
     it('tells the creator and assignees about a status change, once for several quick moves', async () => {
       const post = await newTask(steward.id, { memberIds: [member.id] })
       const doing = await columnNamed(group.id, 'In progress')
-      const review = await columnNamed(group.id, 'Ready for review')
+      const todo = await columnNamed(group.id, 'To do')
       const statusChanges = async readerId =>
         (await activitiesFor(post.id, readerId)).filter(a => a.meta.reasons.includes('taskStatusChanged'))
 
@@ -319,8 +344,8 @@ describe('tasks', () => {
       expect((await statusChanges(member.id)).map(a => a.meta.statusName)).to.deep.equal(['In progress'])
 
       // A second move straight after updates that notification rather than adding one
-      await moveTask(steward.id, { postId: post.id, groupId: group.id, taskStatusId: review.id })
-      expect((await statusChanges(member.id)).map(a => a.meta.statusName)).to.deep.equal(['Ready for review'])
+      await moveTask(steward.id, { postId: post.id, groupId: group.id, taskStatusId: todo.id })
+      expect((await statusChanges(member.id)).map(a => a.meta.statusName)).to.deep.equal(['To do'])
 
       // The assignee moves it: the creator hears about it
       await moveTask(member.id, { postId: post.id, groupId: group.id, taskStatusId: doing.id })
@@ -370,7 +395,6 @@ describe('tasks', () => {
           moveTask(postId: "${post.id}", groupId: "${group.id}", taskStatusId: "${done.id}", index: 0) {
             id
             type
-            taskCategory
             fulfilledAt
             canEdit
             taskPlacements { groupId taskStatusId position }
@@ -383,7 +407,6 @@ describe('tasks', () => {
       expect(executionResult.errors).to.not.exist
       const task = executionResult.data.moveTask
       expect(task.type).to.equal('task')
-      expect(task.taskCategory).to.equal('done')
       expect(task.fulfilledAt).to.exist
       expect(task.canEdit).to.equal(true)
       expect(task.taskPlacements).to.have.length(1)
@@ -455,14 +478,14 @@ describe('tasks', () => {
 
     it('adds a column before the first done column', async () => {
       await createTaskStatus(steward.id, { groupId: board.id, name: 'Blocked' })
-      expect(await names()).to.deep.equal(['To do', 'In progress', 'Ready for review', 'Blocked', 'Complete'])
+      expect(await names()).to.deep.equal(['To do', 'In progress', 'Blocked', 'Complete'])
     })
 
     it('renames and reorders a column', async () => {
       const blocked = await columnNamed(board.id, 'Blocked')
       await updateTaskStatus(steward.id, { id: blocked.id, name: 'Waiting', order: 1 })
-      expect(await names()).to.deep.equal(['To do', 'Waiting', 'In progress', 'Ready for review', 'Complete'])
-      expect((await columns(board.id)).map(s => s.get('order'))).to.deep.equal([0, 1, 2, 3, 4])
+      expect(await names()).to.deep.equal(['To do', 'Waiting', 'In progress', 'Complete'])
+      expect((await columns(board.id)).map(s => s.get('order'))).to.deep.equal([0, 1, 2, 3])
     })
 
     it('keeps at least one done column', async () => {
@@ -476,7 +499,6 @@ describe('tasks', () => {
       const post = await createPost(steward.id, { type: 'task', title: 'shipped', groupIds: [board.id], taskStatusId: waiting.id })
       await updateTaskStatus(steward.id, { id: waiting.id, category: 'done' })
       const task = await Post.find(post.id)
-      expect(task.get('task_category')).to.equal('done')
       expect(task.get('fulfilled_at')).to.exist
     })
 
@@ -485,10 +507,9 @@ describe('tasks', () => {
       const todo = await columnNamed(board.id, 'To do')
       await deleteTaskStatus(steward.id, { id: waiting.id })
 
-      expect(await names()).to.deep.equal(['To do', 'In progress', 'Ready for review', 'Complete'])
+      expect(await names()).to.deep.equal(['To do', 'In progress', 'Complete'])
       expect(await columnOrder(todo.id)).to.deep.equal(['shipped'])
       const task = await Post.where({ name: 'shipped' }).fetch()
-      expect(task.get('task_category')).to.equal('todo')
       expect(task.get('fulfilled_at')).to.not.exist
     })
   })
