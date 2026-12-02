@@ -97,6 +97,12 @@ describe('HyloProSubscription', () => {
       expect(isActive(manualRow({ expires_at: PAST.toISOString() }))).to.be.false
     })
 
+    it('is never active once the payment was refunded in full (refunded_at)', () => {
+      expect(isActive(stripeRow({ current_period_end: FUTURE, refunded_at: PAST }))).to.be.false
+      expect(isActive(stripeRow({ status: 'trialing', current_period_end: FUTURE, refunded_at: PAST }))).to.be.false
+      expect(isActive(manualRow({ refunded_at: PAST }))).to.be.false
+    })
+
     it('is false for a missing row', () => {
       expect(isActive(null)).to.be.false
     })
@@ -180,8 +186,24 @@ describe('HyloProSubscription', () => {
       expect(proState([stripeRow({ status: 'incomplete_expired' }), stripeRow({ status: 'canceled', ended_at: PAST })])).to.equal('lapsed')
     })
 
+    it('is refunded when the most recent subscription that gave Pro was refunded, until the group has Pro again', () => {
+      const at = date => ({ created_at: date })
+      const refunded = stripeRow({ status: 'canceled', ended_at: PAST, refunded_at: PAST, ...at(PAST) })
+      expect(proState([refunded])).to.equal('refunded')
+      // It stays refunded: it never turns into lapsed
+      expect(HyloProSubscription.proState([refunded], new Date('2030-01-01T00:00:00Z'))).to.equal('refunded')
+      // Older lapsed rows and never-paid attempts after it don't change that
+      expect(proState([manualRow({ expires_at: PAST, ...at(new Date('2026-05-01T00:00:00Z')) }), refunded, stripeRow({ status: 'incomplete_expired', ...at(NOW) })])).to.equal('refunded')
+      // A newer subscription or grant that gives Pro wins, and once that one lapses the group is lapsed
+      expect(proState([refunded, stripeRow({ current_period_end: FUTURE, ...at(NOW) })])).to.equal('active')
+      expect(proState([refunded, manualRow({ ...at(NOW) })])).to.equal('active')
+      expect(proState([refunded, stripeRow({ status: 'canceled', ended_at: NOW, ...at(NOW) })])).to.equal('lapsed')
+      // An older refund doesn't make a newer lapse 'refunded'
+      expect(proState([stripeRow({ status: 'canceled', ended_at: PAST, ...at(NOW) }), refunded])).to.equal('lapsed')
+    })
+
     it('says which states have Pro features and which refresh monthly limits', () => {
-      expect(HyloProSubscription.PRO_STATES).to.deep.equal(['active', 'cancelled', 'grace', 'lapsed', 'none'])
+      expect(HyloProSubscription.PRO_STATES).to.deep.equal(['active', 'cancelled', 'grace', 'refunded', 'lapsed', 'none'])
       expect(HyloProSubscription.PRO_STATES.filter(HyloProSubscription.stateHasPro)).to.deep.equal(['active', 'cancelled', 'grace'])
       // A cancelled plan (even a yearly one) keeps refreshing monthly limits until it ends
       expect(HyloProSubscription.PRO_STATES.filter(HyloProSubscription.stateRefreshesLimits)).to.deep.equal(['active', 'cancelled'])
@@ -337,7 +359,10 @@ describe('HyloProSubscription', () => {
         manualRow({}),
         manualRow({ expires_at: FUTURE }),
         manualRow({ expires_at: PAST }),
-        manualRow({ status: 'canceled' })
+        manualRow({ status: 'canceled' }),
+        stripeRow({ current_period_end: FUTURE, refunded_at: PAST }),
+        stripeRow({ status: 'canceled', ended_at: PAST, refunded_at: PAST }),
+        manualRow({ refunded_at: PAST })
       ]
       for (const [i, attrs] of cases.entries()) {
         const caseGroup = await factories.group().save()
@@ -348,6 +373,21 @@ describe('HyloProSubscription', () => {
         expect(HyloProSubscription.stateHasPro(await HyloProSubscription.groupProState(caseGroup.id, NOW)), JSON.stringify(attrs))
           .to.equal(HyloProSubscription.isActive(attrs, NOW))
       }
+    })
+
+    it('is refunded after a full refund, in SQL and on the Billing tab, until the group subscribes again', async () => {
+      const refunded = await HyloProSubscription.forge({ group_id: group.id, source: 'stripe', status: 'canceled', stripe_subscription_id: 'sub_refunded', stripe_customer_id: 'cus_1', current_period_end: FAR_FUTURE, ended_at: PAST, refunded_at: PAST, created_at: PAST }).save()
+
+      expect(await group.hasPro()).to.be.false
+      expect(await HyloProSubscription.groupHasPro(group.id, NOW)).to.be.false
+      expect(await HyloProSubscription.groupProState(group.id, NOW)).to.equal('refunded')
+      const billing = await HyloProSubscription.billingForGroup(group.id, NOW)
+      expect(billing).to.include({ hasPro: false, state: 'refunded', graceEndsAt: null })
+      expect(billing.subscription.id).to.equal(refunded.id)
+
+      await HyloProSubscription.forge({ group_id: group.id, source: 'stripe', status: 'active', stripe_subscription_id: 'sub_again', stripe_customer_id: 'cus_1', current_period_end: FAR_FUTURE, created_at: NOW }).save()
+      expect(await HyloProSubscription.groupProState(group.id, NOW)).to.equal('active')
+      expect(await HyloProSubscription.groupHasPro(group.id, NOW)).to.be.true
     })
 
     it('reports when access ends', async () => {

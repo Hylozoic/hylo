@@ -163,7 +163,7 @@ module.exports = bookshelf.Model.extend(merge({
   },
 
   /**
-   * This group's Hylo Pro state: 'active', 'cancelled', 'grace', 'lapsed' or 'none' (see HyloProSubscription.PRO_STATES)
+   * This group's Hylo Pro state: 'active', 'cancelled', 'grace', 'refunded', 'lapsed' or 'none' (see HyloProSubscription.PRO_STATES)
    */
   proState () {
     return HyloProSubscription.groupProState(this.id)

@@ -41,7 +41,7 @@ const MAX_NOTE_LENGTH = 1000
 const PAGE_SIZE = 50
 const PAYMENTS_PAGE_SIZE = 20
 
-const LIST_FILTERS = ['active', 'past_due', 'manual', 'stripe', 'all']
+const LIST_FILTERS = ['active', 'past_due', 'refunded', 'manual', 'stripe', 'all']
 
 function toDate (value) {
   if (!value) return null
@@ -389,7 +389,8 @@ module.exports = {
   /**
    * Subscription and grant rows with their group, newest first.
    *
-   * @param {string} filter one of LIST_FILTERS: 'active' (gives Pro now), 'past_due', 'manual', 'stripe' or 'all'
+   * @param {string} filter one of LIST_FILTERS: 'active' (gives Pro now), 'past_due', 'refunded' (payment
+   *   refunded in full: refunded_at set), 'manual', 'stripe' or 'all'
    * @param {string} search matches group name or slug
    * @returns {Promise<{ items: HyloProSubscription[], total: number, hasMore: boolean }>}
    */
@@ -401,6 +402,7 @@ module.exports = {
     const scope = q => {
       if (filter === 'active') HyloProSubscription.whereActive(q, now)
       if (filter === 'past_due') q.where('status', 'past_due').whereNull('ended_at')
+      if (filter === 'refunded') q.whereNotNull('refunded_at')
       if (filter === 'manual') q.where('source', HyloProSubscription.SOURCE_MANUAL)
       if (filter === 'stripe') q.where('source', HyloProSubscription.SOURCE_STRIPE)
       const term = (search || '').trim()

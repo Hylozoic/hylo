@@ -27,6 +27,8 @@ describe('useProFeature', () => {
     expect(hasProFeature({ ...group, proState: 'cancelled' }, 'groupThemes')).toBe(true)
     expect(hasProFeature({ ...group, proState: 'grace' }, 'groupThemes')).toBe(true)
     expect(hasProFeature({ ...group, proState: 'lapsed' }, 'groupThemes')).toBe(false)
+    // Refunded in full: Pro stopped at once, even if a stale proFeatures still says otherwise
+    expect(hasProFeature({ ...group, proState: 'refunded' }, 'groupThemes')).toBe(false)
     expect(hasProFeature({ ...group, proState: 'none' }, 'groupThemes')).toBe(false)
   })
 
