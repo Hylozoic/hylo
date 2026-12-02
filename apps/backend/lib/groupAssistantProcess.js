@@ -8,7 +8,7 @@
  */
 require('@babel/register')
 
-const { assistantTurn, memberAnswer } = require('./groupAssistant')
+const { assistantTurn } = require('./groupAssistant')
 
 const finish = output => {
   process.stdout.write(JSON.stringify(output), () => process.exit(output.ok ? 0 : 1))
@@ -19,11 +19,7 @@ process.stdin.setEncoding('utf8')
 process.stdin.on('data', chunk => { input += chunk })
 process.stdin.on('end', () => {
   Promise.resolve()
-    .then(() => {
-      const request = JSON.parse(input)
-      // A member's chat summary or question ('member'), or a steward's turn in the thread
-      return request.task === 'member' ? memberAnswer(request) : assistantTurn(request)
-    })
+    .then(() => assistantTurn(JSON.parse(input)))
     .then(result => finish({ ok: true, result }))
     .catch(error => finish({ ok: false, error: String(error.message || error).split('\n')[0] }))
 })

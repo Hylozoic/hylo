@@ -353,7 +353,7 @@ it('asks a member about sharing with the Group Assistant, and lets them say no a
     slug: 'assistant-group',
     bannerUrl: 'anything',
     settings: { agreementsLastUpdatedAt: '2020-01-01T00:00:00.000Z' },
-    assistantForMe: { consent: 'pending', summarize: false, answerMembers: false },
+    assistantForMe: { consent: 'pending' },
     agreements: [
       { id: '71', description: 'Do good stuff always', title: 'Be cool' },
       { id: '72', ...GROUP_ASSISTANT_AGREEMENT }
@@ -409,7 +409,7 @@ it('does not ask about the Group Assistant when the group is not entitled to it 
     slug: 'lapsed-group',
     bannerUrl: 'anything',
     settings: { agreementsLastUpdatedAt: '2020-01-01T00:00:00.000Z' },
-    assistantForMe: { consent: null, summarize: false, answerMembers: false },
+    assistantForMe: { consent: null },
     agreements: [{ id: '81', description: 'Do good stuff always', title: 'Be cool' }]
   }
   const testMembership = {

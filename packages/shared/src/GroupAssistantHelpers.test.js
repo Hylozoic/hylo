@@ -13,7 +13,7 @@ describe('group assistant settings', () => {
     expect(sanitizeGroupAssistantSettings(undefined)).toEqual(GROUP_ASSISTANT_DEFAULTS)
     expect(GROUP_ASSISTANT_DEFAULTS.enabled).toBe(false)
     expect(GROUP_ASSISTANT_DEFAULTS.readableGroupIds).toEqual([])
-    expect(GROUP_ASSISTANT_DEFAULTS.answerMembers).toBe(false)
+    expect(GROUP_ASSISTANT_DEFAULTS.readMembers).toBe(false)
   })
 
   it('keeps known fields of the right type and drops the rest', () => {
