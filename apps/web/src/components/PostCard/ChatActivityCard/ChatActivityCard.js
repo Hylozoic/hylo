@@ -56,6 +56,8 @@ export default function ChatActivityCard ({
     navigate(chatUrl)
   }, [navigate, chatUrl])
 
+  if (messages.length === 0) return null
+
   return (
     <div
       className={cn(

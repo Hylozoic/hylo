@@ -2398,8 +2398,7 @@ CREATE TABLE public.posts (
     ical_sequence integer,
     tag_names text[] DEFAULT '{}'::text[] NOT NULL,
     notice_data jsonb,
-    group_admins_can_edit boolean DEFAULT false,
-    task_category character varying(255)
+    group_admins_can_edit boolean DEFAULT false
 );
 
 

@@ -3,10 +3,14 @@ import { uniq } from 'lodash'
 import { placementsForPost } from './placement'
 
 // Task notifications: assigned to you, a task you're on (or created) changed status, and a
-// task you're on is due tomorrow or today. They go out in-app and as push notifications,
-// following each person's existing per-group notification settings.
+// task you're on is due tomorrow or today. They go out in-app, as push notifications and by
+// email, following each person's existing per-group notification settings (Activity.generateNotificationMedia).
 
-/** Several moves of the same task inside this window are shown to a person as one notification. */
+/**
+ * Several moves of the same task inside this window are shown to a person as one notification.
+ * Only the first move creates an activity (and so an email); later ones update it, so a person
+ * gets at most one status email per task per window.
+ */
 const STATUS_CHANGE_COLLAPSE_MINUTES = 10
 
 /** Due reminders go out from this hour of the day, in the task's time zone. */

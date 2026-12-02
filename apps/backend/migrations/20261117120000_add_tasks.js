@@ -3,7 +3,7 @@
 //   category (todo / active / done) so "complete" keeps its meaning when a column is renamed.
 // - groups_posts.task_status_id / task_position: where a task sits on each group's board.
 //   A task posted to several groups has one placement per group.
-// - posts.task_category: the category shared by every board the task is on.
+// - Completion is the post's existing fulfilled_at.
 // - task_events: a log of what happened to a task, used for the daily summary and notifications.
 exports.up = async function (knex) {
   await knex.schema.createTable('task_statuses', table => {
@@ -23,10 +23,6 @@ exports.up = async function (knex) {
     table.index(['task_status_id', 'task_position'])
   })
 
-  await knex.schema.alterTable('posts', table => {
-    table.string('task_category')
-  })
-
   await knex.schema.createTable('task_events', table => {
     table.bigIncrements('id').primary()
     table.bigInteger('post_id').notNullable().references('id').inTable('posts').onDelete('CASCADE')
@@ -42,9 +38,6 @@ exports.up = async function (knex) {
 
 exports.down = async function (knex) {
   await knex.schema.dropTable('task_events')
-  await knex.schema.alterTable('posts', table => {
-    table.dropColumn('task_category')
-  })
   await knex.schema.alterTable('groups_posts', table => {
     table.dropIndex(['task_status_id', 'task_position'])
     table.dropColumn('task_status_id')

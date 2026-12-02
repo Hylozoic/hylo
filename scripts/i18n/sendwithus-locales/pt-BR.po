@@ -1369,3 +1369,13 @@ msgstr ". \n\nGerenciar sua solicitação [ %(settings_url)s ] "
 #, python-format
 msgid "New chats in %(group_name)s #%(chat_topic)s"
 msgstr "Novos chats em %(group_name)s #%(chat_topic)s"
+
+# Task Notification template strings
+msgid "View the task"
+msgstr "Ver a tarefa"
+
+msgid "You get these emails about tasks you are assigned to or created."
+msgstr "Você recebe estes e-mails sobre tarefas atribuídas a você ou criadas por você."
+
+msgid "Change your email settings"
+msgstr "Alterar suas configurações de e-mail"

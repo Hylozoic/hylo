@@ -2,6 +2,7 @@
 import setup from '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { assignAdministrator } from '../../../test/setup/roleHelpers'
+import { spyify, unspyify } from '../../../test/setup/helpers'
 import { createPost, updatePost } from './post'
 import { createSpace } from './spaces'
 import {
@@ -376,6 +377,129 @@ describe('tasks', () => {
       await moveTask(steward.id, { postId: finished.id, groupId: group.id, taskStatusId: done.id })
       await sendTaskDueReminders(now)
       expect(await dueReasons(finished.id)).to.deep.equal([])
+    })
+
+    describe('by email', () => {
+      let quiet
+
+      /** How many notifications of this medium a person has for this task and reason. */
+      const notificationCount = async (postId, readerId, reason, medium = Notification.MEDIUM.Email) => {
+        const rows = await bookshelf.knex('notifications')
+          .join('activities', 'activities.id', 'notifications.activity_id')
+          .where({ 'activities.post_id': postId, 'activities.reader_id': readerId, 'notifications.medium': medium })
+          .whereRaw("activities.meta->'reasons' @> ?::jsonb", [JSON.stringify([reason])])
+          .select('notifications.id')
+        return rows.length
+      }
+
+      before(async () => {
+        // Someone who turned off email for the group, but not push or in-app notifications
+        quiet = await factories.user().save()
+        await quiet.joinGroup(group)
+        const membership = await GroupMembership.forPair(quiet, group).fetch()
+        await membership.addSetting({ sendEmail: false }, true)
+      })
+
+      it('emails someone another person assigns, but not someone who takes a task themselves', async () => {
+        const post = await newTask(steward.id)
+        await assignTask(steward.id, { postId: post.id, userId: member.id })
+        expect(await notificationCount(post.id, member.id, 'taskAssigned')).to.equal(1)
+
+        const own = await newTask(steward.id)
+        await assignTask(member.id, { postId: own.id })
+        expect(await notificationCount(own.id, member.id, 'taskAssigned')).to.equal(0)
+      })
+
+      it('does not email someone who turned email off for the group, but still tells them in the app', async () => {
+        const post = await newTask(steward.id)
+        await assignTask(steward.id, { postId: post.id, userId: quiet.id })
+        expect(await notificationCount(post.id, quiet.id, 'taskAssigned')).to.equal(0)
+        expect(await notificationCount(post.id, quiet.id, 'taskAssigned', Notification.MEDIUM.InApp)).to.equal(1)
+      })
+
+      it('emails a status change at most once per collapse window, and never to the person who moved it', async () => {
+        const post = await newTask(steward.id, { memberIds: [member.id, quiet.id] })
+        const doing = await columnNamed(group.id, 'In progress')
+        const todo = await columnNamed(group.id, 'To do')
+        const move = (userId, status) => moveTask(userId, { postId: post.id, groupId: group.id, taskStatusId: status.id })
+
+        await move(steward.id, doing)
+        await move(steward.id, todo)
+        await move(steward.id, doing)
+        expect(await notificationCount(post.id, member.id, 'taskStatusChanged')).to.equal(1)
+        expect(await notificationCount(post.id, steward.id, 'taskStatusChanged')).to.equal(0)
+        expect(await notificationCount(post.id, quiet.id, 'taskStatusChanged')).to.equal(0)
+
+        // Once the window has passed, the next move is a new notification and a new email
+        await bookshelf.knex('activities').where({ post_id: post.id })
+          .update({ created_at: new Date(Date.now() - 11 * 60 * 1000) })
+        await move(steward.id, todo)
+        expect(await notificationCount(post.id, member.id, 'taskStatusChanged')).to.equal(2)
+      })
+
+      it('emails due reminders to assignees who get email from the group', async () => {
+        const now = new Date('2026-12-10T15:00:00Z')
+        const post = await newTask(steward.id, { memberIds: [member.id, quiet.id], endTime: new Date('2026-12-11T17:00:00Z').getTime(), timezone: 'UTC' })
+        await sendTaskDueReminders(now)
+        expect(await notificationCount(post.id, member.id, 'taskDueSoon')).to.equal(1)
+        expect(await notificationCount(post.id, quiet.id, 'taskDueSoon')).to.equal(0)
+        expect(await notificationCount(post.id, quiet.id, 'taskDueSoon', Notification.MEDIUM.InApp)).to.equal(1)
+      })
+
+      describe('sending', () => {
+        let originalEmailNotificationsEnabled
+
+        beforeEach(() => {
+          originalEmailNotificationsEnabled = process.env.EMAIL_NOTIFICATIONS_ENABLED
+          process.env.EMAIL_NOTIFICATIONS_ENABLED = 'true'
+        })
+
+        afterEach(() => {
+          process.env.EMAIL_NOTIFICATIONS_ENABLED = originalEmailNotificationsEnabled
+          unspyify(Email, 'sendTaskNotification')
+        })
+
+        const sendEmailNotification = async (postId, readerId) => {
+          const row = await bookshelf.knex('notifications')
+            .join('activities', 'activities.id', 'notifications.activity_id')
+            .where({ 'activities.post_id': postId, 'activities.reader_id': readerId, 'notifications.medium': Notification.MEDIUM.Email })
+            .first('notifications.id')
+          const notification = await Notification.where({ id: row.id }).fetch({
+            withRelated: ['activity', 'activity.post', 'activity.post.groups', 'activity.post.user', 'activity.reader', 'activity.actor', 'activity.group']
+          })
+          await notification.send()
+        }
+
+        it('sends the task email with the push text, from the person who acted', async () => {
+          let sent
+          spyify(Email, 'sendTaskNotification', opts => { sent = opts })
+          const post = await newTask(steward.id, { title: 'Mend the fence' })
+          await assignTask(steward.id, { postId: post.id, userId: member.id })
+          await sendEmailNotification(post.id, member.id)
+
+          expect(Email.sendTaskNotification).to.have.been.called()
+          expect(sent.email).to.equal(member.get('email'))
+          expect(sent.sender.name).to.equal(`${steward.get('name')} (via Hylo)`)
+          expect(sent.data.subject).to.equal(`${steward.get('name')} assigned you to "Mend the fence"`)
+          expect(sent.data.message).to.equal(sent.data.subject)
+          expect(sent.data.task_title).to.equal('Mend the fence')
+          expect(sent.data.group_name).to.equal(group.get('name'))
+          expect(sent.data.task_url).to.contain(`/post/${post.id}`)
+          expect(sent.data.task_url).to.contain('ctt=task_email')
+          expect(sent.data.email_settings_url).to.contain('/notifications')
+        })
+
+        it('sends due reminders from the group', async () => {
+          let sent
+          spyify(Email, 'sendTaskNotification', opts => { sent = opts })
+          const post = await newTask(steward.id, { title: 'Water the plants', memberIds: [member.id], endTime: new Date('2026-12-20T17:00:00Z').getTime(), timezone: 'UTC' })
+          await sendTaskDueReminders(new Date('2026-12-20T09:00:00Z'))
+          await sendEmailNotification(post.id, member.id)
+
+          expect(sent.sender.name).to.equal(`${group.get('name')} (via Hylo)`)
+          expect(sent.data.subject).to.equal('"Water the plants" is due today')
+        })
+      })
     })
   })
 

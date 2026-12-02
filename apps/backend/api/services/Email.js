@@ -10,6 +10,16 @@ const { isDemoAddress } = require('../../lib/demo/addresses')
 // Source: scripts/i18n/i18n-templates/Email_Change_Requested_i18n/ (translations in scripts/i18n/sendwithus-locales/*.po)
 const EMAIL_CHANGE_REQUESTED_TEMPLATE = 'tem_gfCWyJRpp6Q996d6ykVgJKCW'
 
+// Task notifications: assigned, status changed, due soon. Data: email_settings_url, group_name, message,
+// subject, task_title, task_url. Source: scripts/i18n/i18n-templates/Task_Notification_i18n/
+// (translations in scripts/i18n/sendwithus-locales/*.po).
+// TODO: this template does not exist in SendWithUs yet. Create it with
+//   node scripts/i18n/upload-new-template.js --template=Task_Notification_i18n
+// then set this to the template ID it prints, tag the template "i18n", publish it, and run
+//   node scripts/i18n/upload-po-files.js --tag i18n
+// Until then sendTaskNotification sends nothing.
+const TASK_NOTIFICATION_TEMPLATE = null
+
 /**
  * Never send from unit tests or the isolated E2E backend (DISABLE_EMAIL_SENDING=1), whatever key the local
  * .env holds: sendwithus delivers mail sent with a test key to the account owner (#1722).
@@ -102,6 +112,10 @@ module.exports = {
 
   sendModerationAction: ({ email, templateData, locale }) =>
     sendSimpleEmail(email, 'tem_BXYk4Hxt74R9jH3pkdGfqbJM', templateData, {}, normalizeLocaleToFull(locale)),
+
+  sendTaskNotification: opts => TASK_NOTIFICATION_TEMPLATE
+    ? sendEmailWithOptions(TASK_NOTIFICATION_TEMPLATE, opts)
+    : Promise.resolve(false),
 
   sendInvitation: (email, data) =>
     sendEmailWithOptions('tem_GTwXKBfkTpTHRfHpmJWbYr9d', {
