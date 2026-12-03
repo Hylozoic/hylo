@@ -264,6 +264,14 @@ posts: viewPosts(
     }
   }
   fulfilledAt
+  taskPlacements {
+    id
+    groupId
+    taskStatusId
+    statusName
+    statusCategory
+    position
+  }
   groupAdminsCanEdit
   isAnonymousVote
   isPublic
