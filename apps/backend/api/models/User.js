@@ -697,14 +697,20 @@ module.exports = bookshelf.Model.extend(merge({
       })
       .select('gm_target.user_id')
     const connections = knex('user_connections').where('user_id', viewerId).select('other_user_id')
-    const incomingConnections = knex('user_connections').where('other_user_id', viewerId).select('user_id')
+    // Checked per candidate through the user_id index: user_connections has no index on
+    // other_user_id, so `other_user_id = viewer` would read the whole table every time.
+    // Callers narrow this query to a few ids, which keeps the per-candidate check cheap.
+    const incomingConnection = knex('user_connections as incoming')
+      .select(knex.raw('1'))
+      .whereRaw('incoming.user_id = users.id')
+      .where('incoming.other_user_id', viewerId)
     return knex('users')
       .where('users.active', true)
       .whereNot('users.id', viewerId)
       .whereNotIn('users.id', BlockedUser.blockedFor(viewerId))
       .where(q => q.whereIn('users.id', sharedGroupMembers)
         .orWhereIn('users.id', connections)
-        .orWhereIn('users.id', incomingConnections))
+        .orWhereExists(incomingConnection))
       .select('users.id')
   },
 
