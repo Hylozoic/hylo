@@ -205,7 +205,7 @@ For more information about Stripe webhooks, see the [Stripe Webhooks documentati
 ### Setting up to handle auth with JWTs and become an OpenID Connect provider
 - Run `yarn generate-rsa-key-base64`
 - Copy generated base64 string to .env file: `OIDC_KEYS=base64key`
-- You can add multiple keys by separating them with a comma (to rotate keys in the future)
+- You can add multiple keys by separating them with a comma (to rotate keys in the future). The first key signs new tokens; every key is accepted when verifying, so put the new key first and remove the old one once its tokens have expired
 
 ### running tests
 
