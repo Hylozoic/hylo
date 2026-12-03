@@ -3543,5 +3543,8 @@
   "Log in to change your notification settings": "Faça login para alterar suas configurações de notificação",
   "Your notification settings could not be loaded. Please try again later.": "Não foi possível carregar suas configurações de notificação. Tente novamente mais tarde.",
   "Your notification settings have been saved.": "Suas configurações de notificação foram salvas.",
-  "Your notification settings could not be saved. Please try again.": "Não foi possível salvar suas configurações de notificação. Tente novamente."
+  "Your notification settings could not be saved. Please try again.": "Não foi possível salvar suas configurações de notificação. Tente novamente.",
+  "You can't start a conversation with {{names}}. You can message people in your groups, and people you've messaged or who have messaged you.": "Você não pode iniciar uma conversa com {{names}}. Você pode enviar mensagens para pessoas dos seus grupos e para pessoas para quem você escreveu ou que escreveram para você.",
+  "You can't start a conversation with some of these people. You can message people in your groups, and people you've messaged or who have messaged you.": "Você não pode iniciar uma conversa com algumas dessas pessoas. Você pode enviar mensagens para pessoas dos seus grupos e para pessoas para quem você escreveu ou que escreveram para você.",
+  "Your message could not be sent. Please try again.": "Não foi possível enviar sua mensagem. Tente novamente."
 }

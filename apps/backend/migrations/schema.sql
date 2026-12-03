@@ -6018,6 +6018,13 @@ CREATE INDEX subscription_change_events_user_id_group_id_index ON public.subscri
 
 
 --
+-- Name: user_connections_other_user_id_user_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX user_connections_other_user_id_user_id_index ON public.user_connections USING btree (other_user_id, user_id);
+
+
+--
 -- Name: user_connections_user_id_index; Type: INDEX; Schema: public; Owner: -
 --
 
