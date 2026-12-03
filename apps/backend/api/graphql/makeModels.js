@@ -22,6 +22,7 @@ import {
 import { LOCATION_DISPLAY_PRECISION } from '../../lib/constants'
 import { parseAcceptedPostTypes } from '../models/post/validatePostData'
 import { canEditPost } from '../models/post/postEditPermissions'
+import { placementsForPost } from '../models/task/placement'
 import { listBlockingSpaces } from '../models/space/convertChatSpaceToDiscussion'
 import InvitationService from '../services/InvitationService'
 import {
@@ -828,6 +829,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
           }
         },
         savedAt: p => p.savedAtForUser(userId),
+        taskPlacements: p => p.isTask() ? placementsForPost(p.id) : [],
         tokensAllocated: async p => {
           if (!userId) return null
           const postUser = await PostUser.find(p.get('id'), userId)
@@ -1278,6 +1280,18 @@ export default function makeModels (userId, isAdmin, apiClient) {
         // jsonb may come back as a JSON string after save; [String] cannot serialize that.
         acceptedPostTypes: g => parseAcceptedPostTypes(g.get('accepted_post_types')),
         eventCalendarUrl: g => g.eventCalendarUrl(),
+        taskEvents: async (g, { sinceDaysAgo = 1 }) => {
+          if (!userId || !(await GroupMembership.hasActiveMembership(userId, g))) return []
+          return TaskEvent.recentForGroup(g.id, sinceDaysAgo)
+        },
+        // Read through the group, so a column is only seen by those who can see its board
+        taskStatus: (g, { id }) => id
+          ? TaskStatus.where({ id, group_id: g.id }).fetch()
+          : null,
+        // A member opening the board for the first time gets the default columns
+        taskStatuses: async g => (userId && await GroupMembership.hasActiveMembership(userId, g))
+          ? TaskStatus.ensureForGroup(g.id)
+          : TaskStatus.forGroup(g.id),
         // commonRoles: async g => g.commonRoles(),
         canAccess: g => g ? g.canAccess(userId) : false,
         chatConverted: g => Boolean(g && g.getSetting('chat_converted_to_post_id')),
@@ -1906,6 +1920,39 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'user'
       ],
       fetchMany: args => TagFollow.query()
+    },
+
+    TaskEvent: {
+      model: TaskEvent,
+      attributes: [
+        'id',
+        'created_at',
+        'meta',
+        'type'
+      ],
+      relations: ['actor', 'post']
+    },
+
+    TaskStatus: {
+      model: TaskStatus,
+      attributes: [
+        'id',
+        'category',
+        'name',
+        'order'
+      ],
+      relations: ['group'],
+      getters: {
+        tasks: (status, { first = 100, offset = 0, assigneeId }) =>
+          postFilter(userId, isAdmin)(Post.query(q => {
+            TaskStatus.tasksQuery(q, status.id, { assigneeId })
+            q.limit(Math.max(1, Math.min(first, 500))).offset(Math.max(0, offset))
+          })).fetchAll().then(result => result.models),
+        tasksTotal: (status, { assigneeId }) =>
+          postFilter(userId, isAdmin)(Post.query(q => {
+            TaskStatus.tasksQuery(q, status.id, { assigneeId, ordered: false })
+          })).count().then(Number)
+      }
     },
 
     Track: {
