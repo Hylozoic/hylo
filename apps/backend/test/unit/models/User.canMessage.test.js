@@ -68,13 +68,24 @@ describe('User.canMessage', () => {
     expect(await User.canMessage(viewer.id, stranger.id)).to.equal(true)
   })
 
+  it('is true for someone who has messaged the viewer, though the viewer never replied', async () => {
+    await factories.userConnection({ user_id: stranger.id, other_user_id: viewer.id }).save()
+    expect(await User.canMessage(viewer.id, stranger.id)).to.equal(true)
+  })
+
+  it('is false for someone who messaged the viewer and has blocked them since', async () => {
+    await factories.userConnection({ user_id: stranger.id, other_user_id: viewer.id }).save()
+    await factories.blockedUser({ user_id: stranger.id, blocked_user_id: viewer.id }).save()
+    expect(await User.canMessage(viewer.id, stranger.id)).to.equal(false)
+  })
+
   it('is false for a connection who is blocked', async () => {
     await factories.userConnection({ user_id: viewer.id, other_user_id: stranger.id }).save()
     await factories.blockedUser({ user_id: stranger.id, blocked_user_id: viewer.id }).save()
     expect(await User.canMessage(viewer.id, stranger.id)).to.equal(false)
   })
 
-  it('is false for a public profile that shares no group (the recipient search does not offer them)', async () => {
+  it('is false for a public profile that shares no group (being visible is not being messageable)', async () => {
     await stranger.save({ is_profile_public: true }, { patch: true })
     expect(await User.canMessage(viewer.id, stranger.id)).to.equal(false)
   })

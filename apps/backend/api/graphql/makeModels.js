@@ -2131,8 +2131,31 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'created_at',
         'updated_at'
       ],
-      relations: [{ otherUser: { alias: 'person' } }],
-      fetchMany: ({ autocomplete, excludeGroupId, requireName } = {}) => UserConnection.query(q => {
+      // No personFilter on person: the filter below already limits rows to the current
+      // user's own connections and drops anyone blocked either way. personFilter only knows
+      // the user's outgoing connections, so it would hide people who messaged them.
+      relations: [{ otherUser: { alias: 'person', skipModelFilter: true } }],
+      fetchMany: ({ autocomplete, excludeGroupId, includeIncoming, requireName } = {}) => UserConnection.query(q => {
+        if (includeIncoming && userId) {
+          // Connections count in both directions for messaging (#1815), but a row is only
+          // written for the sender. Read the rows of people who messaged the current user
+          // swapped round, so they look like the user's own (user_id = me, other_user_id =
+          // them, which `person` and the filters below read), skipping anyone the user
+          // already has a row for.
+          const knex = bookshelf.knex
+          const columns = ['id', 'user_id', 'other_user_id', 'type', 'created_at', 'updated_at']
+          const incoming = knex('user_connections as incoming')
+            .select('incoming.id', 'incoming.other_user_id as user_id', 'incoming.user_id as other_user_id',
+              'incoming.type', 'incoming.created_at', 'incoming.updated_at')
+            .where('incoming.other_user_id', userId)
+            .whereNotExists(knex('user_connections as outgoing')
+              .select(knex.raw('1'))
+              .where('outgoing.user_id', userId)
+              .whereRaw('outgoing.other_user_id = incoming.user_id'))
+          q.from(knex('user_connections').select(columns).where('user_id', userId)
+            .unionAll(incoming)
+            .as('user_connections'))
+        }
         if (autocomplete) {
           const term = String(autocomplete).trim().replace(/[%_]/g, '')
           if (term) {

@@ -58,6 +58,7 @@ export default function PeopleSelector (props) {
     setTimeout(() => { justSelectedRef.current = false }, 150)
     autocompleteInput.current.focus()
     if (selectedPeople.find(p => p.id === person.id)) return
+    updatePeopleSearch.cancel()
     setPeopleSearch(null)
     setCurrentMatch(null)
     setCurrentText('')
@@ -69,8 +70,16 @@ export default function PeopleSelector (props) {
     props.removePerson(person)
   }
 
-  const autocompleteSearch = throttle(1000, props.fetchPeople)
-  const updatePeopleSearch = debounce(200, setPeopleSearch)
+  // Made once, calling the latest props: a throttle or debounce rebuilt on every render
+  // never holds anything back, so each keystroke would send its own searches.
+  const latestProps = useRef(props)
+  latestProps.current = props
+  const autocompleteSearch = useMemo(() => throttle(1000, text => latestProps.current.fetchPeople(text)), [])
+  const updatePeopleSearch = useMemo(() => debounce(200, text => latestProps.current.setPeopleSearch(text)), [])
+  useEffect(() => () => {
+    autocompleteSearch.cancel()
+    updatePeopleSearch.cancel()
+  }, [])
 
   const onChange = (e) => {
     const val = e.target.value
