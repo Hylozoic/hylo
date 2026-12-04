@@ -47,7 +47,9 @@ function buildPlugins (): NonNullable<ExpoConfig['plugins']> {
   }
 
   if (ONESIGNAL_APP_ID) {
-    plugins.push(['onesignal-expo-plugin', { mode: ONESIGNAL_APN_MODE }])
+    // iPhoneDeploymentTarget: the notification extension defaults to iOS 11, which
+    // Xcode 27 rejects. Match the app's target (Podfile default).
+    plugins.push(['onesignal-expo-plugin', { mode: ONESIGNAL_APN_MODE, iPhoneDeploymentTarget: '16.4' }])
   }
 
   plugins.push(
@@ -106,6 +108,8 @@ function buildPlugins (): NonNullable<ExpoConfig['plugins']> {
       }
     ])
   }
+
+  plugins.push('./plugins/withPodsDeploymentTarget')
 
   // Must be last: re-asserts entitlements that onesignal-expo-plugin drops
   plugins.push('./plugins/withReassertEntitlements')
