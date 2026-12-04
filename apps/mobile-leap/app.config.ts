@@ -72,6 +72,10 @@ function buildPlugins (): NonNullable<ExpoConfig['plugins']> {
       'expo-build-properties',
       {
         ios: {
+          // Apps built with the iOS 27 SDK (Xcode 27) must use the UIKit scene
+          // life cycle or they don't launch correctly on iOS 27. Opt-in on SDK 57,
+          // default from SDK 58: https://github.com/expo/fyi/blob/main/ios-scene-lifecycle.md
+          enableSceneSupport: true,
           extraPods: [
             { name: 'AppAuth', modular_headers: true },
             { name: 'GTMAppAuth', modular_headers: true },
