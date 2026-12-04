@@ -78,7 +78,7 @@
     "android": "yarn android:reverse && REACT_NATIVE_PACKAGER_HOSTNAME=localhost expo run:android",
     "android:crashlog": "adb logcat --buffer=crash -d",
     "android:log": "adb logcat ReactNativeJS:* AndroidRuntime:E ExpoModulesCore:E *:S",
-    "ios": "expo run:ios --device \"iPhone 16\"",
+    "ios": "expo run:ios --device \"iPhone 18 Pro\"",
     "web": "expo start --web",
     "e2e:maestro": "maestro test -e APP_ID=com.hylo.HyloA .maestro/",
     "e2e:maestro:login-screen": "maestro test -e APP_ID=com.hylo.HyloA .maestro/login-screen.yaml",
