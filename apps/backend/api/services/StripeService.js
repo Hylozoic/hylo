@@ -1598,7 +1598,7 @@ module.exports = {
       if (sessionId && !result.customerId) {
         try {
           const session = await stripe.checkout.sessions.retrieve(sessionId, {
-            expand: ['payment_intent', 'line_items']
+            expand: ['payment_intent.latest_charge', 'line_items']
           }, {
             stripeAccount: accountId
           })
@@ -1608,8 +1608,9 @@ module.exports = {
           result.currency = session.currency
 
           // For one-time payments, get receipt from payment intent
-          if (session.payment_intent?.charges?.data?.[0]?.receipt_url) {
-            result.receiptUrl = session.payment_intent.charges.data[0].receipt_url
+          // PaymentIntent.charges was removed in Stripe API 2022-11-15; use latest_charge
+          if (session.payment_intent?.latest_charge?.receipt_url) {
+            result.receiptUrl = session.payment_intent.latest_charge.receipt_url
           }
         } catch (sessError) {
           console.error('Error fetching checkout session:', sessionId, sessError.message)
@@ -1671,13 +1672,14 @@ module.exports = {
 
       // Retrieve the payment intent to get the charge ID
       const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {
-        expand: ['charges']
+        expand: ['latest_charge']
       }, {
         stripeAccount: connectedAccountId
       })
 
       // Get the charge ID from the payment intent
-      const chargeId = paymentIntent.charges?.data?.[0]?.id
+      // PaymentIntent.charges was removed in Stripe API 2022-11-15; use latest_charge
+      const chargeId = paymentIntent.latest_charge?.id
       if (!chargeId) {
         throw new Error('No charge found for payment intent')
       }
