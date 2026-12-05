@@ -1,4 +1,4 @@
-/* global FundingRound ContentAccess Draft GroupView GroupViewUser CollectionPost */
+/* global FundingRound ContentAccess Draft GroupView GroupViewUser CollectionPost HyloProSubscription */
 import DataLoader from 'dataloader'
 import { camelCase, isNil, mapKeys, startCase } from 'lodash/fp'
 import pluralize from 'pluralize'
@@ -25,6 +25,7 @@ import { canEditPost } from '../models/post/postEditPermissions'
 import { placementsForPost } from '../models/task/placement'
 import { listBlockingSpaces } from '../models/space/convertChatSpaceToDiscussion'
 import InvitationService from '../services/InvitationService'
+import HyloProService from '../services/HyloProService'
 import {
   filterAndSortContentAccess,
   filterAndSortPosts,
@@ -1309,6 +1310,48 @@ export default function makeModels (userId, isAdmin, apiClient) {
           return membership ? !!membership.get('active') : null
         },
         stripeDashboardUrl: g => g.stripeDashboardUrl(),
+        hasPro: g => g.hasPro(),
+        proState: async g => {
+          const state = await g.proState()
+          // A failed payment or a cancellation is the group's billing business: only stewards with
+          // Administration see 'grace' or 'cancelled'; to others Pro is simply on. Everyone sees 'refunded',
+          // 'lapsed' and 'none', so Pro additions can be hidden for all
+          if (![HyloProSubscription.PRO_STATE_GRACE, HyloProSubscription.PRO_STATE_CANCELLED].includes(state)) return state
+          return userId && await GroupMembership.hasResponsibility(userId, g, Responsibility.constants.RESP_ADMINISTRATION)
+            ? state
+            : HyloProSubscription.PRO_STATE_ACTIVE
+        },
+        proBilling: async g => {
+          // Hylo Pro is for groups; spaces have no billing of their own
+          if (g.get('type') === 'space') return null
+          if (!userId || !await GroupMembership.hasResponsibility(userId, g, Responsibility.constants.RESP_ADMINISTRATION)) {
+            return null
+          }
+          const { subscription, grant, hasPro, state, graceEndsAt } = await HyloProSubscription.billingForGroup(g.id)
+          const present = sub => sub && {
+            id: sub.id,
+            source: sub.get('source'),
+            status: sub.get('status'),
+            active: sub.isActive(),
+            interval: sub.get('interval'),
+            currentPeriodEnd: sub.get('current_period_end'),
+            cancelAtPeriodEnd: !!(sub.get('cancel_at_period_end') || sub.get('cancel_at')),
+            endsAt: sub.endsAt(),
+            endedAt: sub.get('ended_at')
+          }
+          const hasOpenSubscription = HyloProSubscription.isOpenStripeSubscription(subscription)
+          return {
+            hasPro,
+            state,
+            graceEndsAt,
+            canUpgrade: !hasPro && !hasOpenSubscription,
+            canManage: !!subscription && !!subscription.get('stripe_customer_id'),
+            needsPaymentUpdate: hasOpenSubscription && HyloProSubscription.NEEDS_PAYMENT_STRIPE_STATUSES.includes(subscription.get('status')),
+            subscription: present(subscription),
+            grant: present(grant),
+            plans: HyloProService.plans()
+          }
+        },
         invitePath: async g => {
           if (!userId || !await GroupMembership.hasResponsibility(userId, g, Responsibility.constants.RESP_ADD_MEMBERS)) {
             return null

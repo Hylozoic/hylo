@@ -215,6 +215,11 @@ export {
   fulfillStripeCheckoutSession
 } from './stripe'
 export {
+  activateHyloProCheckoutSession,
+  createHyloProCheckoutSession,
+  createHyloProPortalSession
+} from './hyloPro'
+export {
   membershipChangeCommit
 } from './membershipChange'
 export {
