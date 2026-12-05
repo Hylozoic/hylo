@@ -130,7 +130,9 @@ export default function GroupAssistantSettingsTab ({ group }) {
 
   const abilities = [
     ['followUps', t('Suggest things for stewards to follow up on'), t('Unanswered requests and people who haven’t been welcomed. Only stewards see these.')],
-    ['shareLoad', t('Share the load'), t('When the same few people answer most requests, suggest others who have offered to help. Only stewards see these.')]
+    ['shareLoad', t('Share the load'), t('When the same few people answer most requests, suggest others who have offered to help. Only stewards see these.')],
+    ['summarize', t('Summarize busy chats'), t('Members get a “Catch me up” button in the chats of the spaces Axl can read.')],
+    ['answerMembers', t('Answer members’ questions'), t('Members can ask Axl on the group’s About page. It answers from your group’s posts, agreements, and About page, and says when it doesn’t know.')]
   ]
 
   return (
