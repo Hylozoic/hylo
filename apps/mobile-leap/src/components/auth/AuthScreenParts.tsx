@@ -1,4 +1,4 @@
-import { Pressable, Text, TextInput, View, type ViewProps } from 'react-native'
+import { Pressable, Text, TextInput, type TextInputInstance, View, type ViewProps } from 'react-native'
 import { Entypo } from '@expo/vector-icons'
 import { useHeaderHeight } from '@react-navigation/elements'
 import KeyboardFriendlyView from '../KeyboardFriendlyView'
@@ -29,7 +29,7 @@ type AuthInputProps = {
   keyboardType?: 'default' | 'email-address'
   returnKeyType?: 'next' | 'go' | 'done'
   onSubmitEditing?: () => void
-  inputRef?: React.RefObject<TextInput | null>
+  inputRef?: React.RefObject<TextInputInstance | null>
   rightAccessory?: React.ReactNode
   testID?: string
 }

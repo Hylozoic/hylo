@@ -41,7 +41,7 @@ type HyloWebViewProps = Omit<WebViewProps, 'source' | 'onMessage'> & {
   onCookieStateChange?: (isResolving: boolean) => void
 }
 
-const HyloWebView = forwardRef<WebView, HyloWebViewProps>(function HyloWebView (
+const HyloWebView = forwardRef<WebView<object>, HyloWebViewProps>(function HyloWebView (
   {
     messageHandler,
     path: pathProp,

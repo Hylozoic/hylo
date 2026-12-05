@@ -38,7 +38,7 @@ export function setupOneSignal () {
 
   let appState = AppState.currentState
   const appStateHandler = AppState.addEventListener('change', (nextAppState: AppStateStatus) => {
-    if (appState.match(/inactive|background/) && nextAppState === 'active') {
+    if (appState?.match(/inactive|background/) && nextAppState === 'active') {
       OneSignal.Notifications.clearAll()
     }
     appState = nextAppState
