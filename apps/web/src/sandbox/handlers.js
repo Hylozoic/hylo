@@ -316,6 +316,9 @@ function handleMutation (operationName, rootField, variables, seed) {
       throw new Error('Importing a theme from a website is not available in the demo')
     case 'updateGroupTheme':
       return { data: { updateGroupTheme: updateGroupTheme(seed, variables) } }
+    case 'suggestGroupViews':
+    case 'designGroupViewTurn':
+      throw new Error('Designing views with AI is not available in the demo')
     case 'createMessage':
       return { data: { createMessage: createMessage(seed, variables) } }
     case 'findOrCreateThread':

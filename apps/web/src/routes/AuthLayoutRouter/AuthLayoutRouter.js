@@ -74,6 +74,8 @@ import GroupWelcomeModal from 'routes/GroupWelcomeModal'
 import GroupWelcomePage from 'routes/GroupWelcomePage'
 import GroupPageView from 'routes/GroupPageView'
 import GroupAssistant from 'routes/GroupAssistant'
+import GroupDesignedView from 'routes/GroupDesignedView'
+import GroupViewDesigner, { DesignerNavColumn } from 'routes/GroupViewDesigner'
 import GroupExplorer from 'routes/GroupExplorer'
 import Drawer from './components/Drawer'
 import JoinGroup from 'routes/JoinGroup'
@@ -1063,6 +1065,7 @@ export default function AuthLayoutRouter (props) {
                 {!isCardMenuUser && <Route path='all/*' element={<ContextMenu context={pathMatchParams?.context} currentGroup={currentGroup} mapView={isMapView} />} />}
                 {currentUser?.isAdmin && <Route path='management/*' element={<ContextMenu currentGroup={null} mapView={false} />} />}
                 <Route path='groups/:joinGroupSlug/join/:accessCode' element={null} />
+                <Route path='groups/:groupSlug/design/:viewId/*' element={<DesignerNavColumn />} />
                 {/* Simple groups: ContextMenu only renders for /settings (the settings sidebar).
                     Group home shows just the GlobalNav + ContextMenuGrid — no sidebar context menu. */}
                 {!isOneColumnGroup && <Route path='groups/:groupSlug/*' element={<ContextMenu context={pathMatchParams?.context} currentGroup={currentGroup} mapView={isMapView} />} />}
@@ -1142,6 +1145,8 @@ export default function AuthLayoutRouter (props) {
                             <Route path='welcome/*' element={<GroupWelcomePage />} />
                             <Route path='page/:viewId/*' element={<GroupPageView />} />
                             <Route path='assistant/*' element={<GroupAssistant />} />
+                            <Route path='designed/:viewId/*' element={<GroupDesignedView />} />
+                            <Route path='design/:viewId/*' element={<GroupViewDesigner />} />
                             <Route path='map/*' element={<MapExplorer context='groups' view='map' />} />
                             <Route path='all/*' element={<ViewContent context='groups' view='all' />} />
                             <Route path='stream/*' element={<RedirectStreamToAll basePath={`/groups/${currentGroupSlug}`} />} />

@@ -1,3 +1,4 @@
+import { HYLO_PRO_FEATURE_KEYS } from '@hylo/shared'
 // Core group fields for stream / chat / nav (groupTopics loaded on demand, e.g. community_topics widget).
 export default function groupQueryFragment () {
   return `group(slug: $slug, updateLastViewed: $updateLastViewed) {
@@ -43,6 +44,8 @@ export default function groupQueryFragment () {
       autoAddMembers
     }
     hasPro
+    proFeatures { ${HYLO_PRO_FEATURE_KEYS.join(' ')} }
+    proState
     assistantEnabled
     slug
     type
