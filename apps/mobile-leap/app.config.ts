@@ -47,7 +47,9 @@ function buildPlugins (): NonNullable<ExpoConfig['plugins']> {
   }
 
   if (ONESIGNAL_APP_ID) {
-    plugins.push(['onesignal-expo-plugin', { mode: ONESIGNAL_APN_MODE }])
+    // iPhoneDeploymentTarget: the notification extension defaults to iOS 11, which
+    // Xcode 27 rejects. Match the app's target (Podfile default).
+    plugins.push(['onesignal-expo-plugin', { mode: ONESIGNAL_APN_MODE, iPhoneDeploymentTarget: '16.4' }])
   }
 
   plugins.push(
@@ -70,6 +72,10 @@ function buildPlugins (): NonNullable<ExpoConfig['plugins']> {
       'expo-build-properties',
       {
         ios: {
+          // Apps built with the iOS 27 SDK (Xcode 27) must use the UIKit scene
+          // life cycle or they don't launch correctly on iOS 27. Opt-in on SDK 57,
+          // default from SDK 58: https://github.com/expo/fyi/blob/main/ios-scene-lifecycle.md
+          enableSceneSupport: true,
           extraPods: [
             { name: 'AppAuth', modular_headers: true },
             { name: 'GTMAppAuth', modular_headers: true },
@@ -106,6 +112,8 @@ function buildPlugins (): NonNullable<ExpoConfig['plugins']> {
       }
     ])
   }
+
+  plugins.push('./plugins/withPodsDeploymentTarget')
 
   // Must be last: re-asserts entitlements that onesignal-expo-plugin drops
   plugins.push('./plugins/withReassertEntitlements')
