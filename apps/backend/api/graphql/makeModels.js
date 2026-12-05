@@ -2,7 +2,9 @@
 import DataLoader from 'dataloader'
 import { camelCase, isNil, mapKeys, startCase } from 'lodash/fp'
 import pluralize from 'pluralize'
-import { TextHelpers } from '@hylo/shared'
+import { GROUP_ASSISTANT_PRO_FEATURE, sanitizeGroupAssistantSettings, TextHelpers } from '@hylo/shared'
+import { assistantForMember } from './mutations/group_assistant'
+import { agreementsLastUpdatedAt, hiddenAssistantAgreementId } from '../../lib/groupAssistantConsent'
 import { messageThreadSearchFilter } from './messageThreadSearch'
 import searchQuerySet from './searchQuerySet'
 import { getPendingEmail } from './mutations/emailChange'
@@ -1011,7 +1013,6 @@ export default function makeModels (userId, isAdmin, apiClient) {
             filter: relation => applyPublicMemberDirectoryGuard(relation)
           }
         },
-        { agreements: { querySet: true } },
         { childGroups: { querySet: true } },
         { groupRelationshipInvitesFrom: { querySet: true } },
         { groupRelationshipInvitesTo: { querySet: true } },
@@ -1318,6 +1319,24 @@ export default function makeModels (userId, isAdmin, apiClient) {
         stripeDashboardUrl: g => g.stripeDashboardUrl(),
         hasPro: g => g.hasPro(),
         proFeatures: g => g.proFeatures(),
+        // Whether to show the viewer the stewards' Group Assistant thread: only a steward, in a group whose Hylo Pro
+        // includes the assistant and that has turned it on. Members learn it is on from the group's agreements, and
+        // see what it means for them in assistantForMe.
+        assistantEnabled: async g => {
+          if (!userId || g.get('type') === 'space') return false
+          if (!sanitizeGroupAssistantSettings((g.get('settings') || {}).assistant).enabled) return false
+          if (!await GroupMembership.hasResponsibility(userId, g, Responsibility.constants.RESP_ADMINISTRATION)) return false
+          return g.hasProFeature(GROUP_ASSISTANT_PRO_FEATURE)
+        },
+        assistantForMe: g => assistantForMember(userId, g),
+        // The group's agreements (a space's are its parent's), without the Group Assistant's while the group isn't
+        // entitled to the assistant (X-17): it is neither shown nor asked then, and comes back if the group is again
+        agreements: async g => {
+          const agreements = (await g.agreements().fetch()).models
+          const hiddenId = await hiddenAssistantAgreementId(g)
+          const items = hiddenId ? agreements.filter(a => String(a.id) !== String(hiddenId)) : agreements
+          return { total: items.length, hasMore: false, items }
+        },
         proState: async g => {
           const state = await g.proState()
           // A failed payment or a cancellation is the group's billing business: only stewards with
@@ -1489,7 +1508,12 @@ export default function makeModels (userId, isAdmin, apiClient) {
           }
         },
         responsibilities: async g => g.availableResponsibilities().fetch(),
-        settings: g => mapKeys(camelCase, g.get('settings')),
+        settings: async g => {
+          const settings = mapKeys(camelCase, g.get('settings'))
+          // Not changed by the Group Assistant's agreement while the group isn't entitled to the assistant (X-17)
+          if (settings.agreementsLastUpdatedAt) settings.agreementsLastUpdatedAt = await agreementsLastUpdatedAt(g)
+          return settings
+        },
         // XXX: Flag for translation
         typeDescriptor: g => g.get('type_descriptor') || (g.get('type') ? startCase(g.get('type')) : 'Group'),
         typeDescriptorPlural: g => g.get('type_descriptor_plural') || (g.get('type') ? pluralize(startCase(g.get('type'))) : 'Groups')

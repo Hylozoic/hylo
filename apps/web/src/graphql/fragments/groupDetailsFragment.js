@@ -36,6 +36,9 @@ const groupFieldsFragment = ({ withTopics, withJoinQuestions, withPrerequisites,
     theme
     autoAddMembers
   }
+  hasPro
+  assistantEnabled
+  assistantForMe
   slug
   type
   status

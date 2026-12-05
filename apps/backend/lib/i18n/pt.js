@@ -91,6 +91,7 @@ exports.pt = {
     if (reason === 'taskStatusChanged') return `${actor.get('name')} moveu "${name}" para ${meta.statusName}`
     return meta.when === 'today' ? `"${name}" vence hoje` : `"${name}" vence amanhã`
   },
+  textForGroupAssistantAgreement: ({ group }) => `${group.get('name')} atualizou os seus acordos: escolha se as suas publicações podem ser partilhadas com o assistente de IA do grupo`,
   textForPostModeratedFulfillment: ({ post, actor, reason }) => {
     const postName = post.summary()
     if (reason === 'postUnfulfilled') {

@@ -42,6 +42,8 @@ export default function groupQueryFragment () {
       theme
       autoAddMembers
     }
+    hasPro
+    assistantEnabled
     slug
     type
     parentId

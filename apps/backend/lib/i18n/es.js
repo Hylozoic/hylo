@@ -93,6 +93,7 @@ exports.es = {
     if (reason === 'taskStatusChanged') return `${actor.get('name')} movió "${name}" a ${meta.statusName}`
     return meta.when === 'today' ? `"${name}" vence hoy` : `"${name}" vence mañana`
   },
+  textForGroupAssistantAgreement: ({ group }) => `${group.get('name')} ha actualizado sus acuerdos: elige si tus publicaciones pueden compartirse con el asistente de IA del grupo`,
   textForPostModeratedFulfillment: ({ post, actor, reason }) => {
     const postName = post.summary()
     if (reason === 'postUnfulfilled') {

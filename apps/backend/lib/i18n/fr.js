@@ -91,6 +91,7 @@ exports.fr = {
     if (reason === 'taskStatusChanged') return `${actor.get('name')} a déplacé "${name}" vers ${meta.statusName}`
     return meta.when === 'today' ? `"${name}" est à rendre aujourd’hui` : `"${name}" est à rendre demain`
   },
+  textForGroupAssistantAgreement: ({ group }) => `${group.get('name')} a mis à jour ses accords : choisissez si vos publications peuvent être partagées avec l'assistant IA du groupe`,
   textForPostModeratedFulfillment: ({ post, actor, reason }) => {
     const postName = post.summary()
     if (reason === 'postUnfulfilled') {

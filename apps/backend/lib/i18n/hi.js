@@ -91,6 +91,7 @@ exports.hi = {
     if (reason === 'taskStatusChanged') return `${actor.get('name')} ने "${name}" को ${meta.statusName} में भेजा`
     return meta.when === 'today' ? `"${name}" आज देय है` : `"${name}" कल देय है`
   },
+  textForGroupAssistantAgreement: ({ group }) => `${group.get('name')} ने अपने समझौते अपडेट किए हैं: चुनें कि क्या आपकी पोस्ट समूह के AI सहायक के साथ साझा की जा सकती हैं`,
   textForPostModeratedFulfillment: ({ post, actor, reason }) => {
     const postName = post.summary()
     if (reason === 'postUnfulfilled') {
