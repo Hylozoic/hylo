@@ -86,6 +86,13 @@
   },
   "private": true,
   "expo": {
+    "autolinking": {
+      "ios": {
+        "buildFromSource": [
+          "expo-image"
+        ]
+      }
+    },
     "install": {
       "exclude": [
         "@sentry/react-native"
