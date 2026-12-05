@@ -1830,8 +1830,6 @@
   "See where your people, projects, events and more are located": "See where your people, projects, events and more are located",
   "See why this post was flagged": "See why this post was flagged",
   "Select End": "Select End",
-  "Select Files to Upload (max 50 MB each)": "Select Files to Upload (max 50 MB each)",
-  "Select Images to Upload (max 50 MB each)": "Select Images to Upload (max 50 MB each)",
   "Select Offering": "Select Offering",
   "Select Start": "Select Start",
   "Select Track": "Select Track",
@@ -3309,7 +3307,6 @@
   "Drop file here": "Drop file here",
   "Uploading...": "Uploading...",
   "That type of file can't be attached": "That type of file can't be attached",
-  "Files must be smaller than 50 MB": "Files must be smaller than 50 MB",
   "You can attach up to {{max}} files at a time": "You can attach up to {{max}} files at a time",
   "Upload failed. Please try again.": "Upload failed. Please try again.",
   "Topics": "Topics",
@@ -3892,5 +3889,10 @@
   "Dispute": "Dispute",
   "Plus {{amounts}} (not converted)": "Plus {{amounts}} (not converted)",
   "What each subscription pays, discounts included. Yearly plans count 1/12. Trialing not included.": "What each subscription pays, discounts included. Yearly plans count 1/12. Trialing not included.",
-  "Not yet synced, counted at the current price: {{count}}": "Not yet synced, counted at the current price: {{count}}"
+  "Not yet synced, counted at the current price: {{count}}": "Not yet synced, counted at the current price: {{count}}",
+  "Select Files to Upload (max {{limit}} each)": "Select Files to Upload (max {{limit}} each)",
+  "Select Images to Upload (max {{limit}} each)": "Select Images to Upload (max {{limit}} each)",
+  "Files must be smaller than {{limit}}": "Files must be smaller than {{limit}}",
+  "{{size}} MB": "{{size}} MB",
+  "{{size}} GB": "{{size}} GB"
 }

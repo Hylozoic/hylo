@@ -1760,8 +1760,6 @@
   "See where your people, projects, events and more are located": "Voyez où se trouvent vos membres, projets, événements et plus encore",
   "See why this post was flagged": "Voir pourquoi cette publication a été signalée",
   "Select End": "Sélectionner la fin",
-  "Select Files to Upload (max 50 MB each)": "Sélectionnez les fichiers à télécharger (max 50 Mo chacun)",
-  "Select Images to Upload (max 50 MB each)": "Sélectionnez les images à télécharger (max 50 Mo chacune)",
   "Select Offering": "Sélectionner une offre",
   "Select Start": "Sélectionner le début",
   "Select a badge or role": "Sélectionnez un badge ou un rôle",
@@ -3313,7 +3311,6 @@
   "Drop file here": "Déposez le fichier ici",
   "Uploading...": "Téléversement...",
   "That type of file can't be attached": "Ce type de fichier ne peut pas être joint",
-  "Files must be smaller than 50 MB": "Les fichiers doivent faire moins de 50 Mo",
   "You can attach up to {{max}} files at a time": "Vous pouvez joindre jusqu'à {{max}} fichiers à la fois",
   "Upload failed. Please try again.": "Échec du téléversement. Veuillez réessayer.",
   "Topics": "Sujets",
@@ -3896,5 +3893,10 @@
   "Dispute": "Litige",
   "Plus {{amounts}} (not converted)": "Plus {{amounts}} (non converti)",
   "What each subscription pays, discounts included. Yearly plans count 1/12. Trialing not included.": "Ce que paie chaque abonnement, réductions comprises. Les forfaits annuels comptent pour 1/12. Essais non inclus.",
-  "Not yet synced, counted at the current price: {{count}}": "Pas encore synchronisés, comptés au prix actuel : {{count}}"
+  "Not yet synced, counted at the current price: {{count}}": "Pas encore synchronisés, comptés au prix actuel : {{count}}",
+  "Select Files to Upload (max {{limit}} each)": "Sélectionnez les fichiers à télécharger (max {{limit}} chacun)",
+  "Select Images to Upload (max {{limit}} each)": "Sélectionnez les images à télécharger (max {{limit}} chacune)",
+  "Files must be smaller than {{limit}}": "Les fichiers doivent faire moins de {{limit}}",
+  "{{size}} MB": "{{size}} Mo",
+  "{{size}} GB": "{{size}} Go"
 }
