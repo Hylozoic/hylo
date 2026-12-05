@@ -72,10 +72,6 @@ function buildPlugins (): NonNullable<ExpoConfig['plugins']> {
       'expo-build-properties',
       {
         ios: {
-          // Apps built with the iOS 27 SDK (Xcode 27) must use the UIKit scene
-          // life cycle or they don't launch correctly on iOS 27. Opt-in on SDK 57,
-          // default from SDK 58: https://github.com/expo/fyi/blob/main/ios-scene-lifecycle.md
-          enableSceneSupport: true,
           extraPods: [
             { name: 'AppAuth', modular_headers: true },
             { name: 'GTMAppAuth', modular_headers: true },
@@ -85,10 +81,12 @@ function buildPlugins (): NonNullable<ExpoConfig['plugins']> {
           ]
         },
         android: {
-          // Play Console requires target API 36 (Android 16) as of 31 Aug 2026
-          compileSdkVersion: 36,
+          // Play Console requires target API 36 (Android 16) as of 31 Aug 2026.
+          // compileSdk and build tools follow React Native's defaults (37 on RN 0.88).
           targetSdkVersion: 36,
-          buildToolsVersion: '36.0.0',
+          // SDK 58 turns on R8 for release builds by default. Keep it off until a
+          // release build has been tested with R8 and any keep rules our native SDKs need.
+          enableMinifyInReleaseBuilds: false,
           usesCleartextTraffic: true
         }
       }
@@ -130,12 +128,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
-  newArchEnabled: true,
-  splash: {
-    image: './assets/merkaba_white.png',
-    resizeMode: 'contain',
-    backgroundColor: '#0DC39F'
-  },
   ios: {
     supportsTablet: true,
     bundleIdentifier: IOS_BUNDLE_ID,

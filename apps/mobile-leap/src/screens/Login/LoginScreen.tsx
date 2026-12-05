@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Image } from 'expo-image'
-import { Dimensions, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Dimensions, Pressable, ScrollView, Text, TextInput, type TextInputInstance, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -22,7 +22,7 @@ export default function LoginScreen () {
   const insets = useSafeAreaInsets()
   const { t } = useTranslation()
   const navigation = useNavigation()
-  const passwordInputRef = useRef<TextInput>(null)
+  const passwordInputRef = useRef<TextInputInstance>(null)
   const { login } = useAuth()
   const [email, setEmailState] = useState('')
   const [password, setPasswordState] = useState('')
