@@ -497,6 +497,7 @@
   "Contribute": "Contribuir",
   "Contribute to Hylo": "Contribuir a Hylo",
   "Contributing Via Stripe": "Contribuir a través de Stripe",
+  "Contribution": "Contribución",
   "Contributions so far: {{totalContributions}}": "Contribuciones hasta ahora: {{totalContributions}}",
   "Control when and how this offering is visible": "Controla cuándo y cómo se muestra esta oferta",
   "Advanced": "Avanzado",
@@ -1280,6 +1281,7 @@
   "Please write a message for the banner": "Por favor escribe un mensaje para el aviso",
   "Post to one or more groups": "Publica en uno o varios grupos",
   "Posts from spaces": "Publicaciones de espacios",
+  "Preview": "Vista previa",
   "Privacy, agreements, join questions, and member roles are managed here.": "La privacidad, los acuerdos, las preguntas de ingreso y los roles se gestionan aquí.",
   "Public posts": "Publicaciones públicas",
   "Remove from main menu": "Quitar del menú principal",
@@ -3554,5 +3556,8 @@
   "Log in to change your notification settings": "Inicia sesión para cambiar tus ajustes de notificaciones",
   "Your notification settings could not be loaded. Please try again later.": "No se pudieron cargar tus ajustes de notificaciones. Inténtalo de nuevo más tarde.",
   "Your notification settings have been saved.": "Tus ajustes de notificaciones se han guardado.",
-  "Your notification settings could not be saved. Please try again.": "No se pudieron guardar tus ajustes de notificaciones. Inténtalo de nuevo."
+  "Your notification settings could not be saved. Please try again.": "No se pudieron guardar tus ajustes de notificaciones. Inténtalo de nuevo.",
+  "You can't start a conversation with {{names}}. You can message people in your groups, and people you've messaged or who have messaged you.": "No puedes iniciar una conversación con {{names}}. Puedes enviar mensajes a personas de tus grupos y a personas a las que has escrito o que te han escrito.",
+  "You can't start a conversation with some of these people. You can message people in your groups, and people you've messaged or who have messaged you.": "No puedes iniciar una conversación con algunas de estas personas. Puedes enviar mensajes a personas de tus grupos y a personas a las que has escrito o que te han escrito.",
+  "Your message could not be sent. Please try again.": "No se pudo enviar tu mensaje. Inténtalo de nuevo."
 }

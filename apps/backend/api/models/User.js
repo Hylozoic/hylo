@@ -674,16 +674,17 @@ module.exports = bookshelf.Model.extend(merge({
   AXOLOTL_ID: '13986',
 
   /**
-   * Whether `viewerId` may start a direct message with `targetId`. Mirrors who the
-   * new-message recipient search offers (members of the viewer's groups, plus the
-   * viewer's connections), so a profile card never offers messaging the search wouldn't:
-   * an active user, not the viewer, not blocked in either direction, who is an active
-   * member of a group the viewer is an active member of or is one of the viewer's
-   * connections. Stricter than findOrCreateThread's personFilter check, so anything
-   * this allows the backend also accepts.
+   * Knex query selecting the ids of everyone `viewerId` may start a new message thread
+   * with (findOrCreateThread's validateThreadData, Person.canMessage and the web's
+   * new-message picker all follow this rule): active users, not the viewer, not blocked in
+   * either direction, who are either
+   *   - an active member of an active group the viewer is also an active member of, or
+   *   - a connection in either direction: the viewer messaged them, or they messaged the
+   *     viewer (user_connections rows are written by the sender only).
+   * A public profile does not make someone messageable: that only makes them visible
+   * (personFilter). Who may message whom was settled in #1815.
    */
-  async canMessage (viewerId, targetId) {
-    if (!viewerId || !targetId || String(viewerId) === String(targetId)) return false
+  messageableIdsFor (viewerId) {
     const knex = bookshelf.knex
     const sharedGroupMembers = knex('group_memberships as gm_target')
       .join('group_memberships as gm_viewer', 'gm_viewer.group_id', 'gm_target.group_id')
@@ -696,12 +697,22 @@ module.exports = bookshelf.Model.extend(merge({
       })
       .select('gm_target.user_id')
     const connections = knex('user_connections').where('user_id', viewerId).select('other_user_id')
-    const row = await knex('users')
-      .where('users.id', targetId)
+    // Uses user_connections_other_user_id_user_id_index (migration 20261202000000)
+    const incomingConnections = knex('user_connections').where('other_user_id', viewerId).select('user_id')
+    return knex('users')
       .where('users.active', true)
+      .whereNot('users.id', viewerId)
       .whereNotIn('users.id', BlockedUser.blockedFor(viewerId))
-      .where(q => q.whereIn('users.id', sharedGroupMembers).orWhereIn('users.id', connections))
-      .first('users.id')
+      .where(q => q.whereIn('users.id', sharedGroupMembers)
+        .orWhereIn('users.id', connections)
+        .orWhereIn('users.id', incomingConnections))
+      .select('users.id')
+  },
+
+  /** Whether `viewerId` may start a direct message with `targetId` (see messageableIdsFor). */
+  async canMessage (viewerId, targetId) {
+    if (!viewerId || !targetId || String(viewerId) === String(targetId)) return false
+    const row = await User.messageableIdsFor(viewerId).where('users.id', targetId).first()
     return Boolean(row)
   },
 

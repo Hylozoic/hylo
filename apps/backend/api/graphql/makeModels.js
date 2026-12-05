@@ -22,6 +22,7 @@ import {
 import { LOCATION_DISPLAY_PRECISION } from '../../lib/constants'
 import { parseAcceptedPostTypes } from '../models/post/validatePostData'
 import { canEditPost } from '../models/post/postEditPermissions'
+import { placementsForPost } from '../models/task/placement'
 import { listBlockingSpaces } from '../models/space/convertChatSpaceToDiscussion'
 import InvitationService from '../services/InvitationService'
 import {
@@ -828,6 +829,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
           }
         },
         savedAt: p => p.savedAtForUser(userId),
+        taskPlacements: p => p.isTask() ? placementsForPost(p.id) : [],
         tokensAllocated: async p => {
           if (!userId) return null
           const postUser = await PostUser.find(p.get('id'), userId)
@@ -1278,6 +1280,18 @@ export default function makeModels (userId, isAdmin, apiClient) {
         // jsonb may come back as a JSON string after save; [String] cannot serialize that.
         acceptedPostTypes: g => parseAcceptedPostTypes(g.get('accepted_post_types')),
         eventCalendarUrl: g => g.eventCalendarUrl(),
+        taskEvents: async (g, { sinceDaysAgo = 1 }) => {
+          if (!userId || !(await GroupMembership.hasActiveMembership(userId, g))) return []
+          return TaskEvent.recentForGroup(g.id, sinceDaysAgo)
+        },
+        // Read through the group, so a column is only seen by those who can see its board
+        taskStatus: (g, { id }) => id
+          ? TaskStatus.where({ id, group_id: g.id }).fetch()
+          : null,
+        // A member opening the board for the first time gets the default columns
+        taskStatuses: async g => (userId && await GroupMembership.hasActiveMembership(userId, g))
+          ? TaskStatus.ensureForGroup(g.id)
+          : TaskStatus.forGroup(g.id),
         // commonRoles: async g => g.commonRoles(),
         canAccess: g => g ? g.canAccess(userId) : false,
         chatConverted: g => Boolean(g && g.getSetting('chat_converted_to_post_id')),
@@ -1908,6 +1922,39 @@ export default function makeModels (userId, isAdmin, apiClient) {
       fetchMany: args => TagFollow.query()
     },
 
+    TaskEvent: {
+      model: TaskEvent,
+      attributes: [
+        'id',
+        'created_at',
+        'meta',
+        'type'
+      ],
+      relations: ['actor', 'post']
+    },
+
+    TaskStatus: {
+      model: TaskStatus,
+      attributes: [
+        'id',
+        'category',
+        'name',
+        'order'
+      ],
+      relations: ['group'],
+      getters: {
+        tasks: (status, { first = 100, offset = 0, assigneeId }) =>
+          postFilter(userId, isAdmin)(Post.query(q => {
+            TaskStatus.tasksQuery(q, status.id, { assigneeId })
+            q.limit(Math.max(1, Math.min(first, 500))).offset(Math.max(0, offset))
+          })).fetchAll().then(result => result.models),
+        tasksTotal: (status, { assigneeId }) =>
+          postFilter(userId, isAdmin)(Post.query(q => {
+            TaskStatus.tasksQuery(q, status.id, { assigneeId, ordered: false })
+          })).count().then(Number)
+      }
+    },
+
     Track: {
       model: Track,
       attributes: [
@@ -2084,8 +2131,31 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'created_at',
         'updated_at'
       ],
-      relations: [{ otherUser: { alias: 'person' } }],
-      fetchMany: ({ autocomplete, excludeGroupId, requireName } = {}) => UserConnection.query(q => {
+      // No personFilter on person: the filter below already limits rows to the current
+      // user's own connections and drops anyone blocked either way. personFilter only knows
+      // the user's outgoing connections, so it would hide people who messaged them.
+      relations: [{ otherUser: { alias: 'person', skipModelFilter: true } }],
+      fetchMany: ({ autocomplete, excludeGroupId, includeIncoming, requireName } = {}) => UserConnection.query(q => {
+        if (includeIncoming && userId) {
+          // Connections count in both directions for messaging (#1815), but a row is only
+          // written for the sender. Read the rows of people who messaged the current user
+          // swapped round, so they look like the user's own (user_id = me, other_user_id =
+          // them, which `person` and the filters below read), skipping anyone the user
+          // already has a row for.
+          const knex = bookshelf.knex
+          const columns = ['id', 'user_id', 'other_user_id', 'type', 'created_at', 'updated_at']
+          const incoming = knex('user_connections as incoming')
+            .select('incoming.id', 'incoming.other_user_id as user_id', 'incoming.user_id as other_user_id',
+              'incoming.type', 'incoming.created_at', 'incoming.updated_at')
+            .where('incoming.other_user_id', userId)
+            .whereNotExists(knex('user_connections as outgoing')
+              .select(knex.raw('1'))
+              .where('outgoing.user_id', userId)
+              .whereRaw('outgoing.other_user_id = incoming.user_id'))
+          q.from(knex('user_connections').select(columns).where('user_id', userId)
+            .unionAll(incoming)
+            .as('user_connections'))
+        }
         if (autocomplete) {
           const term = String(autocomplete).trim().replace(/[%_]/g, '')
           if (term) {

@@ -496,6 +496,7 @@
   "Contribute": "Contribute",
   "Contribute to Hylo": "Contribute to Hylo",
   "Contributing Via Stripe": "Contributing Via Stripe",
+  "Contribution": "Contribution",
   "Contributions so far: {{totalContributions}}": "Contributions so far: {{totalContributions}}",
   "Control when and how this offering is visible": "Control when and how this offering is visible",
   "Advanced": "Advanced",
@@ -1288,6 +1289,7 @@
   "Please write a message for the banner": "Please write a message for the banner",
   "Post to one or more groups": "Post to one or more groups",
   "Posts from spaces": "Posts from spaces",
+  "Preview": "Preview",
   "Privacy, agreements, join questions, and member roles are managed here.": "Privacy, agreements, join questions, and member roles are managed here.",
   "Public posts": "Public posts",
   "Remove from main menu": "Remove from main menu",
@@ -3543,5 +3545,8 @@
   "Log in to change your notification settings": "Log in to change your notification settings",
   "Your notification settings could not be loaded. Please try again later.": "Your notification settings could not be loaded. Please try again later.",
   "Your notification settings have been saved.": "Your notification settings have been saved.",
-  "Your notification settings could not be saved. Please try again.": "Your notification settings could not be saved. Please try again."
+  "Your notification settings could not be saved. Please try again.": "Your notification settings could not be saved. Please try again.",
+  "You can't start a conversation with {{names}}. You can message people in your groups, and people you've messaged or who have messaged you.": "You can't start a conversation with {{names}}. You can message people in your groups, and people you've messaged or who have messaged you.",
+  "You can't start a conversation with some of these people. You can message people in your groups, and people you've messaged or who have messaged you.": "You can't start a conversation with some of these people. You can message people in your groups, and people you've messaged or who have messaged you.",
+  "Your message could not be sent. Please try again.": "Your message could not be sent. Please try again."
 }

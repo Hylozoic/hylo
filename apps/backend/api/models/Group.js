@@ -1797,10 +1797,11 @@ module.exports = bookshelf.Model.extend(merge({
     if (group) {
       const stewards = await group.stewards().fetch()
       if (stewards.length > 0) {
-        // HACK: add user_connection row so that the people can see each other even though they are not in the same group
-        stewards.forEach(async (m) => {
-          await UserConnection.create(fromUserId, m.id, UserConnection.Type.MESSAGE)
-        })
+        // HACK: add user_connection rows so that the people can see and message each other even though
+        // they are not in the same group. Wait for them: findOrCreateThread checks for them.
+        await Promise.all(stewards
+          .filter(m => String(m.id) !== String(fromUserId))
+          .map(m => UserConnection.createOrUpdate(fromUserId, m.id, UserConnection.Type.MESSAGE)))
         const thread = await findOrCreateThread(fromUserId, stewards.map(m => m.id))
         return thread.id
       }

@@ -344,6 +344,18 @@ describe('Group', function () {
       expect(await ids(group.moderators())).to.deep.equal(expected)
       expect(await ids(group.stewards())).to.deep.equal(expected)
     })
+
+    it('messageStewards lets a non-member start a thread with the stewards', async function () {
+      const group = await factories.group({ visibility: Group.Visibility.PUBLIC }).save()
+      const [steward, outsider] = await Promise.all([1, 2].map(() => factories.user().save()))
+      await group.addMembers([steward])
+      await GroupMembership.assignAdministratorRole(steward.id, group.id)
+
+      const threadId = await Group.messageStewards(outsider.id, group.id)
+      const thread = await Post.find(threadId)
+      const followerIds = (await thread.followers().fetch()).map(u => String(u.id)).sort()
+      expect(followerIds).to.deep.equal([String(steward.id), String(outsider.id)].sort())
+    })
   })
 
   describe('removeMembers', function () {

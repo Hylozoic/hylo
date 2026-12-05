@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [7.1.15] - 2026-12-01
+
+### Added
+- Contribution type site banner type and a Preview button for site banners.
+
+### Changed
+- Update the active user metrics to reflect all people who looked at Hylo at all that day. Import old active data from Mixpanel.
+
 ## [7.1.14] - 2026-11-27
 
 ### Fixed
