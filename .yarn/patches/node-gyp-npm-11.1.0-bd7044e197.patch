@@ -1,0 +1,50 @@
+diff --git a/lib/install.js b/lib/install.js
+index 7196a316296fb8f7789334cae5b7cf0ede8c4b76..3ec47d94df29b7262898eda556af0772fb0ee6ae 100644
+--- a/lib/install.js
++++ b/lib/install.js
+@@ -5,7 +5,7 @@ const os = require('os')
+ const { backOff } = require('exponential-backoff')
+ const tar = require('tar')
+ const path = require('path')
+-const { Transform, promises: { pipeline } } = require('stream')
++const { PassThrough, Transform, promises: { pipeline } } = require('stream')
+ const crypto = require('crypto')
+ const log = require('./log')
+ const semver = require('semver')
+@@ -223,7 +223,10 @@ async function install (gyp, argv) {
+               throw new Error(`${res.status} response downloading ${release.tarballUrl}`)
+             }
+ 
+-            await pipeline(
++            // tar 8 extract() is not a Node stream. Hash the download, then
++            // hand the same bytes to extract() as input.
++            const pass = new PassThrough()
++            const downloaded = pipeline(
+               res.body,
+               // content checksum
+               new ShaSum((_, checksum) => {
+@@ -231,13 +234,22 @@ async function install (gyp, argv) {
+                 contentShasums[filename] = checksum
+                 log.verbose('content checksum', filename, checksum)
+               }),
+-              tar.extract({
++              pass
++            )
++            try {
++              await tar.extract({
++                input: pass,
+                 strip: 1,
+                 cwd: tarExtractDir,
+                 filter: isValid,
+                 onwarn
+               })
+-            )
++              await downloaded
++            } catch (err) {
++              pass.destroy(err)
++              await downloaded.catch(() => {})
++              throw err
++            }
+           } catch (err) {
+           // something went wrong downloading the tarball?
+             if (err.code === 'ENOTFOUND') {

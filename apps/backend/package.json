@@ -81,7 +81,7 @@
     "async-repl": "0.4.0",
     "autolinker": "^4.0.0",
     "aws-sdk": "^2.1565.0",
-    "bcrypt": "^5.0.1",
+    "bcrypt": "^6.0.0",
     "bluebird": "^2.3.11",
     "body-parser": "^1.17.2",
     "bookshelf": "^1.2.0",
