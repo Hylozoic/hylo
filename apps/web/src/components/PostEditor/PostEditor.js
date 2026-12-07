@@ -2129,7 +2129,8 @@ function PostEditorInner ({
           )}
         </div>
       )}
-      {(currentPost.type === 'task' || currentPost.type === 'project') && (
+      {/* Not offered on tasks for now; legacy projects keep it */}
+      {currentPost.type === 'project' && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
           <div className={cn('text-xs text-foreground-muted w-[100px]', { 'text-destructive': !!currentPost.donationsLink && !sanitizeURL(currentPost.donationsLink) })}>{t('Donation Link')}</div>
           <div className='w-full'>

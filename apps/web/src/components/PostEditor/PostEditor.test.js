@@ -156,6 +156,15 @@ describe('PostEditor', () => {
     })
   })
 
+  describe('for a new task', () => {
+    it('does not ask for a donation link', async () => {
+      renderComponent({ post: { type: 'task', groups: [] } })
+
+      expect(await screen.findByText('Project Management')).toBeInTheDocument()
+      expect(screen.queryByText('Donation Link')).not.toBeInTheDocument()
+    })
+  })
+
   describe('duplicating a post', () => {
     afterEach(() => {
       require('react-router-dom').useLocation.mockReturnValue({ pathname: '', search: '' })
