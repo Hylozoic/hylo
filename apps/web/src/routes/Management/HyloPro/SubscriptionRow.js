@@ -139,6 +139,11 @@ export default function SubscriptionRow ({ row, onChanged }) {
             <span className={cn('text-xs rounded-full px-2 py-0.5', row.active ? 'bg-selected/30 text-foreground' : 'bg-foreground/10 text-foreground/60', row.status === 'past_due' && 'bg-yellow-500/20 text-yellow-600')}>
               {statusLabel(row, t)}
             </span>
+            {row.refundedAt && (
+              <span className='text-xs rounded-full px-2 py-0.5 bg-red-500/15 text-red-600' data-testid='hylo-pro-refunded'>
+                {t('Refunded')}
+              </span>
+            )}
             {row.openDisputes > 0 && (
               <span className='text-xs rounded-full px-2 py-0.5 bg-red-500/15 text-red-600' data-testid='hylo-pro-open-disputes'>
                 {t('Open disputes: {{count}}', { count: row.openDisputes })}
