@@ -12,7 +12,7 @@ import {
   useSensors
 } from '@dnd-kit/core'
 import { Plus, Users } from 'lucide-react'
-import { postUrl } from '@hylo/navigation'
+import { CREATE_POST, CREATE_QUERY_PARAM, postUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
 import {
   createTask,
@@ -72,8 +72,10 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
 
   useEffect(() => { load() }, [load])
 
-  // A post dialog opened over the board can change a task; reload when it closes
-  const postOpen = /\/post\/\d+/.test(location.pathname)
+  // A post dialog opened over the board can change a task, and the post editor opened from
+  // the New button can add one: reload when either closes so the board shows what changed
+  const postOpen = /\/post\/\d+/.test(location.pathname) ||
+    new URLSearchParams(location.search).get(CREATE_QUERY_PARAM) === CREATE_POST
   const wasPostOpen = useRef(postOpen)
   useEffect(() => {
     if (wasPostOpen.current && !postOpen) load()
