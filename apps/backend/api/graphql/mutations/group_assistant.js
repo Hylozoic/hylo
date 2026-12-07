@@ -79,9 +79,8 @@ async function withinHourlyLimit (key, limit) {
   }
 }
 
-// Where a per-group token cap (#1795) would go: check the group's remaining tokens here, before
-// the model is called, and record each answer's `usage` after it (both ask and the member requests
-// go through this and get usage back from the model call).
+// The hourly limit on top of the group's AI token allowance (lib/metering.js), which ask and the
+// member requests check before the model is called and charge with each answer's `usage` after
 const withinTurnLimit = groupId => withinHourlyLimit(`ratelimit:groupAssistant:group:${groupId}`, TURNS_PER_GROUP_PER_HOUR)
 
 const saveStewardVoice = (userId, groupId, voice) => bookshelf.knex('group_memberships').where({ user_id: userId, group_id: groupId }).update({
@@ -564,6 +563,8 @@ async function requireMemberAbility (userId, groupId, ability, deps) {
     ? !(await deps.withinLimit(group.id))
     : !(await withinHourlyLimit(`ratelimit:groupAssistant:member:${userId}`, MEMBER_REQUESTS_PER_HOUR)) || !(await withinTurnLimit(group.id))
   if (limited) throw new GraphQLError('The Group Assistant has been asked a lot in the last hour. Please try again later.')
+  // Members' requests use the group's AI tokens: a space's requests are charged to its group
+  await requireAllowance(group.id, 'ai_tokens')
   return { group, place, settings }
 }
 
@@ -584,6 +585,7 @@ export async function summarizeGroupChat ({ userId, groupId, sincePostId }, deps
       contentSummary: formatChatForSummary({ spaceName: place.get('name') || '', ...chat }),
       allowedPostIds: chat.messages.map(message => message.id)
     })
+    await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage })
     // The member can read this chat themselves, so the names behind the aliases are no news to them
     return { text: chat.aliases ? chat.aliases.restore(answer.text) : answer.text, messagesRead: chat.messages.length, notShared: chat.notShared }
   } catch (err) {
@@ -612,6 +614,7 @@ export async function askGroupQuestion ({ userId, groupId, text }, deps = {}) {
       question: aliases.names(question),
       allowedPostIds: content.posts.map(post => post.id)
     })
+    await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage })
     // The member can read these posts themselves, so the names behind the aliases are no news to them
     const posts = answer.postIds
       .map(id => content.posts.find(post => post.id === id))
