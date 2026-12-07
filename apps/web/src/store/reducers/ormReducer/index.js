@@ -115,7 +115,7 @@ import {
 } from 'components/SocketListener/SocketListener.store'
 
 import orm from 'store/models'
-import { DEFAULT_AVATAR } from 'store/models/Group'
+import { DEFAULT_AVATAR, normalizeAcceptedPostTypes } from 'store/models/Group'
 import clearCacheFor from './clearCacheFor'
 import { find, get, values } from 'lodash/fp'
 import extractModelsFromAction from '../ModelExtractor/extractModelsFromAction'
@@ -685,6 +685,11 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       if (!newView || !meta.groupId) break
       group = Group.withId(meta.groupId)
       appendGroupViewToMenu(group, newView)
+      // A Tasks view makes a group with limited post types accept tasks (as the server does)
+      if (newView.type === 'tasks' && group) {
+        const accepted = normalizeAcceptedPostTypes(group.acceptedPostTypes)
+        if (Array.isArray(accepted) && !accepted.includes('task')) group.update({ acceptedPostTypes: [...accepted, 'task'] })
+      }
       break
     }
 

@@ -2510,6 +2510,7 @@
   "addViewDesc-resources": "Resource posts",
   "addViewDesc-separator": "Visual divider",
   "addViewDesc-space-collection": "Curated set of spaces",
+  "addViewDesc-tasks": "Kanban board of tasks",
   "addViewDesc-text": "Section label",
   "addViewDesc-welcome": "Welcome new members",
   "adminResponsibilitiesCustomHelpText": "These can be used to denote group responsibilities that members hold outside of Hylo and in real life, like managing equipment, gardens, or childcare. When you add a new responsibility, you can assign that power to specific roles which members of your community can step into.",
