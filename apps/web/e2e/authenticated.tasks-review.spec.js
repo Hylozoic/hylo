@@ -69,7 +69,7 @@ test('a task made with the New button shows on the board straight away', async (
   const column = columnIn(board)
   await expect(column('To do')).toBeVisible(uiTimeout)
 
-  await page.getByRole('link', { name: /click here to create/ }).first().click()
+  await page.locator('[data-tour="new-post"]').filter({ visible: true }).first().click()
   const editor = page.locator('#create-modal-content')
   await expect(editor).toBeVisible(uiTimeout)
   await expect(editor.getByTestId('task-assignees-field')).toBeVisible(uiTimeout)
@@ -103,7 +103,8 @@ test('the plus on an unassigned card says "Assign to me" and claims the task', a
     await expect(page.getByRole('tooltip', { name: 'Assign to me' })).toBeVisible(uiTimeout)
     await screenshot(page, 'issue-1770-assign-to-me-mobile')
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await page.waitForTimeout(300)
+    // The label goes away by itself, and the long press didn't claim the task
+    await expect(page.getByRole('tooltip', { name: 'Assign to me' })).toBeHidden(uiTimeout)
     await expect(plus).toBeVisible()
   } else {
     await plus.hover()
@@ -135,40 +136,38 @@ test('the board has no sort selector; the list view of the same tasks keeps it',
 })
 
 test('Add view offers Tasks in a group that does not take tasks, and adding it opens a board', async ({ page }) => {
-  test.skip(test.info().project.name !== 'chromium', 'changes the private group\'s post types and menu, so it runs once')
-  // The private group takes every post type but task, and has no Tasks view
-  sql(`delete from group_views where type = 'tasks' and group_id = (select id from groups where slug = '${OTHER_GROUP_SLUG}')`)
-  sql(`update groups set accepted_post_types = '["chat","discussion","event","offer","proposal","request","resource"]'::jsonb where slug = '${OTHER_GROUP_SLUG}'`)
+  // A group of its own that takes every post type but task and has no Tasks view, so no
+  // other test's group changes under it
+  const slug = `e2e-add-view-${test.info().project.name}-${Date.now()}`
+  await graphql(page, 'mutation ($data: GroupInput) { createGroup(data: $data) { id } }', {
+    data: { name: `Add view ${slug}`, slug, visibility: 1, accessibility: 1, acceptedPostTypes: ['chat', 'discussion', 'event', 'offer', 'proposal', 'request', 'resource'] }
+  })
+  sql(`delete from group_views where type = 'tasks' and group_id = (select id from groups where slug = '${slug}')`)
 
-  try {
-    await page.goto(`/groups/${OTHER_GROUP_SLUG}`)
-    await waitPastRootSessionLoading(page)
-    await openGlobalNavDrawerIfNeeded(page)
-    const addToMenu = page.getByText('Add to Menu', { exact: true })
-    await expect(async () => {
-      if (!await addToMenu.isVisible()) await page.getByRole('link', { name: 'Edit Menu' }).click()
-      await expect(addToMenu).toBeVisible({ timeout: 5000 })
-    }).toPass({ timeout: 60000 })
-    await addToMenu.click()
-    await page.getByRole('menuitem').filter({ hasText: 'Add View' }).click()
+  await page.goto(`/groups/${slug}`)
+  await waitPastRootSessionLoading(page)
+  await openGlobalNavDrawerIfNeeded(page)
+  const addToMenu = page.getByText('Add to Menu', { exact: true })
+  await expect(async () => {
+    if (!await addToMenu.isVisible()) await page.getByRole('link', { name: 'Edit Menu' }).click()
+    await expect(addToMenu).toBeVisible({ timeout: 5000 })
+  }).toPass({ timeout: 60000 })
+  await addToMenu.click()
+  await page.getByRole('menuitem').filter({ hasText: 'Add View' }).click()
 
-    const dialog = page.getByRole('dialog', { name: 'Add View' })
-    const tasksRow = dialog.getByRole('button', { name: /Kanban board of tasks/ })
-    await expect(tasksRow).toBeVisible(uiTimeout)
-    await tasksRow.click()
-    await screenshot(page, 'issue-1770-add-view-tasks')
-    await dialog.getByRole('button', { name: 'Add View', exact: true }).click()
-    await expect(dialog).toBeHidden(uiTimeout)
+  const dialog = page.getByRole('dialog', { name: 'Add View' })
+  const tasksRow = dialog.getByRole('button', { name: /Kanban board of tasks/ })
+  await expect(tasksRow).toBeVisible(uiTimeout)
+  await tasksRow.click()
+  await screenshot(page, test.info().project.name === 'mobile-chrome' ? 'issue-1770-add-view-tasks-mobile' : 'issue-1770-add-view-tasks')
+  await dialog.getByRole('button', { name: 'Add View', exact: true }).click()
+  await expect(dialog).toBeHidden(uiTimeout)
 
-    // The group now takes tasks, and its new Tasks view opens on the board
-    await expect.poll(() => sql(`select accepted_post_types::text from groups where slug = '${OTHER_GROUP_SLUG}'`), uiTimeout).toContain('"task"')
-    await page.goto(`/groups/${OTHER_GROUP_SLUG}/tasks`)
-    await waitPastRootSessionLoading(page)
-    await expect(page.getByTestId('task-board')).toBeVisible(uiTimeout)
-  } finally {
-    sql(`delete from group_views where type = 'tasks' and group_id = (select id from groups where slug = '${OTHER_GROUP_SLUG}')`)
-    sql(`update groups set accepted_post_types = null where slug = '${OTHER_GROUP_SLUG}'`)
-  }
+  // The group now takes tasks, and its new Tasks view opens on the board
+  await expect.poll(() => sql(`select accepted_post_types::text from groups where slug = '${slug}'`), uiTimeout).toContain('"task"')
+  await page.goto(`/groups/${slug}/tasks`)
+  await waitPastRootSessionLoading(page)
+  await expect(page.getByTestId('task-board')).toBeVisible(uiTimeout)
 })
 
 test('the fulfil switch on a task\'s post completes and reopens it, and the board follows', async ({ page }) => {
@@ -217,7 +216,7 @@ test('a column counts a task posted to two groups once, with no Load more', asyn
   await expect(todo.getByTestId('task-column-load-more')).toHaveCount(0)
 
   // And the same through the API, which is what the count persisted across reloads came from
-  const { group } = await graphql(page, `query ($slug: String) { group(slug: $slug) { taskStatuses { name tasksTotal tasks(first: 500) { id } } } }`, { slug: GROUP_SLUG })
+  const { group } = await graphql(page, 'query ($slug: String) { group(slug: $slug) { taskStatuses { name tasksTotal tasks(first: 500) { id } } } }', { slug: GROUP_SLUG })
   const column = group.taskStatuses.find(s => s.name === 'To do')
   expect(column.tasksTotal).toBe(column.tasks.length)
   expect(new Set(column.tasks.map(t => t.id)).size).toBe(column.tasks.length)

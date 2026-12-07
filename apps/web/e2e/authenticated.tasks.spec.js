@@ -45,11 +45,10 @@ test('create a task, move it with the status chip, and take it', async ({ page }
   const detailChip = page.getByTestId('task-status-chip').last()
   await expect(detailChip).toBeVisible(uiTimeout)
   await detailChip.click()
+  // The board's columns (three by default; the board test below may add one meanwhile)
   const options = page.getByTestId('task-status-option')
-  await expect(options).toHaveCount(4, uiTimeout)
-  await expect(options.nth(1)).toHaveText(/In progress/)
-  await expect(options.nth(3)).toBeVisible(uiTimeout)
-  await options.nth(1).click()
+  await expect(options.filter({ hasText: 'Complete' })).toBeVisible(uiTimeout)
+  await options.filter({ hasText: 'In progress' }).click()
   await expect(page.getByTestId('task-status-chip').last()).toHaveText(/In progress/, uiTimeout)
 
   // Take the task, then step off it
@@ -63,7 +62,7 @@ test('create a task, move it with the status chip, and take it', async ({ page }
 
   // Completing it from the menu marks the task done everywhere
   await page.getByTestId('task-status-chip').last().click()
-  await page.getByTestId('task-status-option').nth(3).click()
+  await page.getByTestId('task-status-option').filter({ hasText: 'Complete' }).click()
   await expect(page.getByTestId('task-status-chip').last()).toHaveText(/Complete/, uiTimeout)
 
   // Back on the stream, the day's task activity is collated into one summary card
