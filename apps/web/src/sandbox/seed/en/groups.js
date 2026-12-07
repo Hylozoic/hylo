@@ -485,7 +485,7 @@ export function buildGroupViews (groups, track, fundingRound) {
       viewItem(sid('view', 'staff-requests'), 'requests-and-offers', 'Requests & Offers', 2),
       viewItem(sid('view', 'staff-events'), 'events', 'Events', 3, { icon: 'Calendar' }),
       // Opens on the kanban board (the Tasks view's default view mode)
-      viewItem(sid('view', 'staff-tasks'), 'tasks', 'Tasks', 4, { icon: 'SquareKanban' }),
+      viewItem(sid('view', 'staff-tasks'), 'tasks', 'Tasks', 4),
       viewItem(sid('view', 'staff-members'), 'members', 'Members', 5, { icon: 'Users' })
     ]
   }
