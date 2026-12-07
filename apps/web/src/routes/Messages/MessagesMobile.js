@@ -42,7 +42,8 @@ const MessagesMobile = ({
   setContactsSearchAction,
   updateMessageTextAction,
   addParticipant,
-  removeParticipant
+  removeParticipant,
+  sendError
 }) => {
   const peopleSelectorInputRef = useRef(null)
   const [viewportHeight, setViewportHeight] = useState(0)
@@ -222,6 +223,9 @@ const MessagesMobile = ({
             <PeopleTyping postId={messageThreadId} className='w-full mx-auto max-w-[750px] pl-16 py-1 flex-shrink-0 px-3' />
             <div className='flex-shrink-0 px-3 pb-3 bg-background border-t border-border' style={{ pointerEvents: 'auto' }}>
               {messageThread?.isMuted && <MutedThreadNotice />}
+              {sendError && (
+                <p role='alert' data-testid='new-thread-error' className='text-sm text-destructive px-2 pt-2'>{sendError}</p>
+              )}
               <MessageForm
                 disabled={forNewThread && participants.length === 0}
                 onSubmit={sendMessage}

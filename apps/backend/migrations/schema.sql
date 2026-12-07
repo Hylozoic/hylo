@@ -6146,6 +6146,13 @@ CREATE INDEX task_statuses_group_id_order_index ON public.task_statuses USING bt
 
 
 --
+-- Name: user_connections_other_user_id_user_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX user_connections_other_user_id_user_id_index ON public.user_connections USING btree (other_user_id, user_id);
+
+
+--
 -- Name: user_connections_user_id_index; Type: INDEX; Schema: public; Owner: -
 --
 

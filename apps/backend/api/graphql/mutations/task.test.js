@@ -3,7 +3,7 @@ import setup from '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { assignAdministrator } from '../../../test/setup/roleHelpers'
 import { spyify, unspyify } from '../../../test/setup/helpers'
-import { createPost, updatePost } from './post'
+import { createPost, fulfillPost, unfulfillPost, updatePost } from './post'
 import { createSpace } from './spaces'
 import {
   assignTask,
@@ -217,6 +217,39 @@ describe('tasks', () => {
         .to.be.rejectedWith(/permission/)
       await expect(moveTask(steward.id, { postId: post.id, groupId: group.id, taskStatusId: otherDone.id }))
         .to.be.rejectedWith(/not on this board/)
+    })
+  })
+
+  describe('fulfillPost / unfulfillPost on a task', () => {
+    it('lets any group member complete and reopen it, and moves it on all of its boards', async () => {
+      const post = await newTask(steward.id, { title: 'switch', groupIds: [group.id, otherGroup.id] })
+      const done = await columnNamed(group.id, 'Complete')
+      const otherColumns = await columns(otherGroup.id)
+      const otherDone = otherColumns.find(s => s.get('category') === 'done')
+
+      // The post's fulfil switch, used by a member who didn't create the task
+      expect(await fulfillPost(member.id, post.id)).to.deep.equal({ success: true })
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.exist
+      expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(String(done.id))
+      expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherDone.id))
+      expect((await columnOrder(done.id))[0]).to.equal('switch')
+      expect(await eventTypes(post.id, group.id)).to.deep.equal(['created', 'completed'])
+
+      // Again: nothing changes and nothing is logged
+      await fulfillPost(member.id, post.id)
+      expect(await eventTypes(post.id, group.id)).to.deep.equal(['created', 'completed'])
+
+      await unfulfillPost(member.id, post.id)
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.not.exist
+      expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(String((await columns(group.id))[0].id))
+      expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherColumns[0].id))
+      expect(await eventTypes(post.id, otherGroup.id)).to.deep.equal(['created', 'completed', 'reopened'])
+    })
+
+    it('rejects people outside the task\'s groups', async () => {
+      const post = await newTask(steward.id)
+      await expect(fulfillPost(outsider.id, post.id)).to.be.rejectedWith(/permission/)
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.not.exist
     })
   })
 
@@ -581,6 +614,42 @@ describe('tasks', () => {
       const statuses = task.groups[0].taskStatuses
       expect(statuses.map(s => s.category)).to.include.members(['todo', 'active', 'done'])
       expect(statuses.map(s => s.order)).to.deep.equal(statuses.map((s, i) => i))
+    })
+
+    it('counts and pages a task posted to several groups once', async () => {
+      // Each task here is on two boards the viewer is in, so the visibility join finds two
+      // groups_posts rows for it. A column must still count it once and page past it once.
+      const viewer = await factories.user().save()
+      await viewer.joinGroup(group)
+      await viewer.joinGroup(otherGroup)
+      const column = await createTaskStatus(steward.id, { groupId: group.id, name: 'Shared' })
+      const titles = ['shared one', 'shared two', 'shared three']
+      for (const title of titles) {
+        await newTask(steward.id, { title, taskStatusId: column.id, groupIds: [group.id, otherGroup.id] })
+      }
+
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: viewer.id, destroy: () => {} }
+      req.user = viewer
+      const query = async document => {
+        const { executionResult } = await createRequestHandler().inject({ document, serverContext: { req, res: factories.mock.response() } })
+        expect(executionResult.errors).to.not.exist
+        return executionResult.data.group.taskStatus
+      }
+
+      const first = await query(`{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasksTotal tasks(first: 2) { title } } } }`)
+      expect(first.tasksTotal).to.equal(3)
+      expect(first.tasks.map(t => t.title)).to.deep.equal(['shared one', 'shared two'])
+
+      const next = await query(`{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasksTotal tasks(first: 2, offset: 2) { title } } } }`)
+      expect(next.tasksTotal).to.equal(3)
+      expect(next.tasks.map(t => t.title)).to.deep.equal(['shared three'])
+
+      const all = await query(`{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasks { title } } } }`)
+      expect(all.tasks.map(t => t.title)).to.deep.equal(titles)
     })
   })
 
