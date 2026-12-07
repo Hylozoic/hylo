@@ -196,3 +196,30 @@ export async function moveTask ({ post, groupId, statusId, index, actorId }) {
     return post
   })
 }
+
+/**
+ * Completes or reopens a task from outside the board (the post's own fulfil switch), moving it
+ * on every board the way the board's done toggle does: to the top of the first done column,
+ * or the bottom of the first column that isn't done. Returns whether the done state changed.
+ */
+export async function setTaskDone ({ post, done, actorId }) {
+  if (post.get('type') !== Post.Type.TASK) throw new GraphQLError('This post is not a task')
+
+  return bookshelf.knex.transaction(async transacting => {
+    const changed = await syncTaskDone(post, done, { transacting })
+    if (!changed) return false
+
+    const placements = await placementsForPost(post.id, { transacting })
+    await TaskEvent.log({
+      postId: post.id,
+      groupIds: placements.map(p => p.groupId),
+      actorId,
+      type: done ? TaskEvent.Type.COMPLETED : TaskEvent.Type.REOPENED
+    }, { transacting })
+    // One status-change notification, as for a move on the board: the task's first board
+    const first = placements.find(p => p.taskStatusId)
+    const status = first && await TaskStatus.find(first.taskStatusId, { transacting })
+    if (status) await notifyTaskStatusChanged({ post, status, actorId, groupId: first.groupId, transacting })
+    return true
+  })
+}

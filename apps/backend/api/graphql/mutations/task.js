@@ -2,7 +2,7 @@ import { GraphQLError } from 'graphql'
 import { canEditPost, canManageContentInGroup } from '../../models/post/postEditPermissions'
 import { assignTask as assign, isInTaskGroup, unassignTask as unassign } from '../../models/task/assignees'
 import { joinSpace } from './spaces'
-import { moveTask as move } from '../../models/task/placement'
+import { moveTask as move, setTaskDone as markDone } from '../../models/task/placement'
 import {
   createTaskStatus as createStatus,
   deleteTaskStatus as deleteStatus,
@@ -50,6 +50,17 @@ export async function deleteTaskStatus (userId, { id }) {
   if (!status) throw new GraphQLError('Column not found')
   await assertCanManageBoard(userId, status.get('group_id'))
   return deleteStatus({ id })
+}
+
+/**
+ * The post's fulfil / unfulfil switch on a task. Anyone who can work on the task can use it,
+ * as on the board, and it moves the task to a matching column on each of its boards.
+ */
+export async function setTaskDone (userId, { postId, done }) {
+  const post = await findTask(userId, postId)
+  await markDone({ post, done, actorId: userId })
+  Post.afterRelatedMutation(post.id, { changeContext: 'completion' })
+  return { success: true }
 }
 
 export async function moveTask (userId, { postId, groupId, taskStatusId, index }) {

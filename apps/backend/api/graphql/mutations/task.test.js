@@ -3,7 +3,7 @@ import setup from '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { assignAdministrator } from '../../../test/setup/roleHelpers'
 import { spyify, unspyify } from '../../../test/setup/helpers'
-import { createPost, updatePost } from './post'
+import { createPost, fulfillPost, unfulfillPost, updatePost } from './post'
 import { createSpace } from './spaces'
 import {
   assignTask,
@@ -217,6 +217,39 @@ describe('tasks', () => {
         .to.be.rejectedWith(/permission/)
       await expect(moveTask(steward.id, { postId: post.id, groupId: group.id, taskStatusId: otherDone.id }))
         .to.be.rejectedWith(/not on this board/)
+    })
+  })
+
+  describe('fulfillPost / unfulfillPost on a task', () => {
+    it('lets any group member complete and reopen it, and moves it on all of its boards', async () => {
+      const post = await newTask(steward.id, { title: 'switch', groupIds: [group.id, otherGroup.id] })
+      const done = await columnNamed(group.id, 'Complete')
+      const otherColumns = await columns(otherGroup.id)
+      const otherDone = otherColumns.find(s => s.get('category') === 'done')
+
+      // The post's fulfil switch, used by a member who didn't create the task
+      expect(await fulfillPost(member.id, post.id)).to.deep.equal({ success: true })
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.exist
+      expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(String(done.id))
+      expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherDone.id))
+      expect((await columnOrder(done.id))[0]).to.equal('switch')
+      expect(await eventTypes(post.id, group.id)).to.deep.equal(['created', 'completed'])
+
+      // Again: nothing changes and nothing is logged
+      await fulfillPost(member.id, post.id)
+      expect(await eventTypes(post.id, group.id)).to.deep.equal(['created', 'completed'])
+
+      await unfulfillPost(member.id, post.id)
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.not.exist
+      expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(String((await columns(group.id))[0].id))
+      expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherColumns[0].id))
+      expect(await eventTypes(post.id, otherGroup.id)).to.deep.equal(['created', 'completed', 'reopened'])
+    })
+
+    it('rejects people outside the task\'s groups', async () => {
+      const post = await newTask(steward.id)
+      await expect(fulfillPost(outsider.id, post.id)).to.be.rejectedWith(/permission/)
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.not.exist
     })
   })
 

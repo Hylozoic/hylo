@@ -13,6 +13,7 @@ import {
   isPostCreator
 } from '../../models/post/postEditPermissions'
 import { deleteDraftAfterCreate, deletePostDraftForCreate } from './draft'
+import { setTaskDone } from './task'
 
 export async function completePost (userId, postId, completionResponse) {
   const post = await Post.find(postId)
@@ -105,6 +106,7 @@ export async function updatePost (userId, { id, data }) {
 
 export async function fulfillPost (userId, postId) {
   const post = await Post.find(postId)
+  if (post?.get('type') === Post.Type.TASK) return setTaskDone(userId, { postId, done: true })
   await assertCanFulfillPost(userId, post)
   const isModeratorAction = post.get('user_id') !== userId
   await post.fulfill()
@@ -117,6 +119,7 @@ export async function fulfillPost (userId, postId) {
 
 export async function unfulfillPost (userId, postId) {
   const post = await Post.find(postId)
+  if (post?.get('type') === Post.Type.TASK) return setTaskDone(userId, { postId, done: false })
   await assertCanFulfillPost(userId, post)
   const isModeratorAction = post.get('user_id') !== userId
   await post.unfulfill()
