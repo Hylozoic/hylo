@@ -15,6 +15,7 @@ const POST_TYPE_OPTIONS = [
   { id: undefined, label: 'All Posts' },
   { id: 'discussion', label: 'Discussions' },
   { id: 'event', label: 'Events' },
+  { id: 'live_room', label: 'Live Rooms' },
   { id: 'offer', label: 'Offers' },
   { id: 'project', label: 'Projects' },
   { id: 'proposal', label: 'Proposals' },

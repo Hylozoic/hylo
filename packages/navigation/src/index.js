@@ -247,6 +247,7 @@ const POST_OVERLAY_ROUTE_ROOTS = [
   '/stream',
   '/discussions',
   '/events',
+  '/live-rooms',
   '/resources',
   '/projects',
   '/proposals',
