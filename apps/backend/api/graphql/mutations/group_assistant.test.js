@@ -301,6 +301,27 @@ describe('group assistant', () => {
       expect(none.messages[1].postRefs).to.deep.equal([])
     })
 
+    it('meters the tokens of each answer, and stops asking once the group has none left', async () => {
+      await bookshelf.knex('usage_totals').where('group_id', group.id).del()
+      await bookshelf.knex('usage_events').where('group_id', group.id).del()
+      await turnOn([space.id])
+      const usage = { model: 'm', inputTokens: 900, outputTokens: 100, estimatedCostUsd: 0.02 }
+      await askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'Hello' }, deps({ text: 'Hi.', parts: [], usage }))
+      const [event] = await bookshelf.knex('usage_events').where('group_id', group.id)
+      expect(event).to.include({ meter: 'ai_tokens', feature: 'group_assistant', user_id: String(steward.id) })
+      expect(Number(event.quantity)).to.equal(1000)
+
+      process.env.USAGE_ALLOWANCE_AI_TOKENS = '1000'
+      try {
+        const error = await askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'Again' }, deps({ text: 'x', parts: [] })).catch(err => err)
+        expect(error.extensions.code).to.equal('USAGE_LIMIT_REACHED')
+        // Refused before the message was stored
+        expect((await groupAssistant({ userId: steward.id, groupId: group.id })).messages).to.have.length(2)
+      } finally {
+        delete process.env.USAGE_ALLOWANCE_AI_TOKENS
+      }
+    })
+
     it('keeps the steward message when the answer fails, and refuses empty or huge messages', async () => {
       await turnOn([space.id])
       const failing = { ...deps(null), assistantTurn: async () => { throw new Error('The model declined this request') } }

@@ -32,6 +32,7 @@ import PostHeader from './PostHeader'
 import PostGroups from './PostGroups'
 import childGroupLabel from 'util/childGroupLabel'
 import { cn } from 'util/index'
+import LiveRoomMedia from 'components/LiveRoom/LiveRoomMedia'
 
 import classes from './PostCard.module.scss'
 
@@ -450,6 +451,11 @@ export default function PostCard (props) {
                 className='post-card'
                 isFlagged={isFlagged && !post.clickthrough}
               />
+            </div>
+          )}
+          {post.liveRoom && (
+            <div className='mb-4'>
+              <LiveRoomMedia post={post} variant='card' onOpen={() => viewPostDetails(post)} />
             </div>
           )}
         </div>

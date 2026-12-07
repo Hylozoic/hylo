@@ -202,6 +202,17 @@ describe('checkGroupThemeContrast', () => {
     expect(checkGroupThemeContrast({ light: { darkening: '160 30% 8%' } }, 'light')).toEqual([])
   })
 
+  it('reports text on the selected colour when they are too alike, at the large-text minimum', () => {
+    // The same colour for text and selected: the text on a selected tab or button disappears
+    const same = checkGroupThemeContrast({ light: { foreground: '200 60% 20%', selected: '200 60% 20%' } }, 'light')
+    expect(same).toEqual([expect.objectContaining({ text: 'foreground', surface: 'selected', ratio: 1, min: 3 })])
+    // Changing only one of them is enough to be checked
+    expect(checkGroupThemeContrast({ dark: { selected: '40 100% 95%' } }, 'dark').map(p => `${p.text}/${p.surface}`)).toEqual(['foreground/selected'])
+    // Hylo's own selected colours pass, so changing the text to its default does not warn
+    expect(checkGroupThemeContrast({ dark: { foreground: '40 100% 99%' } }, 'dark')).toEqual([])
+    expect(checkGroupThemeContrast({ light: { foreground: '28 16% 11%' } }, 'light')).toEqual([])
+  })
+
   it('does not report pairs the group left alone', () => {
     const problems = checkGroupThemeContrast({ light: { selected: '145 50% 62%' } }, 'light')
     expect(problems).toEqual([])

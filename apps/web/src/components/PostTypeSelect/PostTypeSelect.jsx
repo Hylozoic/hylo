@@ -4,12 +4,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { POST_TYPES } from 'store/models/Post'
 import { cn } from 'util/index'
 
-export default function PostTypeSelect ({ allowedPostTypes, className, includeChat = false, postType, setPostType }) {
+export default function PostTypeSelect ({ allowedPostTypes, className, includeChat = false, liveRooms = false, postType, setPostType }) {
   const { t } = useTranslation()
 
   let postTypes = Object.keys(POST_TYPES).filter(type => type !== 'action')
   if (!includeChat) {
     postTypes = postTypes.filter(type => type !== 'chat')
+  }
+  // A live room is offered only where the group has live rooms (Hylo Pro)
+  if (!liveRooms) {
+    postTypes = postTypes.filter(type => type !== 'live_room' || type === postType)
   }
   // null = all types; empty array = none (except keep current selection visible)
   if (allowedPostTypes != null) {

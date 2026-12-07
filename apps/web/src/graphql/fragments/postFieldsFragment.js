@@ -146,6 +146,7 @@ const postFieldsFragment = (withComments, withCompletion = false, withAllComplet
   linkPreviewFeatured
   localId
   location
+  liveRoom
   meetingLink
   locationObject {
     id

@@ -10,6 +10,10 @@ import mixpanel from '../../lib/mixpanel'
 import { readGroupMetrics, readPlatformMetrics } from '../../lib/analytics/readMetrics'
 import { readActivityCounts } from '../../lib/analytics/dailyCounts'
 import { createGroupScope } from '../../lib/scopes'
+import { groupUsage } from '../../lib/metering'
+import { endLiveRoom, endLiveRoomPreview, groupLiveRooms, joinLiveRoom, previewLiveRoom, saveLiveRoomStill, updateLiveRoomSettings } from './mutations/live_rooms'
+import { deleteLiveRoomTranscript, groupLiveRoomTranscripts, liveRoomTranscript } from './mutations/live_room_transcripts'
+import { deleteLiveRoomRecording, groupLiveRoomRecordings, liveRoomRecordingUrl, startLiveRoomRecording, stopLiveRoomRecording } from './mutations/live_room_recordings'
 import {
   saveDraft,
   deleteDraft,
@@ -527,6 +531,12 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
     activity: (root, { id }) => fetchOne('Activity', id),
     checkContentAccess: (root, args, context) => checkContentAccess(context.currentUserId, args),
     groupAssistant: (root, { groupId }, context) => groupAssistant({ userId: context.currentUserId, groupId }),
+    groupUsage: (root, { groupId }, context) => groupUsage({ userId: context.currentUserId, groupId }),
+    groupLiveRooms: (root, { groupId }, context) => groupLiveRooms({ userId: context.currentUserId, groupId }),
+    groupLiveRoomRecordings: (root, { groupId }, context) => groupLiveRoomRecordings({ userId: context.currentUserId, groupId }),
+    liveRoomRecordingUrl: (root, { recordingId }, context) => liveRoomRecordingUrl({ userId: context.currentUserId, recordingId }),
+    groupLiveRoomTranscripts: (root, { groupId, search }, context) => groupLiveRoomTranscripts({ userId: context.currentUserId, groupId, search }),
+    liveRoomTranscript: (root, { transcriptId }, context) => liveRoomTranscript({ userId: context.currentUserId, transcriptId }),
     checkInvitation: (root, { invitationToken, accessCode }) =>
       InvitationService.check(invitationToken, accessCode),
     comment: (root, { id }) => fetchOne('Comment', id),
@@ -770,6 +780,16 @@ export function makeMutations ({ fetchOne }) {
     setHomeView: (root, { viewId, groupId }, context) => setHomeView(context.currentUserId, viewId, groupId, context),
     suggestGroupViews: (root, { groupId }, context) => suggestGroupViews({ userId: context.currentUserId, groupId }),
     askGroupAssistant: (root, { groupId, text }, context) => askGroupAssistant({ userId: context.currentUserId, groupId, text }),
+    endLiveRoom: (root, { roomId }, context) => endLiveRoom({ userId: context.currentUserId, roomId }),
+    saveLiveRoomStill: (root, { roomId, image }, context) => saveLiveRoomStill({ userId: context.currentUserId, roomId, image }),
+    updateLiveRoomSettings: (root, { groupId, settings }, context) => updateLiveRoomSettings({ userId: context.currentUserId, groupId, settings }),
+    joinLiveRoom: (root, { roomId }, context) => joinLiveRoom({ userId: context.currentUserId, roomId }),
+    previewLiveRoom: (root, { roomId }, context) => previewLiveRoom({ userId: context.currentUserId, roomId }),
+    endLiveRoomPreview: (root, { roomId }, context) => endLiveRoomPreview({ userId: context.currentUserId, roomId }),
+    startLiveRoomRecording: (root, { roomId }, context) => startLiveRoomRecording({ userId: context.currentUserId, roomId }),
+    stopLiveRoomRecording: (root, { roomId }, context) => stopLiveRoomRecording({ userId: context.currentUserId, roomId }),
+    deleteLiveRoomRecording: (root, { recordingId }, context) => deleteLiveRoomRecording({ userId: context.currentUserId, recordingId }),
+    deleteLiveRoomTranscript: (root, { transcriptId }, context) => deleteLiveRoomTranscript({ userId: context.currentUserId, transcriptId }),
     updateGroupAssistantSettings: (root, { groupId, settings }, context) =>
       updateGroupAssistantSettings({ userId: context.currentUserId, groupId, settings }),
     updateGroupAssistantVoice: (root, { groupId, text }, context) => updateGroupAssistantVoice({ userId: context.currentUserId, groupId, text }),

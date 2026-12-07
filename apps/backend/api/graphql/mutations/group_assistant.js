@@ -9,6 +9,7 @@ import {
 } from '@hylo/shared'
 import { assistantTurnInChildProcess, isGroupAssistantConfigured } from '../../../lib/groupAssistant'
 import { assistantSpaceChoices, fetchAssistantContent, formatAssistantContent, linkablePostIds } from '../../../lib/groupAssistantContent'
+import { recordAiUsage, requireAllowance } from '../../../lib/metering'
 import RedisClient from '../../services/RedisClient'
 
 /**
@@ -322,6 +323,8 @@ export async function askGroupAssistant ({ userId, groupId, text }, deps = {}) {
   if (!(await (deps.withinLimit || withinTurnLimit)(group.id))) {
     throw new GraphQLError('This group has asked the assistant a lot in the last hour. Please try again later.')
   }
+  // Refused before anything is stored or sent, once the group's AI tokens are used up
+  await requireAllowance(group.id, 'ai_tokens')
 
   const knex = bookshelf.knex
   const earlier = await fetchThread(group.id, HISTORY_FOR_MODEL)
@@ -351,6 +354,7 @@ export async function askGroupAssistant ({ userId, groupId, text }, deps = {}) {
     sails.log.error(`askGroupAssistant failed for group ${group.id}: ${err.message}`)
     throw new GraphQLError(`Axl could not answer: ${err.message}`)
   }
+  await recordAiUsage({ groupId: group.id, userId, feature: 'group_assistant', usage: answer.usage })
 
   // Checked again here, in the API process, whatever produced the answer
   const { parts } = sanitizeAssistantParts(answer.parts, { postIds: allowedPostIds, groupIds: allowedGroupIds })

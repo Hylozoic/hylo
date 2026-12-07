@@ -186,7 +186,8 @@ module.exports = bookshelf.Model.extend({
     PostUnfulfilled: 'postUnfulfilled',
     FundingRoundNewSubmission: 'fundingRoundNewSubmission', // New submission to a funding round
     FundingRoundPhaseTransition: 'fundingRoundPhaseTransition', // Phase transition in a funding round
-    FundingRoundReminder: 'fundingRoundReminder' // Reminder for funding round deadline
+    FundingRoundReminder: 'fundingRoundReminder', // Reminder for funding round deadline
+    UsageAlmostOut: 'usageAlmostOut' // A group is almost out of something Hylo Pro meters (to its stewards)
   },
 
   find: function (id, options) {
@@ -331,9 +332,13 @@ module.exports = bookshelf.Model.extend({
     const skipPostLoad = [
       this.Reason.ApprovedJoinRequest,
       this.Reason.JoinRequest,
-      this.Reason.GroupInvitation
+      this.Reason.GroupInvitation,
+      this.Reason.UsageAlmostOut
     ].includes(reason)
     if (!skipPostLoad) await activity.load('post.groups')
+
+    // Shown in Hylo only for now: there is no push text or email for it yet
+    if (reason === this.Reason.UsageAlmostOut) return [Notification.MEDIUM.InApp]
 
     // Invitees are not members yet, so skip membership-based email.
     // Invitation.send already emails them; in-app (and push) are for existing Hylo users.

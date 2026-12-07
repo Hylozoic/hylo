@@ -24,6 +24,7 @@ import { parseAcceptedPostTypes } from '../models/post/validatePostData'
 import { canEditPost } from '../models/post/postEditPermissions'
 import { listBlockingSpaces } from '../models/space/convertChatSpaceToDiscussion'
 import InvitationService from '../services/InvitationService'
+import { liveRoomForPost } from './mutations/live_rooms'
 import HyloProService from '../services/HyloProService'
 import {
   filterAndSortContentAccess,
@@ -782,6 +783,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
         fundingRound: p => p.fundingRounds().fetchOne(),
         isAnonymousVote: p => p.get('anonymous_voting') === 'true',
         localId: p => p.getLocalId(),
+        liveRoom: p => liveRoomForPost(p, { userId }),
         myReactions: p => userId ? p.reactionsForUser(userId).fetch() : [],
         myEventResponse: p =>
           userId && p.isEvent()

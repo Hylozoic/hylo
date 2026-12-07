@@ -240,6 +240,23 @@ describe('AppearanceTab group theme editor', () => {
     await waitFor(() => expect(mockDispatch).toHaveBeenCalled())
   })
 
+  it('warns when the text and selected colours are the same', () => {
+    renderTab()
+    fireEvent.change(screen.getByLabelText(/^Text/), { target: { value: '#336699' } })
+    fireEvent.change(screen.getByLabelText(/^Selected/), { target: { value: '#336699' } })
+    expect(screen.getByTestId('group-theme-role-selected')).toHaveTextContent('Low contrast: foreground on selected is 1:1 (needs 3:1)')
+    expect(saveButton()).toBeDisabled()
+  })
+
+  it('shows Group layout below Group theme, with the same kind of heading', () => {
+    renderTab()
+    const theme = screen.getByRole('heading', { name: 'Group theme' })
+    const layout = screen.getByRole('heading', { name: 'Group layout' })
+    expect(layout.tagName).toBe(theme.tagName)
+    expect(layout.className).toBe(theme.className)
+    expect(theme.compareDocumentPosition(layout) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('reports contrast failures in the scheme not being edited', () => {
     renderTab()
     fireEvent.click(screen.getByRole('button', { name: 'Dark' }))

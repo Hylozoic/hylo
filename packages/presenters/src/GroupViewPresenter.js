@@ -52,6 +52,15 @@ export const COMMON_VIEWS = {
     postTypes: ['event'],
     defaultSortBy: 'start_time'
   },
+  // Hylo Pro: the group's live room posts
+  'live-rooms': {
+    name: 'Live Rooms',
+    iconName: 'Calendar',
+    lucideIcon: 'Video',
+    defaultViewMode: 'cards',
+    postTypes: ['live_room'],
+    defaultSortBy: 'created'
+  },
   'funding-rounds': {
     name: 'Funding Rounds',
     iconName: 'BadgeDollarSign'
@@ -136,6 +145,7 @@ const VIEW_TYPE_TO_LUCIDE_ICON = {
   'funding-round-submissions': 'ClipboardList',
   'manage-round': 'Settings',
   link: 'ExternalLink',
+  'live-rooms': 'Video',
   map: 'Map',
   member: 'User',
   members: 'Users',

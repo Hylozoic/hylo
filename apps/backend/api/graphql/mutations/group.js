@@ -13,6 +13,7 @@ import {
 import { publishAsync } from '../../../lib/subscriptionUtils'
 import { importThemeInChildProcess, isThemeImportConfigured } from '../../../lib/groupThemeImport'
 import { assertPublicUrl } from '../../../lib/safeFetch'
+import { recordAiUsage, requireAllowance } from '../../../lib/metering'
 import RedisClient from '../../services/RedisClient'
 
 // Util function
@@ -581,8 +582,12 @@ export async function importGroupThemeFromUrl (userId, groupId, url, deps = {}) 
     throw new GraphQLError('This group has imported a lot of themes in the last hour. Please try again later.')
   }
 
+  await requireAllowance(group.id, 'ai_tokens')
+
   try {
-    return await (deps.importTheme || importThemeInChildProcess)(url)
+    const result = await (deps.importTheme || importThemeInChildProcess)(url)
+    await recordAiUsage({ groupId: group.id, userId, feature: 'group_theme_import', usage: result?.usage })
+    return result
   } catch (err) {
     sails.log.error(`importGroupThemeFromUrl failed for group ${group.id}: ${err.message}`)
     throw new GraphQLError(`Could not read a theme from that site: ${err.message}`)

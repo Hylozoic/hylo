@@ -52,7 +52,7 @@ export const filterAndSortPosts = curry((opts, q) => {
     }
   }
 
-  const { CHAT, DISCUSSION, REQUEST, OFFER, PROJECT, EVENT, RESOURCE, PROPOSAL } = Post.Type
+  const { CHAT, DISCUSSION, REQUEST, OFFER, PROJECT, EVENT, LIVE_ROOM, RESOURCE, PROPOSAL } = Post.Type
 
   if (isAnnouncement) {
     q.where('announcement', true).andWhere('posts.created_at', '>=', DateTime.now().minus({ months: 1 }).toISODate())
@@ -131,7 +131,7 @@ export const filterAndSortPosts = curry((opts, q) => {
     }
   }
 
-  const streamTypes = [DISCUSSION, REQUEST, OFFER, PROJECT, PROPOSAL, EVENT, RESOURCE]
+  const streamTypes = [DISCUSSION, REQUEST, OFFER, PROJECT, PROPOSAL, EVENT, LIVE_ROOM, RESOURCE]
   const streamTypesWithNotices = [...streamTypes, ...Post.NOTICE_TYPES]
 
   // all+notices is All Activity with "Show chat activity" on. Blank / "all"

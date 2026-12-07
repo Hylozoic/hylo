@@ -76,6 +76,7 @@ import GroupPageView from 'routes/GroupPageView'
 import GroupDesignedView from 'routes/GroupDesignedView'
 import GroupViewDesigner, { DesignerChatColumn } from 'routes/GroupViewDesigner'
 import GroupAssistant from 'routes/GroupAssistant'
+import LiveRooms from 'routes/LiveRooms'
 import GroupExplorer from 'routes/GroupExplorer'
 import Drawer from './components/Drawer'
 import JoinGroup from 'routes/JoinGroup'
@@ -1139,11 +1140,13 @@ export default function AuthLayoutRouter (props) {
                             <Route path='designed/:viewId/*' element={<GroupDesignedView />} />
                             <Route path='design/:viewId/*' element={<GroupViewDesigner />} />
                             <Route path='assistant/*' element={<GroupAssistant />} />
+                            <Route path='rooms/*' element={<LiveRooms />} />
                             <Route path='map/*' element={<MapExplorer context='groups' view='map' />} />
                             <Route path='all/*' element={<ViewContent context='groups' view='all' />} />
                             <Route path='stream/*' element={<RedirectStreamToAll basePath={`/groups/${currentGroupSlug}`} />} />
                             <Route path='discussions/*' element={<ViewContent context='groups' view='discussions' />} />
                             <Route path='events/*' element={<ViewContent context='groups' view='events' />} />
+                            <Route path='live-rooms/*' element={<ViewContent context='groups' view='live-rooms' />} />
                             <Route path='resources/*' element={<ViewContent context='groups' view='resources' />} />
                             <Route path='projects/*' element={<ViewContent context='groups' view='projects' />} />
                             <Route path='proposals/*' element={<ViewContent context='groups' view='proposals' />} />

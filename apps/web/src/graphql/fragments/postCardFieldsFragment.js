@@ -47,6 +47,7 @@ export default function postCardFieldsFragment ({ includeGroups = true } = {}) {
   isPublic
   linkPreviewFeatured
   location
+  liveRoom
   meetingLink
   locationObject {
     id

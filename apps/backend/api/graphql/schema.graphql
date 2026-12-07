@@ -105,6 +105,30 @@ type Query {
   # unless the group has Hylo Pro and the assistant is turned on.
   groupAssistant(groupId: ID!): JSON
 
+  # What a group has used of the things Hylo Pro meters, for its stewards:
+  # { thresholds: [90, 95, 99], meters: [{ meter, unit, label, cumulative, period, used, allowance, percent }] }.
+  # allowance and percent are null where there is no limit.
+  groupUsage(groupId: ID!): JSON
+
+  # What a group's members need to know about its live rooms: { hasPro, configured, settings: { enabled, starters, … },
+  # canManage, canOpen, modes, liveCount }. The rooms themselves are posts of type 'live_room'.
+  groupLiveRooms(groupId: ID!): JSON
+
+  # A group's room recordings, newest first, for its members: { canRecord,
+  # recordings: [{ id, roomId, roomName, status, startedAt, stoppedAt, durationSeconds, fileSize, startedBy }] }.
+  groupLiveRoomRecordings(groupId: ID!): JSON
+
+  # A link to one recording, for a member of its group: { url, expiresInSeconds }. The file is private; the link works for an hour.
+  liveRoomRecordingUrl(recordingId: ID!): JSON
+
+  # A group's saved room transcripts, newest first, for its members: { canManage, kept,
+  # transcripts: [{ id, roomId, roomName, startedAt, endedAt, lineCount, snippet: { name, text } }] }.
+  # With search, only those where the words were said, each with the first place they were.
+  groupLiveRoomTranscripts(groupId: ID!, search: String): JSON
+
+  # One saved transcript, for a member of its group: the same fields plus canManage and lines: [{ at, userId, name, text }].
+  liveRoomTranscript(transcriptId: ID!): JSON
+
   # Check if a user has access to content
   checkContentAccess(
     userId: ID!,
@@ -660,10 +684,14 @@ type ActivityMeta {
       'fundingRoundNewSubmission' = someone submitted a new submission to a funding round
       'fundingRoundPhaseTransition' = a phase transition in a funding round
       'fundingRoundReminder' = a reminder of a funding round deadline
+      'usageAlmostOut' = a group you steward is almost out of something Hylo Pro meters
   """
   reasons: [String]
   # The type of reminder for this activity if it is a reminder (for funding rounds)
   reminderType: String
+  # For 'usageAlmostOut': what the group is almost out of (a meter such as ai_tokens) and how much it has used (90, 95 or 99)
+  usageMeter: String
+  usagePercent: Int
 }
 
 # An activity that someone may want to be notified about
@@ -2532,6 +2560,11 @@ type Post {
   location: String
   # Object with geocoded location deatils
   locationObject: Location
+  # For a 'live_room' post, its room: { id, mode: 'video' | 'audio', speakers: 'open' | 'stage',
+  # status: 'upcoming' | 'open' | 'live' | 'ended', liveCount, endedAt, stillUrl }. stillUrl is a link, good for
+  # an hour, to a picture of the room taken while it was live. A member of the room's group also gets
+  # recordingId, transcriptId and groupSlug where the room has a recording or a kept transcript. null for any other post.
+  liveRoom: JSON
   # Video call link for online or hybrid events (Zoom, Meet, Jitsi, etc.)
   meetingLink: String
   # Logged in user's attendance response to an event post: 'yes', 'maybe' or 'no'
@@ -3560,6 +3593,31 @@ type Mutation {
   # A steward writes in the group's steward thread and the assistant answers from the spaces the stewards
   # chose. Returns { messages: [the steward's message, the assistant's answer], usage }.
   askGroupAssistant(groupId: ID!, text: String!): JSON
+
+  # Live rooms (Hylo Pro). A live room is a post of type 'live_room' (see createPost); roomId is its
+  # liveRoom.id. Anyone who can see the post can join. A host (whoever made the post, or a steward of
+  # the room's group) can end it, after which nobody can come in.
+  endLiveRoom(roomId: ID!): JSON
+  # Keeps a picture of a video room for its post: image is a JPEG as a data URL, sent by a host's browser
+  # while the room is live. Kept as a private file. Returns { saved }.
+  saveLiveRoomStill(roomId: ID!, image: String!): JSON
+  # Saves a group's room settings: { enabled, starters: 'stewards' | 'members' }. Stewards only.
+  # Returns the same shape as the groupLiveRooms query.
+  updateLiveRoomSettings(groupId: ID!, settings: JSON!): JSON
+  # Returns { room, authToken, role, me }: authToken is for this person's browser to join the room with.
+  joinLiveRoom(roomId: ID!): JSON
+  # A short, muted look into a live video room, for its card: { authToken, seconds }. The viewer is not shown
+  # to the people in the room. Refused when nobody is in the room, and for a while after a look at the same room.
+  previewLiveRoom(roomId: ID!): JSON
+  # Says the caller's look into a room is over, so it stops being left out of the room's count
+  endLiveRoomPreview(roomId: ID!): JSON
+  # Start and stop recording a room. Stewards only, and only if the group has recording turned on. Return the recording.
+  startLiveRoomRecording(roomId: ID!): JSON
+  stopLiveRoomRecording(roomId: ID!): JSON
+  # Deletes a finished recording and its file for good. Stewards only.
+  deleteLiveRoomRecording(recordingId: ID!): JSON
+  # Deletes a saved transcript for good. Stewards only.
+  deleteLiveRoomTranscript(transcriptId: ID!): JSON
   # Saves the assistant's settings: { enabled, followUps, shareLoad, summarize, answerMembers, readMembers, readableGroupIds }.
   # Fields left out keep their value. Returns the same shape as the groupAssistant query.
   updateGroupAssistantSettings(groupId: ID!, settings: JSON!): JSON
@@ -4911,6 +4969,10 @@ input PostInput {
   location: String
   # Id to location object with geocoded location deatils
   locationId: ID
+  # For a 'live_room' post: 'video' (the default) or 'audio'
+  liveRoomMode: String
+  # For a 'live_room' post: 'open' (anyone in the room may speak, the default) or 'stage' (audio only: hosts speak, the rest ask to)
+  liveRoomSpeakers: String
   # Video call link for online or hybrid events (Zoom, Meet, Jitsi, etc.)
   meetingLink: String
   # Topic name of the chat room the user is currently viewing. When set, that topic follow's last_read_post_id is always updated regardless of new_post_count.
@@ -4937,7 +4999,7 @@ input PostInput {
   trackId: ID
   # The GroupView to add this post to (e.g. track-actions / collection / funding-round-submissions)
   viewId: ID
-  # Post type: 'action', 'chat', 'discussion', 'event', 'offer', 'project', 'proposal', 'request', 'resource', 'submission'
+  # Post type: 'action', 'chat', 'discussion', 'event', 'offer', 'project', 'proposal', 'request', 'resource', 'submission', 'live_room'
   type: String
 }
 

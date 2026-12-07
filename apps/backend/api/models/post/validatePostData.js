@@ -2,8 +2,11 @@ import { GraphQLError } from 'graphql'
 import { includes, isEmpty, sortBy, uniq } from 'lodash'
 import { POST_TYPE_TO_TYPED_VIEW } from '@hylo/shared'
 
-/** Steward-configured types that `accepted_post_types` can restrict. Chat/action/submission are not in this set. */
-const RESTRICTED_POST_TYPES = Object.keys(POST_TYPE_TO_TYPED_VIEW)
+/**
+ * Steward-configured types that `accepted_post_types` can restrict. Chat/action/submission are not in this set.
+ * Nor is live_room: whether a group has live rooms is its own setting (groups.settings.liveRooms), with Hylo Pro.
+ */
+const RESTRICTED_POST_TYPES = Object.keys(POST_TYPE_TO_TYPED_VIEW).filter(type => type !== 'live_room')
 
 /**
  * Parses a group's `accepted_post_types` jsonb value to an array or null.
@@ -107,7 +110,7 @@ export async function assertGroupsAcceptPostType (groupIds, postType) {
 }
 
 export default function validatePostData (userId, data, { skipMembershipCheck = false } = {}) {
-  const allowedTypes = [Post.Type.ACTION, Post.Type.CHAT, Post.Type.REQUEST, Post.Type.OFFER, Post.Type.DISCUSSION, Post.Type.PROJECT, Post.Type.EVENT, Post.Type.RESOURCE, Post.Type.PROPOSAL, Post.Type.SUBMISSION]
+  const allowedTypes = [Post.Type.ACTION, Post.Type.CHAT, Post.Type.REQUEST, Post.Type.OFFER, Post.Type.DISCUSSION, Post.Type.PROJECT, Post.Type.EVENT, Post.Type.RESOURCE, Post.Type.PROPOSAL, Post.Type.SUBMISSION, Post.Type.LIVE_ROOM]
   if (data.type && !includes(allowedTypes, data.type)) {
     throw new GraphQLError('not a valid type')
   }
