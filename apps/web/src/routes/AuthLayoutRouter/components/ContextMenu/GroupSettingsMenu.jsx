@@ -68,6 +68,7 @@ export default function GroupSettingsMenu ({ group, groupSlug, isOneColumn = fal
     canAdminister && { title: 'Appearance & Layout', url: 'settings/appearance' },
     canAdminister && { title: 'Paid Content', url: 'settings/paid-content' },
     canAdminister && !isSpace && hasFeature(GROUP_ASSISTANT) && { title: 'Group Assistant', url: 'settings/assistant' },
+    canAdminister && !isSpace && hyloProEnabled && { title: 'Usage', url: 'settings/usage' },
     canAdminister && !isSpace && hyloProEnabled && { title: 'Billing', url: 'settings/billing' },
     canAdminister && { title: 'Delete', url: 'settings/delete' }
   ].filter(Boolean), [canAdminister, canAddMembers, isSpace, hyloProEnabled])

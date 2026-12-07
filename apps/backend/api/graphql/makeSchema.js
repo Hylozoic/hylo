@@ -6,6 +6,7 @@ import { merge, reduce } from 'lodash'
 import setupBridge from '../../lib/graphql-bookshelf-bridge'
 import { clearDataLoaderCaches } from '../../lib/graphql-bookshelf-bridge/util/initDataLoaders'
 import { presentQuerySet } from '../../lib/graphql-bookshelf-bridge/util'
+import { groupUsage } from '../../lib/metering'
 import mixpanel from '../../lib/mixpanel'
 import { readGroupMetrics, readPlatformMetrics } from '../../lib/analytics/readMetrics'
 import { readActivityCounts } from '../../lib/analytics/dailyCounts'
@@ -585,6 +586,7 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
     groupExtensions: (root, args) => fetchMany('GroupExtension', args),
     groupTopic: (root, { topicName, groupSlug }) => GroupTag.findByTagAndGroup(topicName, groupSlug),
     groupTopics: (root, args) => fetchMany('GroupTopic', args),
+    groupUsage: (root, { groupId }, context) => groupUsage({ userId: context.currentUserId, groupId }),
     groups: (root, args) => fetchMany('Group', args),
     joinRequests: async (root, args, context) => {
       await requireResponsibilityInGroups(context.currentUserId, args.groupId ? [args.groupId] : [], Responsibility.constants.RESP_ADD_MEMBERS)
