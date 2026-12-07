@@ -38,7 +38,11 @@ export function loadGroupThemeFonts (rawTheme) {
   GROUP_THEME_FONT_KEYS.forEach(key => { if (theme[key]) loadGoogleFont(theme[key]) })
 }
 
-// Text-on-surface pairs that must stay readable, as [text token, surface token]
+// WCAG AA for large text and for parts of the interface such as buttons
+export const MIN_LARGE_CONTRAST_RATIO = 3
+
+// Text-on-surface pairs that must stay readable, as [text token, surface token, minimum ratio].
+// With no minimum the pair needs MIN_CONTRAST_RATIO.
 export const CONTRAST_PAIRS = [
   ['foreground', 'background'],
   ['foreground', 'midground'],
@@ -48,7 +52,10 @@ export const CONTRAST_PAIRS = [
   ['secondary-foreground', 'secondary'],
   ['accent-foreground', 'accent'],
   ['muted-foreground', 'muted'],
-  ['destructive-foreground', 'destructive']
+  ['destructive-foreground', 'destructive'],
+  // The selected colour is filled behind text on selected tabs, buttons, pills and toggles, which
+  // are bold or short. They are held to the large-text minimum: Hylo's own dark theme is 3.2:1 here.
+  ['foreground', 'selected', MIN_LARGE_CONTRAST_RATIO]
 ]
 
 // WCAG AA for normal-size text
@@ -203,14 +210,14 @@ export function checkGroupThemeContrast (rawTheme, colorScheme, minRatio = MIN_C
 
   const pairs = CONTRAST_PAIRS
     .filter(([text, surface]) => text in overrides || surface in overrides)
-    .map(([text, surface]) => ({ text, surface, ratio: contrastRatio(tokens[text], tokens[surface]) }))
+    .map(([text, surface, min]) => ({ text, surface, min: min || minRatio, ratio: contrastRatio(tokens[text], tokens[surface]) }))
 
   // Banner scrims are made from `darkening` and always carry white text
   if ('darkening' in overrides) {
-    pairs.push({ text: 'white', surface: 'darkening', ratio: contrastRatio(WHITE, tokens.darkening) })
+    pairs.push({ text: 'white', surface: 'darkening', min: minRatio, ratio: contrastRatio(WHITE, tokens.darkening) })
   }
 
   return pairs
-    .filter(({ ratio }) => ratio !== null && ratio < minRatio)
+    .filter(({ ratio, min }) => ratio !== null && ratio < min)
     .map(pair => ({ ...pair, ratio: Math.round(pair.ratio * 100) / 100, colorScheme: scheme }))
 }

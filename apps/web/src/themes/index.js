@@ -165,7 +165,10 @@ export const oceanTheme = {
     primary: '200 15% 15%',
     secondary: '220 40% 25%',
     accent: '5 100% 72%',
-    selected: '170 75% 40%',
+    // A fill behind text: dark enough for this theme's text to read on it (3:1)
+    selected: '170 75% 32%',
+    // Text in the selected colour keeps the lighter shade, which reads on the background
+    'selected-text': '170 75% 40%',
     focus: '185 65% 50%',
     card: '187 20% 23%',
     'card-foreground': '200 10% 90%',
@@ -208,7 +211,10 @@ export const desertTheme = {
     primary: '35 10% 13%',
     secondary: '25 45% 25%',
     accent: '15 60% 55%',
-    selected: '155 51% 42%',
+    // A fill behind text: dark enough for this theme's text to read on it (3:1)
+    selected: '155 51% 37%',
+    // Text in the selected colour keeps the lighter shade, which reads on the background
+    'selected-text': '155 51% 42%',
     focus: '190 55% 50%',
     card: '42 15% 23%',
     'card-foreground': '42 10% 90%',
@@ -251,7 +257,10 @@ export const snowTheme = {
     primary: '210 10% 15%',
     secondary: '200 30% 30%',
     accent: '35 90% 55%',
-    selected: '199 95% 50%',
+    // A fill behind text: dark enough for this theme's text to read on it (3:1)
+    selected: '199 95% 42%',
+    // Text in the selected colour keeps the lighter shade, which reads on the background
+    'selected-text': '199 95% 50%',
     focus: '220 65% 55%',
     card: '210 10% 23%',
     'card-foreground': '210 10% 95%',
@@ -294,7 +303,10 @@ export const jungleTheme = {
     primary: '150 10% 15%',
     secondary: '160 55% 25%',
     accent: '346 80% 60%',
-    selected: '150 75% 35%',
+    // A fill behind text: dark enough for this theme's text to read on it (3:1)
+    selected: '150 75% 33%',
+    // Text in the selected colour keeps the lighter shade, which reads on the background
+    'selected-text': '150 75% 35%',
     focus: '180 55% 45%',
     card: '150 34% 21%',
     'card-foreground': '150 10% 90%',
@@ -380,7 +392,10 @@ export const fallTheme = {
     primary: '5 45% 18%',
     secondary: '5 60% 30%',
     accent: '15 85% 50%',
-    selected: '50 75% 50%',
+    // A fill behind text: dark enough for this theme's text to read on it (3:1)
+    selected: '50 75% 33%',
+    // Text in the selected colour keeps the lighter shade, which reads on the background
+    'selected-text': '50 75% 50%',
     focus: '200 40% 50%',
     card: '20 26% 21%',
     'card-foreground': '35 20% 90%',
@@ -423,7 +438,10 @@ export const stoneTheme = {
     primary: '0 0% 15%',
     secondary: '0 0% 38%',
     accent: '10 50% 55%',
-    selected: '165 35% 45%',
+    // A fill behind text: dark enough for this theme's text to read on it (3:1)
+    selected: '165 35% 42%',
+    // Text in the selected colour keeps the lighter shade, which reads on the background
+    'selected-text': '165 35% 45%',
     focus: '235 20% 48%',
     card: '0 0% 21%',
     'card-foreground': '0 0% 92%',

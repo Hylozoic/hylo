@@ -49,8 +49,11 @@ export default function AppearanceTab ({ group, updateGroupSettings }) {
         {t('Customize how this group is displayed to members.')}
       </p>
 
-      <div className='mb-8'>
-        <label className='text-sm font-medium mb-3 block'>{t('Layout')}</label>
+      {showThemeEditor && <GroupThemeEditor group={group} />}
+
+      <section className='mb-8' data-testid='group-layout'>
+        <h3 className='text-lg font-bold mb-1'>{t('Group layout')}</h3>
+        <p className='text-sm text-foreground/70 mb-4'>{t('How the group menu and content are arranged.')}</p>
         <div className='grid grid-cols-1 gap-3 md:grid-cols-2 max-w-[500px]'>
           <button
             onClick={() => handleLayoutChange('two-column')}
@@ -75,9 +78,7 @@ export default function AppearanceTab ({ group, updateGroupSettings }) {
             <span className='text-xs text-foreground-muted text-center'>{t('Full-width dashboard with cards')}</span>
           </button>
         </div>
-      </div>
-
-      {showThemeEditor && <GroupThemeEditor group={group} />}
+      </section>
 
       <SaveButton changed={changed} save={save} />
     </div>

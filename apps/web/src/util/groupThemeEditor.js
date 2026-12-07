@@ -61,7 +61,8 @@ const SURFACE_ROLES = {
   card: 'card',
   popover: 'card',
   primary: 'primary',
-  accent: 'accent'
+  accent: 'accent',
+  selected: 'selected'
 }
 
 /**
