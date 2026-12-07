@@ -6,6 +6,7 @@ import {
   FETCH_TASK_BOARD,
   FETCH_TASK_COLUMN_PAGE,
   FETCH_TASK_EVENTS,
+  FETCH_TASK_PLACEMENTS,
   FETCH_TASK_STATUSES,
   JOIN_PROJECT,
   LEAVE_PROJECT,
@@ -73,6 +74,28 @@ export function fetchTaskEvents (groupId, sinceDaysAgo = 1) {
         }
       }`,
       variables: { id: groupId, sinceDaysAgo }
+    }
+  }
+}
+
+/**
+ * Reloads a task's done state and where it sits on each board, after something other than a
+ * move changed them (the post's fulfil switch).
+ */
+export function fetchTaskPlacements (postId) {
+  return {
+    type: FETCH_TASK_PLACEMENTS,
+    graphql: {
+      query: `query FetchTaskPlacements ($id: ID) {
+        post (id: $id) {
+          ${taskStatusFields}
+        }
+      }`,
+      variables: { id: postId }
+    },
+    meta: {
+      postId,
+      extractModel: 'Post'
     }
   }
 }

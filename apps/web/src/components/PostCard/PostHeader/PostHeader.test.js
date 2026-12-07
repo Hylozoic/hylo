@@ -5,12 +5,19 @@ import { AnalyticsEvents } from '@hylo/shared'
 import orm from 'store/models'
 import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
 import { AllTheProviders, render, screen } from 'util/testing/reactTestingLibraryExtended'
-import { updateProposalOutcome } from './PostHeader.store'
+import { fetchTaskPlacements } from 'store/actions/taskActions'
+import { fulfillPost, updateProposalOutcome } from './PostHeader.store'
 import PostHeader, { TopicsLine } from './PostHeader'
 
 jest.mock('./PostHeader.store', () => ({
   ...jest.requireActual('./PostHeader.store'),
+  fulfillPost: jest.fn(postId => ({ type: 'TEST_FULFILL_POST', meta: { postId } })),
   updateProposalOutcome: jest.fn((postId, proposalOutcome) => ({ type: 'TEST_UPDATE_PROPOSAL_OUTCOME', meta: { postId, proposalOutcome } }))
+}))
+
+jest.mock('store/actions/taskActions', () => ({
+  ...jest.requireActual('store/actions/taskActions'),
+  fetchTaskPlacements: jest.fn(postId => ({ type: 'TEST_FETCH_TASK_PLACEMENTS', meta: { postId } }))
 }))
 
 jest.mock('store/actions/trackAnalyticsEvent', () => jest.fn(() => ({ type: 'TEST_TRACK_ANALYTICS_EVENT' })))
@@ -179,6 +186,37 @@ function providersWithCreatorSignedIn () {
   ormSession.Me.create({ id: 123, name: 'JJ' })
   return AllTheProviders({ orm: ormSession.state })
 }
+
+describe('PostHeader on a task', () => {
+  const task = overrides => buildPost({ type: 'task', canEdit: true, taskPlacements: [], ...overrides })
+  const providersWithMemberSignedIn = () => {
+    const ormSession = orm.mutableSession(orm.getEmptyState())
+    ormSession.Me.create({ id: 456, name: 'Member' })
+    return AllTheProviders({ orm: ormSession.state })
+  }
+
+  beforeEach(() => {
+    fulfillPost.mockClear()
+    fetchTaskPlacements.mockClear()
+  })
+
+  it('lets anyone who can work on the task complete it, then reloads its column', async () => {
+    render(<PostHeader {...defaultProps} expanded post={task()} />, { wrapper: providersWithMemberSignedIn() })
+    expect(screen.getByText('Is this task still open?')).toBeInTheDocument()
+    // Tasks have no moderator banner: completing one is ordinary work
+    expect(screen.queryByText('Moderator')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('switch'))
+    expect(fulfillPost).toHaveBeenCalledWith(1)
+    await act(async () => {})
+    expect(fetchTaskPlacements).toHaveBeenCalledWith(1)
+  })
+
+  it('has no switch for someone who cannot work on the task', () => {
+    render(<PostHeader {...defaultProps} expanded post={task({ canEdit: false })} />, { wrapper: providersWithMemberSignedIn() })
+    expect(screen.queryByText('Is this task still open?')).not.toBeInTheDocument()
+  })
+})
 
 describe('PostHeader proposal outcome', () => {
   const completedProposal = buildPost({ type: 'proposal', proposalStatus: 'completed', fulfilledAt: null })
