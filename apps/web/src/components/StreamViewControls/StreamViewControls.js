@@ -152,7 +152,8 @@ const StreamViewControls = ({
 
   if (view === 'events' && viewMode !== 'calendar') {
     sortDropdown = makeFilterDropdown(timeframe, TIMEFRAME_OPTIONS, changeTimeframe, t, null, 'timeframe-filter')
-  } else if (viewMode !== 'calendar') {
+  } else if (viewMode !== 'calendar' && viewMode !== 'kanban') {
+    // The kanban board keeps its own order (each column's card order), so it has no sort
     sortDropdown = makeFilterDropdown(sortBy, defaultSortOptions, changeSort, t, SORT_ICON, 'sort-filter')
   }
 
