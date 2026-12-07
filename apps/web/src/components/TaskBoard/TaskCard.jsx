@@ -1,9 +1,11 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Calendar, Check, MessageCircle } from 'lucide-react'
+import { Calendar, Check, MessageCircle, Plus } from 'lucide-react'
 import RoundImageRow from 'components/RoundImageRow'
+import { Tooltip, TooltipContent, TooltipTrigger } from 'components/ui/tooltip'
+import useTouchLongPress from 'hooks/useTouchLongPress'
 import { cn } from 'util/index'
 import { dueInfo } from './boardState'
 
@@ -14,12 +16,57 @@ const DUE_TONE = {
   normal: 'bg-foreground/10 text-foreground/70'
 }
 
+/** How long the "Assign to me" label stays up after a long press on a touch screen. */
+const TAKE_TIP_MS = 1500
+
+/**
+ * The small plus on a card nobody is on yet: a tap puts the current user on the task. Its label,
+ * "Assign to me", shows on hover, and on a touch screen on a long press (which doesn't assign).
+ */
+function TakeTaskButton ({ onTake }) {
+  const { t } = useTranslation()
+  const [tipOpen, setTipOpen] = useState(false)
+  const hideTimer = useRef(null)
+  useEffect(() => () => clearTimeout(hideTimer.current), [])
+
+  const { handlers, consumeLongPress } = useTouchLongPress(() => {
+    setTipOpen(true)
+    clearTimeout(hideTimer.current)
+    hideTimer.current = setTimeout(() => setTipOpen(false), TAKE_TIP_MS)
+  })
+
+  return (
+    <Tooltip open={tipOpen} onOpenChange={setTipOpen}>
+      <TooltipTrigger asChild>
+        <button
+          type='button'
+          data-testid='task-card-take'
+          aria-label={t('Assign to me')}
+          onClick={e => {
+            e.stopPropagation()
+            if (consumeLongPress()) return
+            onTake()
+          }}
+          // Not a drag handle: pressing here never picks the card up
+          onPointerDown={e => e.stopPropagation()}
+          {...handlers}
+          className='ml-auto w-5 h-5 shrink-0 rounded-full grid place-items-center p-0 border border-dashed border-foreground/40 bg-transparent text-foreground/60 cursor-pointer hover:border-selected hover:text-selected'
+        >
+          <Plus className='w-3 h-3' strokeWidth={3} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side='top'>{t('Assign to me')}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 /** The card's face, shared by the sortable card and the copy shown under the pointer while dragging. */
-export function TaskCardFace ({ task, isDone, onToggleDone, onOpen, className, dragging }) {
+export function TaskCardFace ({ task, isDone, onToggleDone, onTake, onOpen, className, dragging }) {
   const { t, i18n } = useTranslation()
   const due = dueInfo(task.endTime, { done: isDone, locale: i18n?.language })
   const assignees = task.members?.items || []
-  const hasFooter = due || task.commentsTotal > 0 || assignees.length > 0
+  const canTake = !!onTake && assignees.length === 0 && !isDone && !dragging
+  const hasFooter = due || task.commentsTotal > 0 || assignees.length > 0 || canTake
 
   return (
     <div
@@ -70,6 +117,7 @@ export function TaskCardFace ({ task, isDone, onToggleDone, onOpen, className, d
               <RoundImageRow imageUrls={assignees.map(a => a.avatarUrl)} cap={3} tiny />
             </span>
           )}
+          {canTake && <TakeTaskButton onTake={onTake} />}
         </div>
       )}
     </div>
@@ -77,13 +125,13 @@ export function TaskCardFace ({ task, isDone, onToggleDone, onOpen, className, d
 }
 
 /** A draggable task card in a column. */
-export default function TaskCard ({ task, isDone, onToggleDone, onOpen, disabled }) {
+export default function TaskCard ({ task, isDone, onToggleDone, onTake, onOpen, disabled }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id, disabled })
   const style = { transform: CSS.Transform.toString(transform), transition }
 
   return (
     <div ref={setNodeRef} style={style} {...attributes} {...listeners} className={cn(isDragging && 'opacity-40')}>
-      <TaskCardFace task={task} isDone={isDone} onToggleDone={onToggleDone} onOpen={onOpen} />
+      <TaskCardFace task={task} isDone={isDone} onToggleDone={onToggleDone} onTake={onTake} onOpen={onOpen} />
     </div>
   )
 }

@@ -71,6 +71,22 @@ export function appendColumnPage (columns, columnId, { tasks = [], tasksTotal } 
   })
 }
 
+/** Returns the columns with `person` added to one task's assignees (once). */
+export function assignOnBoard (columns, taskId, person) {
+  return columns.map(column => {
+    if (!column.tasks.some(task => task.id === taskId)) return column
+    return {
+      ...column,
+      tasks: column.tasks.map(task => {
+        if (task.id !== taskId) return task
+        const items = task.members?.items || []
+        if (items.some(member => String(member.id) === String(person.id))) return task
+        return { ...task, members: { ...task.members, items: [...items, person] } }
+      })
+    }
+  })
+}
+
 /** { done, total } across the board, counting tasks in "done" columns as done. */
 export function boardProgress (columns) {
   let done = 0

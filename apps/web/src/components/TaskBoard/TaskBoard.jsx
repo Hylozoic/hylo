@@ -21,10 +21,11 @@ import {
   fetchTaskBoard,
   fetchTaskColumnPage,
   moveTask,
+  takeTask,
   updateTaskStatus
 } from 'store/actions/taskActions'
 import { cn } from 'util/index'
-import { appendColumnPage, boardProgress, columnOfTask, columnPageOffset, locateTask, moveTaskOnBoard, toggleDoneTarget } from './boardState'
+import { appendColumnPage, assignOnBoard, boardProgress, columnOfTask, columnPageOffset, locateTask, moveTaskOnBoard, toggleDoneTarget } from './boardState'
 import TaskColumn, { COLUMN_DROP_PREFIX } from './TaskColumn'
 import { TaskCardFace } from './TaskCard'
 
@@ -176,6 +177,19 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     setColumns(moveTaskOnBoard(columns, task.id, target.id, index))
     saveMove(task.id, target.id, index)
   }, [columns, saveMove])
+
+  /** The plus on an unassigned card: puts the current user on the task straight away. */
+  const handleTakeTask = useCallback(async (task) => {
+    if (!currentUser) return
+    const me = { id: currentUser.id, name: currentUser.name, avatarUrl: currentUser.avatarUrl }
+    setColumns(current => assignOnBoard(current, task.id, me))
+    try {
+      const result = await dispatch(takeTask(task.id))
+      if (result?.error) throw new Error('assign failed')
+    } catch (e) {
+      load()
+    }
+  }, [currentUser, dispatch, load])
 
   const handleOpenTask = useCallback((task) => {
     navigate(postUrl(task.id, routeParams) + location.search)
@@ -330,6 +344,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
                   onAddTask={title => handleAddTask(column, title)}
                   onLoadMore={() => handleLoadMore(column)}
                   onOpenTask={handleOpenTask}
+                  onTakeTask={currentUser ? handleTakeTask : undefined}
                   onToggleDone={handleToggleDone}
                 />
               ))}

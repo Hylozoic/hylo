@@ -146,6 +146,7 @@ export default function TaskColumn ({
   onAddTask,
   onLoadMore,
   onOpenTask,
+  onTakeTask,
   onToggleDone
 }) {
   const { t } = useTranslation()
@@ -227,6 +228,7 @@ export default function TaskColumn ({
               task={task}
               isDone={isDone}
               onOpen={() => onOpenTask(task)}
+              onTake={onTakeTask && (() => onTakeTask(task))}
               onToggleDone={() => onToggleDone(task)}
             />
           ))}
