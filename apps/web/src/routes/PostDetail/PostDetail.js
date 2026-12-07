@@ -58,6 +58,7 @@ import ActionCompletionSection from './ActionCompletionSection'
 
 import classes from './PostDetail.module.scss'
 import UnsavedDraftLeaveDialog from 'components/UnsavedDraftLeaveDialog/UnsavedDraftLeaveDialog'
+import LiveRoomMedia from 'components/LiveRoom/LiveRoomMedia'
 
 /** Touch targets inside comment composers — pull-to-close must not steal their scroll gestures. */
 const isCommentEditorTouchTarget = (target) => (
@@ -638,6 +639,7 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
           {post.attachments && post.attachments.length > 0 && (
             <CardImageAttachments attachments={post.attachments} isFlagged={flagObscured} />
           )}
+          {post.liveRoom && <LiveRoomMedia post={post} variant='detail' groupSlug={groupSlug} />}
           {isEvent && (
             <EventBody
               className={classes.body}

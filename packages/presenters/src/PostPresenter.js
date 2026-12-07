@@ -66,6 +66,13 @@ export const POST_TYPES = {
     backgroundColor: fakeAlpha(sunsetOrange, 0.2),
     map: true
   },
+  // An audio or video room (Hylo Pro). It is scheduled like an event and has the event colour.
+  live_room: {
+    primaryColor: sunsetOrange,
+    iconName: 'Calendar',
+    backgroundColor: fakeAlpha(sunsetOrange, 0.2),
+    map: false
+  },
   offer: {
     primaryColor: caribbeanGreen,
     iconName: 'Gift',

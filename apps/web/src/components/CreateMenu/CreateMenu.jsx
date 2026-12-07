@@ -10,6 +10,7 @@ import { createGroupModalUrl, createPostModalUrl } from '@hylo/navigation'
 import useRouteParams from 'hooks/useRouteParams'
 import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
+import { groupHasLiveRooms } from 'util/liveRooms'
 
 const postTypes = Object.keys(POST_TYPES).filter(t => !['action', 'chat', 'submission'].includes(t))
 
@@ -21,10 +22,13 @@ export default function CreateMenu ({ coordinates, mapView }) {
   const groupSlug = useEffectiveGroupSlug() || routeParams.groupSlug
   const currentGroup = useSelector(state => groupSlug ? getGroupForSlug(state, groupSlug) : null)
   const acceptedPostTypes = normalizeAcceptedPostTypes(currentGroup?.acceptedPostTypes)
+  const hasLiveRooms = groupHasLiveRooms(currentGroup)
   const visiblePostTypes = useMemo(() => {
-    if (acceptedPostTypes == null) return postTypes
-    return postTypes.filter(type => acceptedPostTypes.includes(type))
-  }, [acceptedPostTypes])
+    // Live rooms are their own group setting, not one of the accepted post types
+    return postTypes.filter(type => type === 'live_room'
+      ? hasLiveRooms
+      : acceptedPostTypes == null || acceptedPostTypes.includes(type))
+  }, [acceptedPostTypes, hasLiveRooms])
 
   // Close the nav menu when a link is clicked
   const handleLinkClick = useCallback(() => {
@@ -44,7 +48,7 @@ export default function CreateMenu ({ coordinates, mapView }) {
 
           const createPostForPostTypePath = createPostModalUrl(location, extra)
           const postTypeUppercase = postType.charAt(0).toUpperCase() + postType.slice(1)
-          const iconName = postType === 'request' ? 'Heart' : postTypeUppercase
+          const iconName = postType === 'request' ? 'Heart' : postType === 'live_room' ? 'Calendar' : postTypeUppercase
 
           return (
             <Link to={createPostForPostTypePath} key={postType} onClick={handleLinkClick} className='text-foreground transition-all hover:scale-105 hover:text-foreground group'>
