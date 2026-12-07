@@ -49,6 +49,7 @@ module.exports = bookshelf.Model.extend({
     FUNDING_ROUND_SUBMISSIONS: 'funding-round-submissions',
     GROUP: 'group',
     LINK: 'link',
+    LIVE_ROOMS: 'live-rooms',
     MAP: 'map',
     MEMBER: 'member',
     MEMBERS: 'members',

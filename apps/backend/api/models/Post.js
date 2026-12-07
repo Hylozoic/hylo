@@ -902,6 +902,8 @@ module.exports = bookshelf.Model.extend(Object.assign({
     CHAT_ACTIVITY: 'chat_activity',
     DISCUSSION: 'discussion',
     EVENT: 'event',
+    // An audio or video room people come into; its room is in the live_rooms table
+    LIVE_ROOM: 'live_room',
     OFFER: 'offer',
     PROJECT: 'project',
     PROPOSAL: 'proposal',
