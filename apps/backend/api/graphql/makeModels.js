@@ -131,6 +131,15 @@ function parsePostNoticeData (post) {
 }
 
 export default function makeModels (userId, isAdmin, apiClient) {
+  // The ids of a column's tasks this user can see. postFilter joins groups_posts, which gives
+  // a task posted to several groups one row per group; selecting ids into a subquery keeps
+  // each task once, so the column's paging and tasksTotal count every task a single time.
+  const visibleTaskIds = (statusId, assigneeId) =>
+    postFilter(userId, isAdmin)(Post.query(q => {
+      TaskStatus.tasksQuery(q, statusId, { assigneeId, ordered: false })
+      q.select('posts.id')
+    })).query()
+
   const nonAdminFilter = makeFilterToggle(!isAdmin)
 
   // XXX: for now give super API users more access, in the future track which groups each client can access
@@ -1944,14 +1953,15 @@ export default function makeModels (userId, isAdmin, apiClient) {
       relations: ['group'],
       getters: {
         tasks: (status, { first = 100, offset = 0, assigneeId }) =>
-          postFilter(userId, isAdmin)(Post.query(q => {
+          Post.query(q => {
+            q.whereIn('posts.id', visibleTaskIds(status.id, assigneeId))
             TaskStatus.tasksQuery(q, status.id, { assigneeId })
             q.limit(Math.max(1, Math.min(first, 500))).offset(Math.max(0, offset))
-          })).fetchAll().then(result => result.models),
+          }).fetchAll().then(result => result.models),
         tasksTotal: (status, { assigneeId }) =>
-          postFilter(userId, isAdmin)(Post.query(q => {
-            TaskStatus.tasksQuery(q, status.id, { assigneeId, ordered: false })
-          })).count().then(Number)
+          Post.query(q => {
+            q.whereIn('posts.id', visibleTaskIds(status.id, assigneeId))
+          }).count().then(Number)
       }
     },
 
