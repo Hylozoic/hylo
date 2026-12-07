@@ -293,6 +293,12 @@ function handleMutation (operationName, rootField, variables, seed) {
       return { data: { deleteReaction: true } }
     case 'completePost':
       return { data: { completePost: completePost(seed, variables) } }
+    case 'fulfillPost':
+    case 'unfulfillPost': {
+      const post = findPost(seed, variables.postId)
+      if (post?.type === 'task') setTaskDoneOnBoards(seed, post, rootField === 'fulfillPost')
+      return { data: { [rootField]: { success: true } } }
+    }
     case 'moveTask':
       return { data: { moveTask: moveTask(seed, variables) } }
     case 'assignTask':
@@ -1237,6 +1243,24 @@ function moveTask (seed, { postId, groupId, taskStatusId, index }) {
     recordTaskEvent(seed, 'moved', post, groupId, { toStatusName: status.name, toCategory: status.category })
   }
   return presentTaskState(post)
+}
+
+/**
+ * The post's fulfil switch on a task, as on the server: on each of its boards a completed task
+ * goes to the top of the first done column, a reopened one to the bottom of the first column
+ * that isn't done.
+ */
+function setTaskDoneOnBoards (seed, post, done) {
+  if (!!post.fulfilledAt === done) return
+  for (const placement of [...(post.taskPlacements || [])]) {
+    const statuses = taskStatusesFor(seed, placement.groupId)
+    const target = statuses.find(s => (s.category === 'done') === done)
+    if (!target) continue
+    placeTask(seed, post, placement.groupId, target, done ? 0 : null)
+    recordTaskEvent(seed, done ? 'completed' : 'reopened', post, placement.groupId)
+  }
+  setTaskDone(post, done ? 'done' : 'todo')
+  post.updatedAt = new Date().toISOString()
 }
 
 function assignTask (seed, { postId, userId }) {

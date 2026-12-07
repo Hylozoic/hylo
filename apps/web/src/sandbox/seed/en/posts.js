@@ -607,6 +607,51 @@ export function buildPosts (peopleById, meId) {
           lat: 37.7758,
           lng: -122.2241
         }
+      }),
+      // The staff's Tasks board (a kanban example): a few tasks in each default column
+      taskPost('staff-301', p003, STAFF_GROUP_ID, -86400 * 8, {
+        title: 'Book facilitators for the Fruitvale skill-share',
+        details: '<p>We need two facilitators for Thursday. Check who is free and confirm with the library.</p>',
+        status: 0,
+        position: 1,
+        dueOffset: 86400 * 3
+      }),
+      taskPost('staff-302', p005, STAFF_GROUP_ID, -86400 * 6, {
+        title: 'Draft the season fund thank-you email',
+        details: '<p>A short note for everyone who gave to the season fund, with what the money is paying for.</p>',
+        status: 0,
+        position: 2
+      }),
+      taskPost('staff-303', me, STAFF_GROUP_ID, -86400 * 10, {
+        title: 'Reconcile the October books',
+        details: '<p>Match the bank statement against the workshop invoices and flag anything unpaid.</p>',
+        status: 1,
+        position: 1,
+        assignees: [me],
+        dueOffset: 86400
+      }),
+      taskPost('staff-304', p004, STAFF_GROUP_ID, -86400 * 9, {
+        title: 'Restock the studio cupboard',
+        details: '<p>Markers, sticky notes, flip chart paper and tea. Receipts go in the shared folder.</p>',
+        status: 1,
+        position: 2,
+        assignees: [p004, p003]
+      }),
+      taskPost('staff-305', p003, STAFF_GROUP_ID, -86400 * 14, {
+        title: 'Print zines for the workshop table',
+        details: '<p>Fifty copies of the co-op zine, folded and stapled.</p>',
+        status: 2,
+        position: 1,
+        assignees: [p003],
+        completedOffset: -86400 * 3
+      }),
+      taskPost('staff-306', p005, STAFF_GROUP_ID, -86400 * 20, {
+        title: 'Set the agenda for the worker-owner huddle',
+        details: '<p>Season fund, who is on call for gigs, and the new member walkthrough.</p>',
+        status: 2,
+        position: 2,
+        assignees: [p005],
+        completedOffset: -86400 * 5
       })
     ],
     byId: null // filled below
