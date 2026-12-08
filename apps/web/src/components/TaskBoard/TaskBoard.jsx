@@ -81,9 +81,11 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
   // With "My tasks" on or a search, the cards shown are only part of each column
   const filtered = mineOnly || !!searchTerm
 
+  const loading = useRef(false)
   const load = useCallback(async () => {
     if (!groupId) return
     const seq = ++loadSeq.current
+    loading.current = true
     try {
       const result = await dispatch(fetchTaskBoard(groupId, { assigneeId: mineOnly ? currentUser?.id : null, search: searchTerm }))
       if (seq !== loadSeq.current) return
@@ -92,6 +94,8 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
       setError(false)
     } catch (e) {
       if (seq === loadSeq.current) setError(true)
+    } finally {
+      if (seq === loadSeq.current) loading.current = false
     }
   }, [dispatch, groupId, mineOnly, currentUser?.id, searchTerm])
 
@@ -112,6 +116,13 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     }, LIVE_RELOAD_DELAY_MS)
   }, [load])
   const whileSaving = useCallback(async save => {
+    // A load already on its way was read before this change: drop it and load again afterwards,
+    // so it can't put back what was there before (say, a column's old name)
+    if (loading.current) {
+      loadSeq.current++
+      loading.current = false
+      busy.current.reloadWanted = true
+    }
     busy.current.saving++
     try {
       return await save()

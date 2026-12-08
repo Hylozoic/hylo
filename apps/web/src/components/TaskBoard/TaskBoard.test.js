@@ -84,6 +84,39 @@ describe('TaskBoard', () => {
     expect(boardRequests).toHaveLength(2)
   })
 
+  it('keeps a rename made while a reload was on its way, and loads again after saving', async () => {
+    let release
+    mockGraphqlServer.use(
+      graphql.query('FetchTaskBoard', async ({ variables }) => {
+        boardRequests.push(variables)
+        const answer = { data: { group: { id: group.id, taskStatuses: columns } } }
+        if (boardRequests.length === 2) await new Promise(resolve => { release = resolve })
+        return HttpResponse.json(answer)
+      }),
+      graphql.mutation('UpdateTaskStatus', ({ variables }) => {
+        columns = columns.map(c => c.id === variables.id ? { ...c, name: variables.name } : c)
+        return HttpResponse.json({ data: { updateTaskStatus: { id: variables.id, name: variables.name, category: 'todo', order: 0 } } })
+      })
+    )
+    renderBoard()
+    await screen.findAllByTestId('task-column')
+
+    // Someone else changes the board; the reload is held back while this user renames a column
+    act(() => socketHandlers[TASK_BOARD_UPDATED]({ groupId: '5', postId: '100' }))
+    await waitFor(() => expect(release).toBeDefined())
+    await userEvent.dblClick(screen.getAllByText('To do')[0])
+    const input = await screen.findByTestId('task-column-name-input')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Doing now{Enter}')
+    await waitFor(() => expect(columns[0].name).toBe('Doing now'))
+
+    // The held reload answers with the old name: it is dropped, and a fresh one follows
+    release()
+    await waitFor(() => expect(boardRequests).toHaveLength(3))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(screen.getAllByTestId('task-column')[0]).toHaveAttribute('data-column-name', 'Doing now')
+  })
+
   it('opens a new column with its name ready to type', async () => {
     renderBoard()
     await screen.findAllByTestId('task-column')
