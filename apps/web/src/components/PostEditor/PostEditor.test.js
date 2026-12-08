@@ -157,11 +157,13 @@ describe('PostEditor', () => {
   })
 
   describe('for a new task', () => {
-    it('does not ask for a donation link', async () => {
+    it('does not ask for a donation link, project management link or budget', async () => {
       renderComponent({ post: { type: 'task', groups: [] } })
 
-      expect(await screen.findByText('Project Management')).toBeInTheDocument()
+      expect(await screen.findByTestId('task-assignees-field')).toBeInTheDocument()
       expect(screen.queryByText('Donation Link')).not.toBeInTheDocument()
+      expect(screen.queryByText('Project Management')).not.toBeInTheDocument()
+      expect(screen.queryByText('Budget Total')).not.toBeInTheDocument()
     })
   })
 

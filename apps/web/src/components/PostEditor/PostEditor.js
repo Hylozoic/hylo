@@ -2129,7 +2129,7 @@ function PostEditorInner ({
           )}
         </div>
       )}
-      {/* Not offered on tasks for now; legacy projects keep it */}
+      {/* The donation link, project management link and budget are not offered on tasks for now; legacy projects keep them */}
       {currentPost.type === 'project' && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
           <div className={cn('text-xs text-foreground-muted w-[100px]', { 'text-destructive': !!currentPost.donationsLink && !sanitizeURL(currentPost.donationsLink) })}>{t('Donation Link')}</div>
@@ -2145,7 +2145,7 @@ function PostEditorInner ({
           </div>
         </div>
       )}
-      {(currentPost.type === 'task' || currentPost.type === 'project') && (
+      {currentPost.type === 'project' && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
           <div className={cn('text-xs text-foreground-muted w-[160px]', { 'text-destructive': !!currentPost.projectManagementLink && !sanitizeURL(currentPost.projectManagementLink) })}>{t('Project Management')}</div>
           <div className='w-full'>
@@ -2160,7 +2160,7 @@ function PostEditorInner ({
           </div>
         </div>
       )}
-      {(currentPost.type === 'task' || currentPost.type === 'project' || (currentPost.type === 'submission' && currentFundingRound?.requireBudget)) && (
+      {(currentPost.type === 'project' || (currentPost.type === 'submission' && currentFundingRound?.requireBudget)) && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
           <div className='text-xs text-foreground-muted mr-2 whitespace-nowrap'>
             {t('Budget Total')}
