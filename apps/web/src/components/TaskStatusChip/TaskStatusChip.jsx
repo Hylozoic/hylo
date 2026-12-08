@@ -82,7 +82,8 @@ export default function TaskStatusChip ({ post, groupId, canEdit, className }) {
           {chip}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align='start' onClick={e => e.stopPropagation()}>
+      {/* Above the post dialog (z-[101]) when a task is opened from its board */}
+      <DropdownMenuContent align='start' className='z-[1200]' onClick={e => e.stopPropagation()}>
         {!statuses && <DropdownMenuItem disabled>{t('Loading...')}</DropdownMenuItem>}
         {(statuses || []).map(status => (
           <DropdownMenuItem
