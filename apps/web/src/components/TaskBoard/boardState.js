@@ -44,6 +44,20 @@ export function moveTaskOnBoard (columns, taskId, toColumnId, toIndex) {
 }
 
 /**
+ * Returns the columns with one column moved to `toIndex` (clamped to the board), each column's
+ * `order` renumbered to its new place. Unknown columns leave the board unchanged.
+ */
+export function moveColumnOnBoard (columns, columnId, toIndex) {
+  const from = columns.findIndex(column => column.id === columnId)
+  if (from < 0) return columns
+  const at = Math.max(0, Math.min(toIndex, columns.length - 1))
+  if (at === from) return columns
+  const rest = columns.filter(column => column.id !== columnId)
+  const moved = [...rest.slice(0, at), columns[from], ...rest.slice(at)]
+  return moved.map((column, order) => column.order === order ? column : { ...column, order })
+}
+
+/**
  * How many of a column's cards come from its loaded pages, i.e. the offset of the next page.
  * Cards added while the column wasn't fully loaded sit at the very bottom on the server, after
  * the cards not loaded yet, so they are left out (they carry `addedBelow`).

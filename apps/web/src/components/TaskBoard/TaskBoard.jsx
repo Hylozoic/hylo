@@ -3,6 +3,7 @@ import { useDispatch } from 'react-redux'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
+  closestCenter,
   closestCorners,
   DndContext,
   DragOverlay,
@@ -11,9 +12,10 @@ import {
   useSensor,
   useSensors
 } from '@dnd-kit/core'
+import { horizontalListSortingStrategy, SortableContext } from '@dnd-kit/sortable'
 import { Plus, Users } from 'lucide-react'
 import { CREATE_POST, CREATE_QUERY_PARAM, postUrl } from '@hylo/navigation'
-import Loading from 'components/Loading'
+import { getSocket } from 'client/websockets'
 import {
   createTask,
   createTaskStatus,
@@ -25,12 +27,30 @@ import {
   updateTaskStatus
 } from 'store/actions/taskActions'
 import { cn } from 'util/index'
-import { appendColumnPage, assignOnBoard, boardProgress, columnOfTask, columnPageOffset, locateTask, moveTaskOnBoard, toggleDoneTarget } from './boardState'
-import TaskColumn, { COLUMN_DROP_PREFIX } from './TaskColumn'
+import { appendColumnPage, assignOnBoard, boardProgress, columnOfTask, columnPageOffset, locateTask, moveColumnOnBoard, moveTaskOnBoard, toggleDoneTarget } from './boardState'
+import TaskBoardSkeleton from './TaskBoardSkeleton'
+import TaskColumn, { COLUMN_DROP_PREFIX, COLUMN_SORT_PREFIX } from './TaskColumn'
 import { TaskCardFace } from './TaskCard'
 
 const MOUSE_ACTIVATION = { distance: 5 }
 const TOUCH_ACTIVATION = { delay: 180, tolerance: 8 }
+
+/** The socket message the server sends when a board's tasks or columns change. */
+export const TASK_BOARD_UPDATED = 'taskBoardUpdated'
+
+/** Quick changes (several cards moved in a row) arrive as several messages: reload once after them. */
+const LIVE_RELOAD_DELAY_MS = 400
+
+const isColumnDrag = active => active?.data?.current?.type === 'column'
+
+/** A dragged column only meets other columns; a dragged card only meets cards and column drop areas. */
+function boardCollisions (args) {
+  const columnDrag = isColumnDrag(args.active)
+  const droppableContainers = args.droppableContainers.filter(container => (container.data?.current?.type === 'column') === columnDrag)
+  return columnDrag
+    ? closestCenter({ ...args, droppableContainers })
+    : closestCorners({ ...args, droppableContainers })
+}
 
 const columnsFromResult = result =>
   (result?.payload?.data?.group?.taskStatuses || []).map(status => ({ ...status, tasks: status.tasks || [] }))
@@ -43,7 +63,7 @@ const columnsFromResult = result =>
  * straight away; it reloads from the server after a failed change and whenever a post
  * opened over the board is closed (its status may have been changed there).
  */
-export default function TaskBoard ({ group, routeParams, currentUser, canManageColumns }) {
+export default function TaskBoard ({ group, routeParams, currentUser, canManageColumns, search }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   const navigate = useNavigate()
@@ -54,14 +74,18 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
   const [mineOnly, setMineOnly] = useState(false)
   const [error, setError] = useState(false)
   const [activeTask, setActiveTask] = useState(null)
+  const [newColumnId, setNewColumnId] = useState(null)
   const dragStart = useRef(null)
   const loadSeq = useRef(0)
+  const searchTerm = (search || '').trim()
+  // With "My tasks" on or a search, the cards shown are only part of each column
+  const filtered = mineOnly || !!searchTerm
 
   const load = useCallback(async () => {
     if (!groupId) return
     const seq = ++loadSeq.current
     try {
-      const result = await dispatch(fetchTaskBoard(groupId, mineOnly ? currentUser?.id : null))
+      const result = await dispatch(fetchTaskBoard(groupId, { assigneeId: mineOnly ? currentUser?.id : null, search: searchTerm }))
       if (seq !== loadSeq.current) return
       if (result?.error) throw new Error('board failed to load')
       setColumns(columnsFromResult(result))
@@ -69,9 +93,47 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     } catch (e) {
       if (seq === loadSeq.current) setError(true)
     }
-  }, [dispatch, groupId, mineOnly, currentUser?.id])
+  }, [dispatch, groupId, mineOnly, currentUser?.id, searchTerm])
 
   useEffect(() => { load() }, [load])
+
+  // Live updates: another person's change to this board reloads it. A reload waits until no card
+  // or column is being dragged and none of this board's own changes is still being saved, so it
+  // never pulls a card out from under someone's hand or briefly undoes a move on its way.
+  const busy = useRef({ saving: 0, reloadWanted: false, timer: null })
+  const reloadWhenIdle = useCallback(() => {
+    const state = busy.current
+    if (!state.reloadWanted || dragStart.current || state.saving > 0) return
+    clearTimeout(state.timer)
+    state.timer = setTimeout(() => {
+      if (!state.reloadWanted || dragStart.current || state.saving > 0) return
+      state.reloadWanted = false
+      load()
+    }, LIVE_RELOAD_DELAY_MS)
+  }, [load])
+  const whileSaving = useCallback(async save => {
+    busy.current.saving++
+    try {
+      return await save()
+    } finally {
+      busy.current.saving--
+      reloadWhenIdle()
+    }
+  }, [reloadWhenIdle])
+
+  useEffect(() => {
+    const socket = getSocket()
+    if (!socket || !groupId) return undefined
+    const handleUpdate = data => {
+      if (String(data?.groupId) !== String(groupId)) return
+      busy.current.reloadWanted = true
+      reloadWhenIdle()
+    }
+    socket.on(TASK_BOARD_UPDATED, handleUpdate)
+    return () => socket.off(TASK_BOARD_UPDATED, handleUpdate)
+  }, [groupId, reloadWhenIdle])
+
+  useEffect(() => () => clearTimeout(busy.current.timer), [])
 
   // A post dialog opened over the board can change a task, and the post editor opened from
   // the New button can add one: reload when either closes so the board shows what changed
@@ -89,21 +151,31 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
   )
 
   /** Saves a move that is already shown on screen; reloads the board if the server refuses it. */
-  const saveMove = useCallback(async (taskId, columnId, index) => {
+  const saveMove = useCallback((taskId, columnId, index) => whileSaving(async () => {
     try {
       const result = await dispatch(moveTask({
         postId: taskId,
         groupId,
         taskStatusId: columnId,
-        // With "My tasks" on, the cards shown are only part of the column, so their
-        // positions say nothing about the whole column: the task goes to the bottom.
-        index: mineOnly ? undefined : index
+        // With "My tasks" on or a search, the cards shown are only part of the column, so
+        // their positions say nothing about the whole column: the task goes to the bottom.
+        index: filtered ? undefined : index
       }))
       if (result?.error) throw new Error('move failed')
     } catch (e) {
       load()
     }
-  }, [dispatch, groupId, mineOnly, load])
+  }), [dispatch, groupId, filtered, load, whileSaving])
+
+  /** Saves a column's new place, already shown on screen; reloads the board if the server refuses it. */
+  const saveColumnOrder = useCallback((columnId, order) => whileSaving(async () => {
+    try {
+      const result = await dispatch(updateTaskStatus({ id: columnId, order }))
+      if (result?.error) throw new Error('column move failed')
+    } catch (e) {
+      load()
+    }
+  }), [dispatch, load, whileSaving])
 
   const columnIdFromDrop = useCallback((over, current) => {
     if (!over) return null
@@ -113,6 +185,10 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
   }, [])
 
   const handleDragStart = useCallback(({ active }) => {
+    if (isColumnDrag(active)) {
+      dragStart.current = { columns, columnId: active.data.current.columnId }
+      return
+    }
     const id = String(active.id)
     dragStart.current = { columns, location: locateTask(columns, id) }
     setActiveTask(columnOfTask(columns, id)?.tasks.find(task => task.id === id) || null)
@@ -120,7 +196,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
 
   // While dragging over another column, show the card there so the column makes room for it
   const handleDragOver = useCallback(({ active, over }) => {
-    if (!over) return
+    if (!over || isColumnDrag(active)) return
     setColumns(current => {
       const taskId = String(active.id)
       const from = columnOfTask(current, taskId)
@@ -139,6 +215,20 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     if (!start) return
     if (!over) {
       setColumns(start.columns)
+      reloadWhenIdle()
+      return
+    }
+
+    // A column dropped on another column's place takes that place
+    if (start.columnId) {
+      const toId = over.data?.current?.columnId
+      const toIndex = columns.findIndex(column => column.id === toId)
+      const next = toIndex < 0 ? columns : moveColumnOnBoard(columns, start.columnId, toIndex)
+      if (next !== columns) {
+        setColumns(next)
+        saveColumnOrder(start.columnId, toIndex)
+      }
+      reloadWhenIdle()
       return
     }
 
@@ -159,15 +249,19 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
 
     const end = locateTask(next, taskId)
     setColumns(next)
-    if (start.location && end.columnId === start.location.columnId && end.index === start.location.index) return
+    if (start.location && end.columnId === start.location.columnId && end.index === start.location.index) {
+      reloadWhenIdle()
+      return
+    }
     saveMove(taskId, end.columnId, end.index)
-  }, [columns, columnIdFromDrop, saveMove])
+  }, [columns, columnIdFromDrop, saveMove, saveColumnOrder, reloadWhenIdle])
 
   const handleDragCancel = useCallback(() => {
     if (dragStart.current) setColumns(dragStart.current.columns)
     dragStart.current = null
     setActiveTask(null)
-  }, [])
+    reloadWhenIdle()
+  }, [reloadWhenIdle])
 
   const handleToggleDone = useCallback((task) => {
     const target = toggleDoneTarget(columns, task.id)
@@ -183,20 +277,22 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     if (!currentUser) return
     const me = { id: currentUser.id, name: currentUser.name, avatarUrl: currentUser.avatarUrl }
     setColumns(current => assignOnBoard(current, task.id, me))
-    try {
-      const result = await dispatch(takeTask(task.id))
-      if (result?.error) throw new Error('assign failed')
-    } catch (e) {
-      load()
-    }
-  }, [currentUser, dispatch, load])
+    await whileSaving(async () => {
+      try {
+        const result = await dispatch(takeTask(task.id))
+        if (result?.error) throw new Error('assign failed')
+      } catch (e) {
+        load()
+      }
+    })
+  }, [currentUser, dispatch, load, whileSaving])
 
   const handleOpenTask = useCallback((task) => {
     navigate(postUrl(task.id, routeParams) + location.search)
   }, [navigate, routeParams, location.search])
 
   const handleAddTask = useCallback(async (column, title) => {
-    const result = await dispatch(createTask({ groupId, title, taskStatusId: column.id }))
+    const result = await whileSaving(() => dispatch(createTask({ groupId, title, taskStatusId: column.id })))
     const task = result?.payload?.data?.createPost
     if (!task) {
       load()
@@ -209,7 +305,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
       const partial = (c.tasksTotal || 0) > c.tasks.length
       return { ...c, tasks: [...c.tasks, partial ? { ...task, addedBelow: true } : task], tasksTotal: (c.tasksTotal || 0) + 1 }
     }))
-  }, [dispatch, groupId, load])
+  }, [dispatch, groupId, load, whileSaving])
 
   /** "Load more": adds the column's next page of cards. */
   const handleLoadMore = useCallback(async (column) => {
@@ -218,7 +314,8 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
         groupId,
         taskStatusId: column.id,
         offset: columnPageOffset(column),
-        assigneeId: mineOnly ? currentUser?.id : null
+        assigneeId: mineOnly ? currentUser?.id : null,
+        search: searchTerm
       }))
       const page = result?.payload?.data?.group?.taskStatus
       if (result?.error || !page) throw new Error('page failed to load')
@@ -226,19 +323,19 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     } catch (e) {
       load()
     }
-  }, [dispatch, groupId, mineOnly, currentUser?.id, load])
+  }, [dispatch, groupId, mineOnly, currentUser?.id, searchTerm, load])
 
   const handleRename = useCallback(async (column, name) => {
     setColumns(current => current.map(c => c.id === column.id ? { ...c, name } : c))
-    const result = await dispatch(updateTaskStatus({ id: column.id, name }))
+    const result = await whileSaving(() => dispatch(updateTaskStatus({ id: column.id, name })))
     if (result?.error) load()
-  }, [dispatch, load])
+  }, [dispatch, load, whileSaving])
 
   const handleSetCategory = useCallback(async (column, category) => {
     setColumns(current => current.map(c => c.id === column.id ? { ...c, category } : c))
-    const result = await dispatch(updateTaskStatus({ id: column.id, category }))
+    const result = await whileSaving(() => dispatch(updateTaskStatus({ id: column.id, category })))
     if (result?.error) load()
-  }, [dispatch, load])
+  }, [dispatch, load, whileSaving])
 
   const handleDeleteColumn = useCallback(async (column) => {
     const count = column.tasksTotal || 0
@@ -251,7 +348,10 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
   }, [dispatch, load, t])
 
   const handleAddColumn = useCallback(async () => {
-    await dispatch(createTaskStatus({ groupId, name: t('New column') }))
+    const result = await dispatch(createTaskStatus({ groupId, name: t('New column') }))
+    // The new column opens with its name selected, ready to type over
+    const added = result?.payload?.data?.createTaskStatus
+    if (added?.id) setNewColumnId(String(added.id))
     load()
   }, [dispatch, groupId, load, t])
 
@@ -266,7 +366,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
       </div>
     )
   }
-  if (!columns) return <Loading />
+  if (!columns) return <TaskBoardSkeleton />
 
   const pill = active => cn(
     'h-7 px-2.5 rounded-md border-none text-xs font-bold cursor-pointer',
@@ -323,31 +423,36 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
         : (
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCorners}
+            collisionDetection={boardCollisions}
             onDragStart={handleDragStart}
             onDragOver={handleDragOver}
             onDragEnd={handleDragEnd}
             onDragCancel={handleDragCancel}
           >
-            <div className='flex flex-row items-start gap-3 flex-1 min-h-0 overflow-x-auto pb-2'>
-              {columns.map(column => (
-                <TaskColumn
-                  key={column.id}
-                  column={column}
-                  canManage={!!canManageColumns}
-                  canDelete={columns.length > 1 && !(column.category === 'done' && doneColumns === 1)}
-                  canChangeCategory={!(column.category === 'done' && doneColumns === 1)}
-                  canAdd={!!currentUser && !mineOnly}
-                  onRename={name => handleRename(column, name)}
-                  onSetCategory={category => handleSetCategory(column, category)}
-                  onDelete={() => handleDeleteColumn(column)}
-                  onAddTask={title => handleAddTask(column, title)}
-                  onLoadMore={() => handleLoadMore(column)}
-                  onOpenTask={handleOpenTask}
-                  onTakeTask={currentUser ? handleTakeTask : undefined}
-                  onToggleDone={handleToggleDone}
-                />
-              ))}
+            <div className='flex flex-row items-start gap-3 flex-1 min-h-0 overflow-x-auto pt-1 pb-2'>
+              <SortableContext items={columns.map(column => COLUMN_SORT_PREFIX + column.id)} strategy={horizontalListSortingStrategy}>
+                {columns.map(column => (
+                  <TaskColumn
+                    key={column.id}
+                    column={column}
+                    canManage={!!canManageColumns}
+                    canReorder={!!canManageColumns}
+                    startEditing={String(column.id) === newColumnId}
+                    onEditingStarted={() => setNewColumnId(null)}
+                    canDelete={columns.length > 1 && !(column.category === 'done' && doneColumns === 1)}
+                    canChangeCategory={!(column.category === 'done' && doneColumns === 1)}
+                    canAdd={!!currentUser && !mineOnly}
+                    onRename={name => handleRename(column, name)}
+                    onSetCategory={category => handleSetCategory(column, category)}
+                    onDelete={() => handleDeleteColumn(column)}
+                    onAddTask={title => handleAddTask(column, title)}
+                    onLoadMore={() => handleLoadMore(column)}
+                    onOpenTask={handleOpenTask}
+                    onTakeTask={currentUser ? handleTakeTask : undefined}
+                    onToggleDone={handleToggleDone}
+                  />
+                ))}
+              </SortableContext>
               {canManageColumns && (
                 <button
                   type='button'

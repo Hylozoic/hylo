@@ -554,12 +554,13 @@ export default function ViewContent (props) {
   }, [dispatch, fetchPostsParam, isCalendarViewMode, view])
 
   useEffect(() => {
-    if (isDraftsView) return
+    // The kanban board loads its own columns and cards
+    if (isDraftsView || isKanbanViewMode) return
     if ((!customViewId || streamViewConfig?.type === 'stream' || streamViewConfig?.type === 'collection') && (!topicName || topic)) {
       // Fetch posts, unless the custom view has not fully loaded yet, or the topic has not fully loaded yet
       fetchPostsFrom(0)
     }
-  }, [fetchPostsParam, isDraftsView])
+  }, [fetchPostsParam, isDraftsView, isKanbanViewMode])
 
   // A post was just created into this list while it was on screen — reload its first page.
   // (A list that went stale while unmounted is replaced by the fetch above.)
@@ -881,6 +882,7 @@ export default function ViewContent (props) {
                   routeParams={routeParams}
                   currentUser={currentUser}
                   canManageColumns={canModerateContent}
+                  search={search}
                 />
               )}
               {!isCalendarViewMode && !isKanbanViewMode && (
@@ -929,14 +931,15 @@ export default function ViewContent (props) {
                 </div>
               )}
 
-              {(pending || waitingForFirstPage || topicBlockingStreams || customViewLoading) && !isCalendarViewMode && (
+              {/* The kanban board shows its own skeleton while it loads */}
+              {(pending || waitingForFirstPage || topicBlockingStreams || customViewLoading) && !isCalendarViewMode && !isKanbanViewMode && (
                 posts.length === 0
                   ? <StreamSkeleton wrapWithMainColumn={false} />
                   : <StreamSkeleton wrapWithMainColumn={false} placeholderCount={2} />
               )}
               {calendarInitialLoading && <Loading />}
 
-              {!isCalendarViewMode && (
+              {!isCalendarViewMode && !isKanbanViewMode && (
                 <ScrollListener
                   onBottom={() => fetchPostsFrom(posts.length)}
                   elementId='stream-outer-container'
