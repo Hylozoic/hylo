@@ -730,6 +730,43 @@ describe('group assistant', () => {
       await expect(askGroupQuestion({ userId: member.id, groupId: group.id, text: ' ' }, memberDeps)).to.be.rejectedWith(/Write a question/)
     })
 
+    it('charges members\' requests to the group\'s AI tokens, also from a space, and stops them once none are left', async () => {
+      await bookshelf.knex('usage_totals').whereIn('group_id', [group.id, space.id]).del()
+      await bookshelf.knex('usage_events').whereIn('group_id', [group.id, space.id]).del()
+      const usage = { model: 'm', inputTokens: 400, outputTokens: 100, estimatedCostUsd: 0.01 }
+      let calls = 0
+      const memberDeps = { isConfigured: () => true, withinLimit: async () => true, memberAnswer: async () => { calls++; return { text: 'Picnic.', postIds: [], usage } } }
+      await space.addMembers([member.id])
+      const chat = await factories.post({ name: '', description: '<p>Picnic on Saturday?</p>', type: 'chat', user_id: member.id }).save()
+      await bookshelf.knex('groups_posts').insert({ post_id: chat.id, group_id: space.id })
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { enabled: true, readableGroupIds: [String(group.id), String(space.id)], summarize: true, answerMembers: true } })
+
+      // Asked in the space, charged to the group
+      await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chat.id - 1 }, memberDeps)
+      await askGroupQuestion({ userId: member.id, groupId: group.id, text: 'When is the picnic?' }, memberDeps)
+      const events = await bookshelf.knex('usage_events').whereIn('group_id', [group.id, space.id]).orderBy('id')
+      expect(events.map(event => [String(event.group_id), event.meter, event.feature, event.user_id, Number(event.quantity)])).to.deep.equal([
+        [String(group.id), 'ai_tokens', 'member_assistant', String(member.id), 500],
+        [String(group.id), 'ai_tokens', 'member_assistant', String(member.id), 500]
+      ])
+
+      process.env.USAGE_ALLOWANCE_AI_TOKENS = '1000'
+      try {
+        const summaryError = await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chat.id - 1 }, memberDeps).catch(err => err)
+        expect(summaryError.extensions.code).to.equal('USAGE_LIMIT_REACHED')
+        const questionError = await askGroupQuestion({ userId: member.id, groupId: group.id, text: 'Again?' }, memberDeps).catch(err => err)
+        expect(questionError.extensions.code).to.equal('USAGE_LIMIT_REACHED')
+        // Refused before the model was asked
+        expect(calls).to.equal(2)
+        // Nothing new to summarize costs nothing, so it is not refused for tokens
+        const empty = await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chat.id }, memberDeps)
+        expect(empty).to.include({ text: '', messagesRead: 0 })
+        expect(calls).to.equal(2)
+      } finally {
+        delete process.env.USAGE_ALLOWANCE_AI_TOKENS
+      }
+    })
+
     it('narrows a member answer\'s post ids to the posts it was given', async () => {
       const client = { beta: { messages: { create: async request => { client.request = request; return { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input_tokens: 3, output_tokens: 2 }, content: [{ type: 'text', text: JSON.stringify({ text: 'Yes.', postIds: ['7', '99'] }) }] } } } } }
       const result = await memberAnswer({ kind: 'answer', contentSummary: 'Post #7', question: 'Is it open?', allowedPostIds: ['7'] }, { client })
