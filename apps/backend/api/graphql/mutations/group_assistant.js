@@ -563,8 +563,6 @@ async function requireMemberAbility (userId, groupId, ability, deps) {
     ? !(await deps.withinLimit(group.id))
     : !(await withinHourlyLimit(`ratelimit:groupAssistant:member:${userId}`, MEMBER_REQUESTS_PER_HOUR)) || !(await withinTurnLimit(group.id))
   if (limited) throw new GraphQLError('The Group Assistant has been asked a lot in the last hour. Please try again later.')
-  // Members' requests use the group's AI tokens: a space's requests are charged to its group
-  await requireAllowance(group.id, 'ai_tokens')
   return { group, place, settings }
 }
 
@@ -579,6 +577,9 @@ export async function summarizeGroupChat ({ userId, groupId, sincePostId }, deps
   if (!settings.readableGroupIds.includes(String(place.id))) throw new GraphQLError('The stewards have not let the assistant read this chat')
   const chat = await fetchChatForSummary({ assistantGroupId: group.id, chatGroupId: place.id, sincePostId })
   if (chat.messages.length === 0) return { text: '', messagesRead: 0, notShared: chat.notShared }
+  // Members' requests use the group's AI tokens (a space's are charged to its group). Checked
+  // only once there is something to summarize, so an empty chat is never refused for tokens.
+  await requireAllowance(group.id, 'ai_tokens')
   try {
     const answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
       kind: 'summary',
@@ -605,6 +606,8 @@ export async function askGroupQuestion ({ userId, groupId, text }, deps = {}) {
   if (!question) throw new GraphQLError('Write a question first')
   if (question.length > MAX_ASSISTANT_MESSAGE_LENGTH) throw new GraphQLError(`A question can be up to ${MAX_ASSISTANT_MESSAGE_LENGTH} characters`)
   const { group, settings } = await requireMemberAbility(userId, groupId, 'answerMembers', deps)
+  // Members' requests use the group's AI tokens (a space's are charged to its group)
+  await requireAllowance(group.id, 'ai_tokens')
   const content = await (deps.fetchContent || fetchAssistantContent)({ group, readableGroupIds: settings.readableGroupIds, includeMembers: false })
   const aliases = content.aliases || memberAliases()
   try {

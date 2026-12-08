@@ -758,6 +758,10 @@ describe('group assistant', () => {
         expect(questionError.extensions.code).to.equal('USAGE_LIMIT_REACHED')
         // Refused before the model was asked
         expect(calls).to.equal(2)
+        // Nothing new to summarize costs nothing, so it is not refused for tokens
+        const empty = await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chat.id }, memberDeps)
+        expect(empty).to.include({ text: '', messagesRead: 0 })
+        expect(calls).to.equal(2)
       } finally {
         delete process.env.USAGE_ALLOWANCE_AI_TOKENS
       }
