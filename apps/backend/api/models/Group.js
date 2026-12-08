@@ -2039,9 +2039,23 @@ module.exports = bookshelf.Model.extend(merge({
   },
 
   /**
+   * Ids of hidden groups and spaces, and of spaces whose parent group is hidden.
+   * A post in any of them can't be made public (setupPostAttrs) and isn't listed
+   * in the Commons.
+   */
+  selectHiddenIds () {
+    const hiddenIds = bookshelf.knex('groups').select('id').where('visibility', Group.Visibility.HIDDEN)
+    return bookshelf.knex('groups').select('groups.id').where(q => {
+      q.whereIn('groups.id', hiddenIds)
+        .orWhere(q2 => q2.where('groups.type', 'space').whereIn('groups.parent_id', hiddenIds))
+    })
+  },
+
+  /**
    * Ids of the posts listed in the Commons: public posts in at least one group in
    * the Commons. A post made public anywhere else can be opened by anyone with its
-   * link, but isn't listed in the Commons.
+   * link, but isn't listed in the Commons. A post in a hidden group or space is
+   * never listed, even one made public before that rule existed.
    */
   selectPublicPostIdsInCommons () {
     return bookshelf.knex('groups_posts')
@@ -2049,6 +2063,9 @@ module.exports = bookshelf.Model.extend(merge({
       .join('posts', 'posts.id', 'groups_posts.post_id')
       .where('posts.is_public', true)
       .whereIn('groups_posts.group_id', Group.selectIdsInCommons())
+      .whereNotIn('groups_posts.post_id', bookshelf.knex('groups_posts')
+        .select('post_id')
+        .whereIn('group_id', Group.selectHiddenIds()))
   },
 
   /**
