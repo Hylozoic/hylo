@@ -2027,8 +2027,11 @@ module.exports = bookshelf.Model.extend(merge({
   },
 
   /**
-   * Ids of the groups in the Commons (allow_in_public). A space is never in the
-   * Commons itself, so a space counts when its parent group is.
+   * Ids of the groups in the Commons: the one definition used for making a post
+   * public (setupPostAttrs), the Commons listing and search. A group is in the
+   * Commons when allow_in_public is set, and a group's presence in the Commons is
+   * transitive to its spaces: a space is in the Commons when its parent group is.
+   * The web uses the same rule (isInCommons in @hylo/shared).
    */
   selectIdsInCommons () {
     const commonsIds = bookshelf.knex('groups').select('id').where({ active: true, allow_in_public: true })

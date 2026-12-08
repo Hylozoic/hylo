@@ -47,7 +47,7 @@ describe('setupPostAttrs', () => {
       expect(await isPublicIn([closed.id, commons.id])).to.equal(true)
     })
 
-    it('is allowed in a space whose parent group is in the Commons, for a task or any other post', async () => {
+    it('is allowed in a space, because a space is in the Commons when its parent group is (for a task or any other post)', async () => {
       expect(await isPublicIn([space.id])).to.equal(true)
       expect(await isPublicIn([space.id], Post.Type.DISCUSSION)).to.equal(true)
     })
