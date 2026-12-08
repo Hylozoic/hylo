@@ -29,4 +29,17 @@ describe('StreamViewControls', () => {
     renderControls({ viewMode: 'kanban' })
     expect(screen.queryByText('Post Date')).not.toBeInTheDocument()
   })
+
+  it('shows the completed-posts filter in a list view', () => {
+    renderControls({ viewMode: 'cards' })
+    expect(screen.getByRole('button', { name: 'Hide complete posts, show only active ones' })).toBeInTheDocument()
+  })
+
+  it('hides the completed-posts filter on the kanban board, which has its own done columns', () => {
+    renderControls({ viewMode: 'kanban' })
+    expect(screen.queryByRole('button', { name: 'Hide complete posts, show only active ones' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show both active and completed posts' })).not.toBeInTheDocument()
+    // The rest of the controls stay
+    expect(screen.getByRole('button', { name: 'Search posts' })).toBeInTheDocument()
+  })
 })
