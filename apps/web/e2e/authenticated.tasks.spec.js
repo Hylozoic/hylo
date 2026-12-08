@@ -163,11 +163,10 @@ test('kanban board: add tasks, drag one to another column, complete one, and edi
   await expect(column('In progress').locator(`[data-task-title="${first}"]`)).toBeVisible(uiTimeout)
   await expect(column('Complete').locator(`[data-task-title="${second}"]`)).toBeVisible(uiTimeout)
 
-  // A steward can add a column (it lands before "Complete") and rename it
+  // A steward can add a column (it lands before "Complete"); it opens with its name ready to type
   await board.getByTestId('task-board-add-column').click()
-  await expect(column('New column')).toBeVisible(uiTimeout)
-  await column('New column').getByTestId('task-column-name').dblclick()
   const nameInput = board.getByTestId('task-column-name-input')
+  await expect(nameInput).toBeFocused(uiTimeout)
   const renamed = `Blocked ${stamp}`
   await nameInput.fill(renamed)
   await nameInput.press('Enter')
