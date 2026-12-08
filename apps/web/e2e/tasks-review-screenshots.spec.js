@@ -5,7 +5,8 @@ import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading
 import { openGlobalNavDrawerIfNeeded } from './helpers/sessionAuth.js'
 
 /**
- * Screenshots for the Tasks review round (#1770): the task editor without a donation link,
+ * Screenshots for the Tasks review rounds (#1770): the task editor without a donation link,
+ * project management link or budget,
  * the board-column rows in the create-space dialog, and the demo sandbox's staff board.
  * Titles start with "capture screenshot", so the normal e2e runs skip them; run them with
  * `--grep "capture screenshot"` in both projects (desktop and phone shots).
@@ -23,16 +24,18 @@ async function screenshot (page, name, options = {}) {
   await page.screenshot({ path: path.resolve(screenshotDir, `${name}${suffix()}.png`), ...options })
 }
 
-test('capture screenshot: task editor has no donation link', async ({ page }) => {
+test('capture screenshot: task editor has no donation link, project management link or budget', async ({ page }) => {
   await page.goto('/groups/e2e-public-group/tasks?create=post&newPostType=task')
   await waitPastRootSessionLoading(page)
   const editor = page.locator('#create-modal-content')
   await expect(editor).toBeVisible(uiTimeout)
   await editor.getByTestId('post-editor-title').fill('Water the plants')
-  await expect(editor.getByText('Project Management')).toBeVisible(uiTimeout)
+  await expect(editor.getByTestId('task-assignees-field')).toBeVisible(uiTimeout)
   await expect(editor.getByText('Donation Link')).toHaveCount(0)
-  await editor.getByText('Budget Total').scrollIntoViewIfNeeded()
-  await screenshot(page, 'issue-1770-task-editor')
+  await expect(editor.getByText('Project Management')).toHaveCount(0)
+  await expect(editor.getByText('Budget Total')).toHaveCount(0)
+  await editor.getByTestId('task-assignees-field').scrollIntoViewIfNeeded()
+  await screenshot(page, 'issue-1770-r2-task-editor')
 })
 
 test('capture screenshot: board columns in the create-space dialog', async ({ page }) => {
