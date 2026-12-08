@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql'
 import { canEditPost, canManageContentInGroup } from '../../models/post/postEditPermissions'
 import { assignTask as assign, isInTaskGroup, unassignTask as unassign } from '../../models/task/assignees'
+import { pushTaskBoardUpdated, pushTaskUpdated } from '../../models/task/liveUpdates'
 import { joinSpace } from './spaces'
 import { moveTask as move, setTaskDone as markDone } from '../../models/task/placement'
 import {
@@ -23,6 +24,13 @@ async function findTask (userId, postId) {
 }
 
 /** Columns are managed with the roles of the group itself; a space uses its parent group's roles. */
+const tasksInColumn = async statusId =>
+  (await bookshelf.knex('groups_posts').where('task_status_id', statusId).select('post_id')).map(r => r.post_id)
+
+const groupsOfTasks = async postIds => postIds.length === 0
+  ? []
+  : (await bookshelf.knex('groups_posts').whereIn('post_id', postIds).distinct('group_id')).map(r => r.group_id)
+
 async function assertCanManageBoard (userId, groupId) {
   const group = groupId && await Group.find(groupId)
   if (!group) throw new GraphQLError('Group not found')
@@ -35,21 +43,31 @@ async function assertCanManageBoard (userId, groupId) {
 
 export async function createTaskStatus (userId, { groupId, name, category }) {
   const group = await assertCanManageBoard(userId, groupId)
-  return createStatus({ groupId: group.id, name, category: category || undefined })
+  const status = await createStatus({ groupId: group.id, name, category: category || undefined })
+  await pushTaskBoardUpdated({ groupIds: [group.id], actorId: userId })
+  return status
 }
 
 export async function updateTaskStatus (userId, { id, name, category, order }) {
   const status = await TaskStatus.find(id)
   if (!status) throw new GraphQLError('Column not found')
   await assertCanManageBoard(userId, status.get('group_id'))
-  return updateStatus({ id, name, category, order })
+  const updated = await updateStatus({ id, name, category, order })
+  // Re-categorising a column completes or reopens its tasks, which shows on their other boards too
+  const postIds = category ? await tasksInColumn(id) : []
+  await pushTaskBoardUpdated({ groupIds: [status.get('group_id'), ...await groupsOfTasks(postIds)], actorId: userId })
+  return updated
 }
 
 export async function deleteTaskStatus (userId, { id }) {
   const status = await TaskStatus.find(id)
   if (!status) throw new GraphQLError('Column not found')
   await assertCanManageBoard(userId, status.get('group_id'))
-  return deleteStatus({ id })
+  // Its tasks move to the first column, which can complete or reopen them on their other boards
+  const postIds = await tasksInColumn(id)
+  const result = await deleteStatus({ id })
+  await pushTaskBoardUpdated({ groupIds: [status.get('group_id'), ...await groupsOfTasks(postIds)], actorId: userId })
+  return result
 }
 
 /**
@@ -60,6 +78,7 @@ export async function setTaskDone (userId, { postId, done }) {
   const post = await findTask(userId, postId)
   await markDone({ post, done, actorId: userId })
   Post.afterRelatedMutation(post.id, { changeContext: 'completion' })
+  await pushTaskUpdated(post.id, userId)
   return { success: true }
 }
 
@@ -67,6 +86,8 @@ export async function moveTask (userId, { postId, groupId, taskStatusId, index }
   const post = await findTask(userId, postId)
   await move({ post, groupId, statusId: taskStatusId, index, actorId: userId })
   Post.afterRelatedMutation(post.id, { changeContext: 'completion' })
+  // Every board the task is on: moving into or out of done completes or reopens it on all of them
+  await pushTaskUpdated(post.id, userId)
   return Post.find(post.id)
 }
 
@@ -94,6 +115,7 @@ export async function assignTask (userId, { postId, userId: assigneeId }) {
   const post = await findTask(userId, postId)
   await bookshelf.knex.transaction(transacting =>
     assign({ post, userIds: [assigneeId || userId], actorId: userId, transacting }))
+  await pushTaskUpdated(post.id, userId)
   return Post.find(post.id)
 }
 
@@ -101,5 +123,6 @@ export async function unassignTask (userId, { postId, userId: assigneeId }) {
   const post = await findTask(userId, postId)
   await bookshelf.knex.transaction(transacting =>
     unassign({ post, userIds: [assigneeId || userId], actorId: userId, transacting }))
+  await pushTaskUpdated(post.id, userId)
   return Post.find(post.id)
 }

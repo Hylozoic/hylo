@@ -13,6 +13,7 @@ import {
   isPostCreator
 } from '../../models/post/postEditPermissions'
 import { deleteDraftAfterCreate, deletePostDraftForCreate } from './draft'
+import { pushTaskUpdated } from '../../models/task/liveUpdates'
 import { setTaskDone } from './task'
 
 export async function completePost (userId, postId, completionResponse) {
@@ -49,6 +50,7 @@ export function createPost (userId, data) {
     .tap(convertedData => convertedData.groupAdminsCanEdit && assertCanAllowGroupAdminEdits(userId, convertedData.group_ids))
     .then(async validatedData => {
       const createdPost = await underlyingCreatePost(userId, validatedData)
+      if (createdPost.get('type') === Post.Type.TASK) await pushTaskUpdated(createdPost.id, userId)
       await deleteDraftAfterCreate(() => deletePostDraftForCreate(userId, {
         groupId: validatedData.group_ids?.[0],
         topicName: validatedData.type === 'chat' ? validatedData.topicNames?.[0] : null,
@@ -69,10 +71,13 @@ export function deletePost (userId, postId) {
       }
       const isEvent = post.isEvent()
       const isChat = post.get('type') === Post.Type.CHAT
+      const isTask = post.get('type') === Post.Type.TASK
       // Rebuild the hour card before the response, so a refresh does not bring
       // back a notice whose only chats are already deleted. The queued job is
       // a backup when this request never reaches the rebuild.
-      return Post.deactivate(postId).then(() => {
+      return Post.deactivate(postId).then(async () => {
+        // The task leaves its boards; its groups_posts rows stay, so its boards can still be found
+        if (isTask) await pushTaskUpdated(postId, userId)
         if (!isChat) return isEvent
         return Post.upsertChatActivityNotice({ postId }).then(() => isEvent)
       })
@@ -101,7 +106,9 @@ export async function updatePost (userId, { id, data }) {
     delete convertedData.groupAdminsCanEdit
     await validatePostData(userId, convertedData, { skipMembershipCheck: true })
   }
-  return underlyingUpdatePost(userId, id, convertedData)
+  const updated = await underlyingUpdatePost(userId, id, convertedData)
+  if (post.get('type') === Post.Type.TASK) await pushTaskUpdated(post.id, userId)
+  return updated
 }
 
 export async function fulfillPost (userId, postId) {
