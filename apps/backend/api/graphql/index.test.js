@@ -1027,7 +1027,7 @@ describe('graphql request handler', () => {
   })
 
   describe('public posts outside the Commons', () => {
-    let token, commonsPost, spacePost, linkPost, privatePost, closedSpace
+    let token, commonsPost, spacePost, linkPost, privatePost, closedSpace, hiddenPosts
 
     const run = async (document, session = req.session) => {
       req.session = session
@@ -1049,15 +1049,27 @@ describe('graphql request handler', () => {
       const closed = await factories.group({ allow_in_public: false }).save()
       closedSpace = await factories.group({ type: 'space', parent_id: closed.id, allow_in_public: false }).save()
       const author = await factories.user().save()
-      const makePost = async (inGroup, isPublic) => {
+      const makePost = async (inGroup, isPublic, alsoIn) => {
         const p = await factories.post({ type: Post.Type.DISCUSSION, name: `${token} post`, user_id: author.id, is_public: isPublic }).save()
         await inGroup.posts().attach(p)
+        if (alsoIn) await alsoIn.posts().attach(p)
         return p
       }
       commonsPost = await makePost(commons, true)
       spacePost = await makePost(commonsSpace, true)
       linkPost = await makePost(closedSpace, true)
       privatePost = await makePost(closed, false)
+      // Public posts in hidden groups and spaces, as made before they were refused
+      const hidden = { visibility: Group.Visibility.HIDDEN }
+      const hiddenCommons = await factories.group({ allow_in_public: true, ...hidden }).save()
+      const hiddenSpace = await factories.group({ type: 'space', parent_id: commons.id, ...hidden }).save()
+      const spaceOfHidden = await factories.group({ type: 'space', parent_id: hiddenCommons.id }).save()
+      hiddenPosts = [
+        await makePost(hiddenCommons, true),
+        await makePost(hiddenSpace, true),
+        await makePost(spaceOfHidden, true),
+        await makePost(commons, true, hiddenSpace)
+      ]
       await FullTextSearch.dropView()
       await FullTextSearch.createView()
     })
@@ -1069,6 +1081,13 @@ describe('graphql request handler', () => {
         expect(ids).to.include(String(spacePost.id))
         expect(ids).not.to.include(String(linkPost.id))
         expect(ids).not.to.include(String(privatePost.id))
+      }
+    })
+
+    it('never lists a public post in a hidden group or space, even one that is also in the Commons', async () => {
+      for (const session of [req.session, {}]) {
+        const ids = await publicStreamIds(session)
+        for (const post of hiddenPosts) expect(ids).not.to.include(String(post.id))
       }
     })
 
