@@ -6,23 +6,39 @@ import SwitchStyled from 'components/SwitchStyled'
 import classes from './PublicToggle.module.scss'
 
 /**
- * Any post can be made public, so anyone with its link can open it (for sharing it elsewhere).
- * Only a public post in a group in The Commons (or one of its spaces) is also listed there.
+ * A post can be public only when one of its groups is in The Commons (a space is in the Commons
+ * when its parent group is) and none of them is hidden: the backend drops the choice otherwise.
+ * `blocker` is publicPostBlocker's reason ('hidden' or 'notInCommons'); while set, the switch is
+ * shown off and disabled, with the reason.
  */
-const PublicToggle = ({ isPublic = false, togglePublic, inTheCommons = false }) => {
+const PublicToggle = ({ isPublic = false, togglePublic, blocker = null }) => {
   const { t } = useTranslation()
+  const disabled = !!blocker
+  const checked = isPublic && !disabled
   return (
     <div className='flex flex-col gap-2'>
-      <div className={cn('w-full text-foreground-muted hover:text-foreground/100 text-xs cursor-pointer rounded', { [classes.postIsPublic]: isPublic })} onClick={togglePublic} role='button'>
+      <div
+        className={cn('w-full text-foreground-muted text-xs rounded', {
+          [classes.postIsPublic]: checked,
+          'cursor-pointer hover:text-foreground/100': !disabled,
+          'cursor-not-allowed opacity-70': disabled
+        })}
+        onClick={disabled ? undefined : togglePublic}
+        role='button'
+        aria-disabled={disabled}
+        data-testid='public-toggle'
+      >
         <div className='w-full flex gap-2'>
-          <SwitchStyled checked={isPublic} onChange={togglePublic} backgroundColor={isPublic ? 'hsl(var(--selected))' : 'hsl(var(--foreground))'} />
+          <SwitchStyled checked={checked} disabled={disabled} onChange={togglePublic} backgroundColor={checked ? 'hsl(var(--selected))' : 'hsl(var(--foreground))'} />
           <div>
             <span data-testid='public-toggle-text'>
-              {isPublic
-                ? inTheCommons
-                  ? t('Public Post - This post will be publicly visible and shareable. This post will be visible in The Commons.')
-                  : t('Public Post - Anyone with the link can see this post, but it won\'t be listed in The Commons.')
-                : t('Make Public - Currently this post will only be visible within groups you select.')}
+              {blocker === 'hidden'
+                ? t('Make Public - Posts in hidden groups or spaces can\'t be public.')
+                : blocker
+                  ? t('Make Public - Only posts in a group in The Commons, or in one of its spaces, can be public.')
+                  : checked
+                    ? t('Public Post - This post will be publicly visible and shareable. This post will be visible in The Commons.')
+                    : t('Make Public - Currently this post will only be visible within groups you select.')}
             </span>
           </div>
         </div>
@@ -32,7 +48,7 @@ const PublicToggle = ({ isPublic = false, togglePublic, inTheCommons = false }) 
 }
 
 PublicToggle.propTypes = {
-  inTheCommons: PropTypes.bool,
+  blocker: PropTypes.oneOf(['hidden', 'notInCommons', null]),
   isPublic: PropTypes.bool,
   togglePublic: PropTypes.func
 }

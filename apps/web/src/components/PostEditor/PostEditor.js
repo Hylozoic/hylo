@@ -4,7 +4,7 @@ import useTour from 'tours/useTour'
 import { POST_EDITOR_TOUR_ID, postEditorTourSteps } from 'tours/postEditorTour'
 import { debounce, get, isEqual, isEmpty, uniqBy, uniqueId } from 'lodash/fp'
 import { TriangleAlert, X } from 'lucide-react'
-import { DateTimeHelpers } from '@hylo/shared'
+import { DateTimeHelpers, publicPostBlocker } from '@hylo/shared'
 import { getLocaleFromLocalStorage } from 'util/locale'
 import React, { useCallback, useMemo, useRef, useEffect, useState, forwardRef, useImperativeHandle } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
@@ -657,10 +657,14 @@ function PostEditorInner ({
     )
   }, [currentPost?.groups, groupOptions])
 
-  // A public post is listed in The Commons when one of its groups is in it; a space counts
-  // when its parent group is (as on the backend). Elsewhere it is public by link only
-  const postIsInTheCommons = selectedGroups.some(g => g.allowInPublic || (isSpaceGroup(g) &&
-    groupOptions.some(p => p && p.allowInPublic && sameGroupId(p.id, g.parentId || g.parentGroup?.id))))
+  // A post can be public only when one of its groups is in The Commons (a space is in the Commons
+  // when its parent group is) and none is hidden or a space of a hidden group: the same rule as the
+  // backend, which drops isPublic otherwise. Null when it can be public, else the reason
+  const publicBlocker = useMemo(() => publicPostBlocker(selectedGroups, g => {
+    const parentId = g.parentId || g.parentGroup?.id
+    if (!isSpaceGroup(g) || !parentId) return null
+    return groupOptions.find(p => p && sameGroupId(p.id, parentId)) || g.parentGroup || null
+  }), [groupOptions, selectedGroups])
 
   // Someone other than the creator editing (a group admin the creator allowed, #1727): they can
   // change the content, but only the creator decides where it is posted and who else can edit
@@ -1403,7 +1407,7 @@ function PostEditorInner ({
         imageAttachments, // For optimistic display of the new post
         imageUrls,
         isAnonymousVote,
-        isPublic: type === 'submission' ? false : isPublic,
+        isPublic: type === 'submission' || publicBlocker ? false : isPublic,
         isStrictProposal,
         linkPreview,
         linkPreviewFeatured,
@@ -1469,7 +1473,7 @@ function PostEditorInner ({
       setIsSubmitting(false)
       throw error
     }
-  }, [afterSave, announcementSelected, cancelPendingSave, clearDraft, currentFundingRound?.id, currentPost, currentTrack?.id, currentUser, dispatch, editing, editingPost?.type, editingPost?.creator?.id, fileAttachments, imageAttachments, isEditing, isOtherEditor, onSave, selectedLocation, setIsDirty, showGroupAdminsCanEdit, syncDetailsToCurrentPost, t, i18n?.language, viewId])
+  }, [afterSave, announcementSelected, cancelPendingSave, clearDraft, currentFundingRound?.id, currentPost, currentTrack?.id, currentUser, dispatch, editing, editingPost?.type, editingPost?.creator?.id, fileAttachments, imageAttachments, isEditing, isOtherEditor, onSave, publicBlocker, selectedLocation, setIsDirty, showGroupAdminsCanEdit, syncDetailsToCurrentPost, t, i18n?.language, viewId])
 
   /** Adds an image or file dropped or pasted onto the description as an attachment */
   const handleDroppedAttachment = useCallback((attachment) => {
@@ -1811,7 +1815,7 @@ function PostEditorInner ({
           <PublicToggle
             togglePublic={togglePublic}
             isPublic={!!currentPost.isPublic}
-            inTheCommons={postIsInTheCommons}
+            blocker={publicBlocker}
           />
         </div>
       )}

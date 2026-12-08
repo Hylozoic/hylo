@@ -6,9 +6,10 @@ import path from 'path'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 
 /**
- * Public tasks outside the Commons (#1770): any post can be made public so people can link to
- * it from elsewhere, but only public posts in the Commons are listed there. Uses a group and
- * space of its own, taken out of the Commons, so no other test sees it.
+ * Public tasks (#1770): a post can be public only when one of its groups is in The Commons (a
+ * space is in the Commons when its parent group is), and none of them is hidden or a space of a
+ * hidden group. The editor's Make Public switch follows the same rule as the backend. Uses a
+ * group and space of its own, so no other test sees them.
  */
 
 dotenv.config({ path: path.resolve(import.meta.dirname, '../.env') })
@@ -18,7 +19,9 @@ test.describe.configure({ timeout: 240000 })
 const uiTimeout = { timeout: 60000 }
 const screenshotDir = path.resolve(import.meta.dirname, 'screenshots')
 const isPhone = () => test.info().project.name === 'mobile-chrome'
-const LINK_ONLY_TEXT = "Public Post - Anyone with the link can see this post, but it won't be listed in The Commons."
+const COMMONS_TEXT = 'Public Post - This post will be publicly visible and shareable. This post will be visible in The Commons.'
+const HIDDEN_TEXT = "Make Public - Posts in hidden groups or spaces can't be public."
+const NOT_IN_COMMONS_TEXT = 'Make Public - Only posts in a group in The Commons, or in one of its spaces, can be public.'
 
 async function screenshot (page, name) {
   fs.mkdirSync(screenshotDir, { recursive: true })
@@ -55,43 +58,47 @@ async function openEditor (page, url) {
   return text
 }
 
-test('a task made public in a space outside the Commons stays public and opens by link, but is not listed in the Commons', async ({ page, browser }) => {
+// The Commons stream, asked for tasks (the default stream types don't include them)
+const publicStreamIds = async page =>
+  (await graphql(page, 'query { posts(context: "public", types: ["task"], first: 500) { items { id } } }')).posts.items.map(p => p.id)
+
+test('a task in a space of a Commons group can be public; not in a hidden space or outside the Commons', async ({ page, browser }) => {
   const stamp = `${test.info().project.name}-${Date.now()}`
-  const slug = `e2e-public-link-${stamp}`
+  const slug = `e2e-public-task-${stamp}`
   const { createGroup } = await graphql(page, 'mutation ($data: GroupInput) { createGroup(data: $data) { id } }', {
-    data: { name: `Public link ${stamp}`, slug, visibility: 1, accessibility: 1 }
+    data: { name: `Public task ${stamp}`, slug, visibility: 1, accessibility: 1 }
   })
   const { createSpace } = await graphql(page,
     'mutation ($parentGroupId: ID!, $name: String!, $slug: String) { createSpace(parentGroupId: $parentGroupId, name: $name, slug: $slug) { id slug } }',
     { parentGroupId: createGroup.id, name: `Space ${stamp}`, slug: `${slug}-space` })
-  // New groups join the Commons in development; take both out of it
-  sql(`update groups set allow_in_public = false where id in (${Number(createGroup.id)}, ${Number(createSpace.id)})`)
+  const groupId = Number(createGroup.id)
+  const spaceId = Number(createSpace.id)
+  // The group is in the Commons; the space only through its parent
+  sql(`update groups set allow_in_public = (id = ${groupId}), visibility = 1 where id in (${groupId}, ${spaceId})`)
 
-  const title = `Public link task ${stamp}`
+  const title = `Public task ${stamp}`
   const { createPost } = await graphql(page, 'mutation ($data: PostInput) { createPost(data: $data) { id } }', {
     data: { type: 'task', title, groupIds: [createSpace.id] }
   })
   const postId = createPost.id
   const editUrl = `/groups/${slug}/spaces/${createSpace.slug}/post/${postId}/edit`
 
-  // The switch is offered, and says the post will be public by link only
+  // In the space of a Commons group the switch is offered, and the post shows in the Commons
   const toggleText = await openEditor(page, editUrl)
-  await expect(toggleText).toHaveText(/^Make Public/, uiTimeout)
+  await expect(toggleText).toHaveText(/^Make Public - Currently/, uiTimeout)
+  await expect(page.getByTestId('public-toggle')).toHaveAttribute('aria-disabled', 'false')
   await toggleText.click()
-  await expect(toggleText).toHaveText(LINK_ONLY_TEXT, uiTimeout)
-  await screenshot(page, 'issue-1770-r3-public-link-editor')
+  await expect(toggleText).toHaveText(COMMONS_TEXT, uiTimeout)
+  await screenshot(page, 'issue-1770-r4-public-commons-space')
   await page.getByTestId('post-editor-submit').click()
   await expect.poll(() => isPublic(page, postId), uiTimeout).toBe(true)
 
-  // Still public after a reload, in the API and in the editor
+  // Still public after a reload, in the API and in the editor, and listed in the Commons
   await page.reload()
   await waitPastRootSessionLoading(page)
   expect(await isPublic(page, postId)).toBe(true)
-  await expect(await openEditor(page, editUrl)).toHaveText(LINK_ONLY_TEXT, uiTimeout)
-
-  // Not listed in the Commons stream
-  const { posts } = await graphql(page, 'query { posts(context: "public", first: 500) { items { id } } }')
-  expect(posts.items.map(p => p.id)).not.toContain(String(postId))
+  await expect(await openEditor(page, editUrl)).toHaveText(COMMONS_TEXT, uiTimeout)
+  expect(await publicStreamIds(page)).toContain(String(postId))
 
   // Anyone with the link can open it, logged out
   const loggedOut = await browser.newContext({
@@ -104,8 +111,29 @@ test('a task made public in a space outside the Commons stays public and opens b
     await visitor.goto(`/post/${postId}`)
     await expect(visitor.getByText(title).first()).toBeVisible(uiTimeout)
     await expect(visitor).toHaveURL(new RegExp(`/post/${postId}`))
-    await screenshot(visitor, 'issue-1770-r3-public-link-logged-out')
   } finally {
     await loggedOut.close()
   }
+
+  // A hidden space: the switch is off and disabled, and the post isn't listed in the Commons
+  sql(`update groups set visibility = 0 where id = ${spaceId}`)
+  const hiddenText = await openEditor(page, editUrl)
+  await expect(hiddenText).toHaveText(HIDDEN_TEXT, uiTimeout)
+  await expect(page.getByTestId('public-toggle')).toHaveAttribute('aria-disabled', 'true')
+  await hiddenText.click({ force: true }) // a click does nothing while it's disabled
+  await expect(hiddenText).toHaveText(HIDDEN_TEXT)
+  await screenshot(page, 'issue-1770-r4-public-hidden-space')
+  expect(await publicStreamIds(page)).not.toContain(String(postId))
+  // The backend drops public on save too, even when asked directly
+  await graphql(page, 'mutation ($id: ID, $data: PostInput) { updatePost(id: $id, data: $data) { id } }', {
+    id: postId, data: { type: 'task', title, groupIds: [createSpace.id], isPublic: true }
+  })
+  expect(await isPublic(page, postId)).toBe(false)
+
+  // Outside the Commons: off and disabled, with that reason
+  sql(`update groups set visibility = 1, allow_in_public = false where id in (${groupId}, ${spaceId})`)
+  const outsideText = await openEditor(page, editUrl)
+  await expect(outsideText).toHaveText(NOT_IN_COMMONS_TEXT, uiTimeout)
+  await expect(page.getByTestId('public-toggle')).toHaveAttribute('aria-disabled', 'true')
+  await screenshot(page, 'issue-1770-r4-public-outside-commons')
 })

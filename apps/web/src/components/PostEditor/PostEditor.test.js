@@ -584,16 +584,20 @@ describe('PostEditor', () => {
   })
 
   describe('the Make Public switch', () => {
-    // Any post can be made public; only one in The Commons (or a space of a group in it) is listed there
+    // A post can be public only in a group in The Commons (a space is in the Commons when its
+    // parent group is), and never in a hidden group or space, or a space of a hidden group
     const commonsState = postGroups => {
       const ormSession = orm.mutableSession(orm.getEmptyState())
       ormSession.Me.create({ id: '1' })
       ormSession.Person.create({ id: '1', name: 'Me' })
       const groups = [
-        { id: '1', name: 'Test Group', slug: 'test-group', allowInPublic: true },
-        { id: '2', name: 'Commons Space', slug: 'commons-space', type: 'space', parentId: '1' },
-        { id: '3', name: 'Closed Group', slug: 'closed-group', allowInPublic: false },
-        { id: '4', name: 'Closed Space', slug: 'closed-space', type: 'space', parentId: '3' }
+        { id: '1', name: 'Test Group', slug: 'test-group', allowInPublic: true, visibility: 1 },
+        { id: '2', name: 'Commons Space', slug: 'commons-space', type: 'space', parentId: '1', visibility: 1 },
+        { id: '3', name: 'Closed Group', slug: 'closed-group', allowInPublic: false, visibility: 1 },
+        { id: '4', name: 'Closed Space', slug: 'closed-space', type: 'space', parentId: '3', visibility: 1 },
+        { id: '5', name: 'Hidden Space', slug: 'hidden-space', type: 'space', parentId: '1', visibility: 0 },
+        { id: '6', name: 'Hidden Commons Group', slug: 'hidden-commons', allowInPublic: true, visibility: 0 },
+        { id: '7', name: 'Space Of Hidden', slug: 'space-of-hidden', type: 'space', parentId: '6', visibility: 1 }
       ]
       groups.forEach(group => {
         ormSession.Group.create(group)
@@ -606,24 +610,45 @@ describe('PostEditor', () => {
       jest.spyOn(require('react-router-dom'), 'useParams').mockReturnValue({ groupSlug: 'test-group', postId: '1' })
       return render(<PostEditor {...baseProps} editing />, { wrapper: commonsState(postGroups) })
     }
+    const toggleText = async () => (await screen.findByTestId('public-toggle-text')).textContent
+    const isDisabled = () => screen.getByTestId('public-toggle').getAttribute('aria-disabled') === 'true'
     const commonsText = 'Public Post - This post will be publicly visible and shareable. This post will be visible in The Commons.'
-    const linkOnlyText = "Public Post - Anyone with the link can see this post, but it won't be listed in The Commons."
+    const notInCommonsText = 'Make Public - Only posts in a group in The Commons, or in one of its spaces, can be public.'
+    const hiddenText = "Make Public - Posts in hidden groups or spaces can't be public."
 
-    it('says a public post in a group in The Commons shows there', async () => {
+    it('is on in a group in The Commons', async () => {
       renderPublic(['1'])
-      expect((await screen.findByTestId('public-toggle-text')).textContent).toBe(commonsText)
+      expect(await toggleText()).toBe(commonsText)
+      expect(isDisabled()).toBe(false)
     })
 
-    it('counts a space whose parent group is in The Commons', async () => {
+    it('is on in a space, because a space is in The Commons when its parent group is', async () => {
       renderPublic(['2'])
-      expect((await screen.findByTestId('public-toggle-text')).textContent).toBe(commonsText)
+      expect(await toggleText()).toBe(commonsText)
+      expect(isDisabled()).toBe(false)
     })
 
-    it('stays available outside The Commons, as public by link only', async () => {
+    it('is off and disabled outside The Commons, saying why', async () => {
       renderPublic(['4'])
-      expect((await screen.findByTestId('public-toggle-text')).textContent).toBe(linkOnlyText)
-      renderPublic(['3'])
-      expect((await screen.findAllByTestId('public-toggle-text'))[1].textContent).toBe(linkOnlyText)
+      expect(await toggleText()).toBe(notInCommonsText)
+      expect(isDisabled()).toBe(true)
+    })
+
+    it('is off and disabled in a hidden space, even under a group in The Commons', async () => {
+      renderPublic(['5'])
+      expect(await toggleText()).toBe(hiddenText)
+      expect(isDisabled()).toBe(true)
+    })
+
+    it('is off and disabled in a space of a hidden group', async () => {
+      renderPublic(['7'])
+      expect(await toggleText()).toBe(hiddenText)
+    })
+
+    it('is off and disabled when a hidden group is one of several', async () => {
+      renderPublic(['1', '6'])
+      expect(await toggleText()).toBe(hiddenText)
+      expect(isDisabled()).toBe(true)
     })
   })
 
