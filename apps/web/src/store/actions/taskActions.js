@@ -1,16 +1,18 @@
 import {
+  ASSIGN_TASK,
   CONVERT_PROJECT_TO_SPACE,
   CREATE_TASK,
   CREATE_TASK_STATUS,
   DELETE_TASK_STATUS,
+  FETCH_TASK_ASSIGN_CANDIDATES,
   FETCH_TASK_BOARD,
   FETCH_TASK_COLUMN_PAGE,
   FETCH_TASK_EVENTS,
   FETCH_TASK_PLACEMENTS,
   FETCH_TASK_STATUSES,
   JOIN_PROJECT,
-  LEAVE_PROJECT,
   MOVE_TASK,
+  UNASSIGN_TASK,
   UPDATE_TASK_STATUS
 } from 'store/constants'
 
@@ -138,19 +140,70 @@ export function takeTask (postId) {
   }
 }
 
-/** Takes the current user off a task ("Step off"). */
-export function stepOffTask (postId) {
+// The post's Assign picker: assigning or unassigning anyone returns the task's members,
+// which replace the post's members in the store
+
+const taskMemberFields = `
+  id
+  members {
+    total
+    hasMore
+    items {
+      id
+      name
+      avatarUrl
+    }
+  }
+`
+
+/** Puts someone on a task: yourself when userId is omitted. They must be in one of the task's groups. */
+export function assignTask ({ postId, userId }) {
   return {
-    type: LEAVE_PROJECT,
+    type: ASSIGN_TASK,
     graphql: {
-      query: `mutation UnassignTask ($postId: ID) {
-        unassignTask (postId: $postId) {
-          id
+      query: `mutation AssignTaskTo ($postId: ID, $userId: ID) {
+        assignTask (postId: $postId, userId: $userId) {
+          ${taskMemberFields}
         }
       }`,
-      variables: { postId }
+      variables: { postId, userId }
     },
-    meta: { id: postId }
+    meta: { postId, extractModel: 'Post' }
+  }
+}
+
+/** Takes someone off a task: yourself when userId is omitted. */
+export function unassignTask ({ postId, userId }) {
+  return {
+    type: UNASSIGN_TASK,
+    graphql: {
+      query: `mutation UnassignTaskFrom ($postId: ID, $userId: ID) {
+        unassignTask (postId: $postId, userId: $userId) {
+          ${taskMemberFields}
+        }
+      }`,
+      variables: { postId, userId }
+    },
+    meta: { postId, extractModel: 'Post' }
+  }
+}
+
+/** People who can be put on a task: members of its groups whose name starts with autocomplete. */
+export function fetchTaskAssignCandidates ({ groupIds, autocomplete }) {
+  return {
+    type: FETCH_TASK_ASSIGN_CANDIDATES,
+    graphql: {
+      query: `query TaskAssignCandidates ($groupIds: [ID], $autocomplete: String) {
+        people (groupIds: $groupIds, autocomplete: $autocomplete, first: 20) {
+          items {
+            id
+            name
+            avatarUrl
+          }
+        }
+      }`,
+      variables: { groupIds, autocomplete: autocomplete || undefined }
+    }
   }
 }
 

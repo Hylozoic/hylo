@@ -25,6 +25,7 @@ import ScrollListener from 'components/ScrollListener'
 import Comments from './Comments'
 import SocketSubscriber from 'components/SocketSubscriber'
 import Button from 'components/ui/button'
+import TaskAssignPicker from 'components/TaskAssignPicker'
 import NotFound from 'components/NotFound'
 import PostDetailSkeleton from './PostDetailSkeleton'
 import PeopleInfo from 'components/PostCard/PeopleInfo'
@@ -36,7 +37,7 @@ import fetchPost from 'store/actions/fetchPost'
 import { followPost, unfollowPost } from 'store/actions/followPost'
 import joinProject from 'store/actions/joinProject'
 import leaveProject from 'store/actions/leaveProject'
-import { stepOffTask, takeTask } from 'store/actions/taskActions'
+import { assignTask, unassignTask } from 'store/actions/taskActions'
 import processStripeToken from 'store/actions/processStripeToken'
 import respondToEvent from 'store/actions/respondToEvent'
 import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
@@ -693,8 +694,11 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
                 <JoinProjectSection
                   currentUser={currentUser}
                   isTask={isTask}
-                  joinProject={() => dispatch(isTask ? takeTask(postId) : joinProject(postId))}
-                  leaveProject={() => dispatch(isTask ? stepOffTask(postId) : leaveProject(postId))}
+                  joinProject={() => dispatch(joinProject(postId))}
+                  leaveProject={() => dispatch(leaveProject(postId))}
+                  assign={person => dispatch(assignTask({ postId, userId: person.id }))}
+                  unassign={person => dispatch(unassignTask({ postId, userId: person.id }))}
+                  groupIds={(post.groups || []).map(g => g.id)}
                   leaving={isProjectMember}
                   members={post.members}
                   togglePeopleDialog={handleTogglePeopleDialog}
@@ -794,11 +798,9 @@ PostDetail.propTypes = {
   onDismissEmbeddedDialog: PropTypes.func
 }
 
-export function JoinProjectSection ({ currentUser, members, leaving, joinProject, leaveProject, togglePeopleDialog, isTask }) {
+export function JoinProjectSection ({ currentUser, members, leaving, joinProject, leaveProject, togglePeopleDialog, isTask, assign, unassign, groupIds }) {
   const { t } = useTranslation()
-  const buttonText = isTask
-    ? (leaving ? t('Step off') : t('I’ll take this'))
-    : (leaving ? t('Leave Project') : t('Join Project'))
+  const buttonText = leaving ? t('Leave Project') : t('Join Project')
   const onClick = () => leaving ? leaveProject() : joinProject()
 
   return (
@@ -815,14 +817,27 @@ export function JoinProjectSection ({ currentUser, members, leaving, joinProject
           pluralPhrase: isTask ? t('are on it') : t('are members')
         }}
       />
-      <Button
-        key='join-project-button'
-        data-testid={isTask ? 'task-take-button' : 'project-join-button'}
-        onClick={onClick}
-        variant='outline'
-      >
-        {buttonText}
-      </Button>
+      {/* A task's Assign picker puts anyone in its groups on it, you first; a project is joined and left */}
+      {isTask
+        ? (
+          <TaskAssignPicker
+            groupIds={groupIds}
+            members={members}
+            currentUser={currentUser}
+            onAssign={assign}
+            onUnassign={unassign}
+          />
+          )
+        : (
+          <Button
+            key='join-project-button'
+            data-testid='project-join-button'
+            onClick={onClick}
+            variant='outline'
+          >
+            {buttonText}
+          </Button>
+          )}
     </div>
   )
 }

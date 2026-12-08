@@ -51,14 +51,22 @@ test('create a task, move it with the status chip, and take it', async ({ page }
   await options.filter({ hasText: 'In progress' }).click()
   await expect(page.getByTestId('task-status-chip').last()).toHaveText(/In progress/, uiTimeout)
 
-  // Take the task, then step off it
-  const takeButton = page.getByTestId('task-take-button')
-  await expect(takeButton).toHaveText(/I’ll take this/, uiTimeout)
-  await takeButton.click()
-  await expect(takeButton).toHaveText(/Step off/, uiTimeout)
+  // Assign yourself ("Me", at the top of the Assign picker), then take yourself off again
+  const assignButton = page.getByTestId('task-assign-button')
+  const meOption = page.getByTestId('task-assign-option').first()
+  await expect(assignButton).toHaveText(/Assign/, uiTimeout)
+  await assignButton.click()
+  await expect(meOption).toHaveText('Me', uiTimeout)
+  await expect(meOption).toHaveAttribute('aria-pressed', 'false')
+  await meOption.click()
+  await expect(page.getByTestId('task-assign-picker')).toBeHidden(uiTimeout)
+  await assignButton.click()
+  await expect(meOption).toHaveAttribute('aria-pressed', 'true', uiTimeout)
   await screenshot(page, 'tasks-post-page')
-  await takeButton.click()
-  await expect(takeButton).toHaveText(/I’ll take this/, uiTimeout)
+  await meOption.click()
+  await assignButton.click()
+  await expect(meOption).toHaveAttribute('aria-pressed', 'false', uiTimeout)
+  await page.keyboard.press('Escape')
 
   // Completing it from the menu marks the task done everywhere
   await page.getByTestId('task-status-chip').last().click()

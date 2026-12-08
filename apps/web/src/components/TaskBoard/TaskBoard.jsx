@@ -314,7 +314,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
         ? (
           <div className='flex flex-col items-center gap-2 py-10 text-center'>
             <div className='font-bold text-foreground'>{t('Nothing on your plate here')}</div>
-            <div className='text-sm text-foreground/60 max-w-xs'>{t('Open any task and choose “I’ll take this” to put it on your list.')}</div>
+            <div className='text-sm text-foreground/60 max-w-xs'>{t('Open any task and choose “Assign” to put yourself on it.')}</div>
             <button type='button' onClick={() => setMineOnly(false)} className='border border-foreground/30 rounded-md px-3 py-1 bg-transparent text-foreground cursor-pointer text-sm font-bold'>
               {t('See everyone’s tasks')}
             </button>
