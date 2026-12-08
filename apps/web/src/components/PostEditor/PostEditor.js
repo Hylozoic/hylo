@@ -657,6 +657,11 @@ function PostEditorInner ({
     )
   }, [currentPost?.groups, groupOptions])
 
+  // A public post is listed in The Commons when one of its groups is in it; a space counts
+  // when its parent group is (as on the backend). Elsewhere it is public by link only
+  const postIsInTheCommons = selectedGroups.some(g => g.allowInPublic || (isSpaceGroup(g) &&
+    groupOptions.some(p => p && p.allowInPublic && sameGroupId(p.id, g.parentId || g.parentGroup?.id))))
+
   // Someone other than the creator editing (a group admin the creator allowed, #1727): they can
   // change the content, but only the creator decides where it is posted and who else can edit
   const editingCreatorId = editingPost?.creator?.id
@@ -1806,7 +1811,7 @@ function PostEditorInner ({
           <PublicToggle
             togglePublic={togglePublic}
             isPublic={!!currentPost.isPublic}
-            selectedGroups={selectedGroups}
+            inTheCommons={postIsInTheCommons}
           />
         </div>
       )}

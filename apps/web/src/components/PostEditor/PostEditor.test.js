@@ -583,6 +583,50 @@ describe('PostEditor', () => {
     })
   })
 
+  describe('the Make Public switch', () => {
+    // Any post can be made public; only one in The Commons (or a space of a group in it) is listed there
+    const commonsState = postGroups => {
+      const ormSession = orm.mutableSession(orm.getEmptyState())
+      ormSession.Me.create({ id: '1' })
+      ormSession.Person.create({ id: '1', name: 'Me' })
+      const groups = [
+        { id: '1', name: 'Test Group', slug: 'test-group', allowInPublic: true },
+        { id: '2', name: 'Commons Space', slug: 'commons-space', type: 'space', parentId: '1' },
+        { id: '3', name: 'Closed Group', slug: 'closed-group', allowInPublic: false },
+        { id: '4', name: 'Closed Space', slug: 'closed-space', type: 'space', parentId: '3' }
+      ]
+      groups.forEach(group => {
+        ormSession.Group.create(group)
+        ormSession.Membership.create({ id: `m${group.id}`, person: '1', group: group.id })
+      })
+      ormSession.Post.create({ id: '1', title: 'Shared task', type: 'task', groups: postGroups, creator: '1', isPublic: true })
+      return AllTheProviders({ orm: ormSession.state })
+    }
+    const renderPublic = postGroups => {
+      jest.spyOn(require('react-router-dom'), 'useParams').mockReturnValue({ groupSlug: 'test-group', postId: '1' })
+      return render(<PostEditor {...baseProps} editing />, { wrapper: commonsState(postGroups) })
+    }
+    const commonsText = 'Public Post - This post will be publicly visible and shareable. This post will be visible in The Commons.'
+    const linkOnlyText = "Public Post - Anyone with the link can see this post, but it won't be listed in The Commons."
+
+    it('says a public post in a group in The Commons shows there', async () => {
+      renderPublic(['1'])
+      expect((await screen.findByTestId('public-toggle-text')).textContent).toBe(commonsText)
+    })
+
+    it('counts a space whose parent group is in The Commons', async () => {
+      renderPublic(['2'])
+      expect((await screen.findByTestId('public-toggle-text')).textContent).toBe(commonsText)
+    })
+
+    it('stays available outside The Commons, as public by link only', async () => {
+      renderPublic(['4'])
+      expect((await screen.findByTestId('public-toggle-text')).textContent).toBe(linkOnlyText)
+      renderPublic(['3'])
+      expect((await screen.findAllByTestId('public-toggle-text'))[1].textContent).toBe(linkOnlyText)
+    })
+  })
+
   describe('editing a chat post', () => {
     it('only shows the body and attachment controls', async () => {
       jest.spyOn(require('react-router-dom'), 'useParams').mockReturnValue({ groupSlug: 'test-group', postId: '1' })
