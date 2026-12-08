@@ -8,8 +8,8 @@ import {
   sanitizeGroupAssistantSettings,
   validateGroupAssistantSettings
 } from '@hylo/shared'
-import { assistantTurnInChildProcess, isGroupAssistantConfigured } from '../../../lib/groupAssistant'
-import { assistantSpaceChoices, fetchAssistantContent, formatAssistantContent, linkablePostIds, memberAliases } from '../../../lib/groupAssistantContent'
+import { assistantTurnInChildProcess, isGroupAssistantConfigured, memberAnswerInChildProcess } from '../../../lib/groupAssistant'
+import { assistantSpaceChoices, fetchAssistantContent, fetchChatForSummary, formatAssistantContent, formatChatForSummary, linkablePostIds, memberAliases } from '../../../lib/groupAssistantContent'
 import { addAssistantAgreement, assistantConsentFor, consentingMemberIds, removeAssistantAgreement, setAssistantConsent } from '../../../lib/groupAssistantConsent'
 import { recordAiUsage, requireAllowance } from '../../../lib/metering'
 import HyloProService from '../../services/HyloProService'
@@ -39,6 +39,8 @@ import RedisClient from '../../services/RedisClient'
 
 export const HYLO_PRO_REQUIRED_FOR_ASSISTANT = 'The Group Assistant is part of Hylo Pro. This group needs Hylo Pro to use it.'
 const TURNS_PER_GROUP_PER_HOUR = 60
+// A member's chat summaries and questions, on top of the group's own hourly limit
+const MEMBER_REQUESTS_PER_HOUR = 10
 const THREAD_PAGE = 100
 const HISTORY_FOR_MODEL = 20
 
@@ -77,9 +79,8 @@ async function withinHourlyLimit (key, limit) {
   }
 }
 
-// Where a per-group token cap (#1795) would go: check the group's remaining tokens here, before
-// the model is called, and record each answer's `usage` after it (ask goes through this and gets
-// usage back from the model call).
+// The hourly limit on top of the group's AI token allowance (lib/metering.js), which ask and the
+// member requests check before the model is called and charge with each answer's `usage` after
 const withinTurnLimit = groupId => withinHourlyLimit(`ratelimit:groupAssistant:group:${groupId}`, TURNS_PER_GROUP_PER_HOUR)
 
 const saveStewardVoice = (userId, groupId, voice) => bookshelf.knex('group_memberships').where({ user_id: userId, group_id: groupId }).update({
@@ -516,16 +517,26 @@ async function assistantGroupFor (groupId) {
 const isActiveMember = async (userId, groupId) => !!(await bookshelf.knex('group_memberships').where({ user_id: userId, group_id: groupId, active: true }).first('id'))
 
 /**
- * What the Group Assistant means for one member of a group or space, for the web: { consent }.
- * consent is their answer to the data-sharing agreement ('accepted', 'declined' or 'pending'),
- * or null when the assistant is off. Null for someone who is not a member.
+ * What the Group Assistant means for one member of a group or space, for the web:
+ * { consent, summarize, answerMembers }. consent is their answer to the data-sharing agreement
+ * ('accepted', 'declined' or 'pending'), or null when the assistant is off. summarize is whether
+ * they can ask for a summary of this group's or space's chat, answerMembers whether they can ask
+ * the assistant a question about the group. Null for someone who is not a member.
  */
 export async function assistantForMember (userId, groupOrSpace) {
   if (!userId || !groupOrSpace) return null
   const { group, place } = await assistantGroupFor(groupOrSpace.id)
   if (!(await isActiveMember(userId, place.id))) return null
-  if (!storedSettings(group).enabled) return { consent: null }
-  return { consent: await assistantConsentFor(userId, group.id) }
+  const settings = storedSettings(group)
+  const off = { consent: null, summarize: false, answerMembers: false }
+  if (!settings.enabled) return off
+  const consent = await assistantConsentFor(userId, group.id)
+  if (!(await group.hasProFeature(GROUP_ASSISTANT_PRO_FEATURE)) || !isGroupAssistantConfigured()) return { ...off, consent }
+  return {
+    consent,
+    summarize: settings.summarize && settings.readableGroupIds.includes(String(place.id)),
+    answerMembers: settings.answerMembers && place.id === group.id
+  }
 }
 
 /** A member answers the assistant's data-sharing agreement for themselves: accepted true or false. */
@@ -537,5 +548,84 @@ export async function setGroupAssistantConsent ({ userId, groupId, accepted }) {
     return { consent: await setAssistantConsent(userId, group.id, !!accepted) }
   } catch (err) {
     throw new GraphQLError(err.message)
+  }
+}
+
+async function requireMemberAbility (userId, groupId, ability, deps) {
+  if (!userId) throw new GraphQLError('No userId passed into function')
+  const { group, place } = await assistantGroupFor(groupId)
+  if (!(await isActiveMember(userId, place.id))) throw new GraphQLError('Only members can ask the Group Assistant')
+  await requireAssistantFeature(group)
+  const settings = storedSettings(group)
+  if (!settings.enabled || !settings[ability]) throw new GraphQLError('The stewards have not turned this on for this group')
+  if (!(deps.isConfigured || isGroupAssistantConfigured)()) throw new GraphQLError('The Group Assistant is not set up on this server')
+  const limited = deps.withinLimit
+    ? !(await deps.withinLimit(group.id))
+    : !(await withinHourlyLimit(`ratelimit:groupAssistant:member:${userId}`, MEMBER_REQUESTS_PER_HOUR)) || !(await withinTurnLimit(group.id))
+  if (limited) throw new GraphQLError('The Group Assistant has been asked a lot in the last hour. Please try again later.')
+  return { group, place, settings }
+}
+
+/**
+ * "Catch me up" in a chat room (the "Summarize busy chats" ability): a summary of the chat
+ * messages in a group or space since sincePostId (the member's last read message), or from the
+ * last day. Only for a space the stewards let the assistant read, and only messages from members
+ * who agreed to share. Returns { text, messagesRead, notShared }. Nothing is stored.
+ */
+export async function summarizeGroupChat ({ userId, groupId, sincePostId }, deps = {}) {
+  const { group, place, settings } = await requireMemberAbility(userId, groupId, 'summarize', deps)
+  if (!settings.readableGroupIds.includes(String(place.id))) throw new GraphQLError('The stewards have not let the assistant read this chat')
+  const chat = await fetchChatForSummary({ assistantGroupId: group.id, chatGroupId: place.id, sincePostId })
+  if (chat.messages.length === 0) return { text: '', messagesRead: 0, notShared: chat.notShared }
+  // Members' requests use the group's AI tokens (a space's are charged to its group). Checked
+  // only once there is something to summarize, so an empty chat is never refused for tokens.
+  await requireAllowance(group.id, 'ai_tokens')
+  try {
+    const answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
+      kind: 'summary',
+      contentSummary: formatChatForSummary({ spaceName: place.get('name') || '', ...chat }),
+      allowedPostIds: chat.messages.map(message => message.id)
+    })
+    await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage })
+    // The member can read this chat themselves, so the names behind the aliases are no news to them
+    return { text: chat.aliases ? chat.aliases.restore(answer.text) : answer.text, messagesRead: chat.messages.length, notShared: chat.notShared }
+  } catch (err) {
+    sails.log.error(`summarizeGroupChat failed for group ${place.id}: ${err.message}`)
+    throw new GraphQLError(`Axl could not answer: ${err.message}`)
+  }
+}
+
+/**
+ * A member asks the assistant a question about the group (the "Answer members' questions"
+ * ability). Answered from the group's About text, agreements and the posts the stewards let it
+ * read, from members who agreed to share; never the member list. Returns
+ * { text, posts: [{ id, title }] }: the posts the answer relied on. Nothing is stored.
+ */
+export async function askGroupQuestion ({ userId, groupId, text }, deps = {}) {
+  const question = typeof text === 'string' ? text.trim() : ''
+  if (!question) throw new GraphQLError('Write a question first')
+  if (question.length > MAX_ASSISTANT_MESSAGE_LENGTH) throw new GraphQLError(`A question can be up to ${MAX_ASSISTANT_MESSAGE_LENGTH} characters`)
+  const { group, settings } = await requireMemberAbility(userId, groupId, 'answerMembers', deps)
+  // Members' requests use the group's AI tokens (a space's are charged to its group)
+  await requireAllowance(group.id, 'ai_tokens')
+  const content = await (deps.fetchContent || fetchAssistantContent)({ group, readableGroupIds: settings.readableGroupIds, includeMembers: false })
+  const aliases = content.aliases || memberAliases()
+  try {
+    const answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
+      kind: 'answer',
+      contentSummary: formatAssistantContent(content),
+      question: aliases.names(question),
+      allowedPostIds: content.posts.map(post => post.id)
+    })
+    await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage })
+    // The member can read these posts themselves, so the names behind the aliases are no news to them
+    const posts = answer.postIds
+      .map(id => content.posts.find(post => post.id === id))
+      .filter(Boolean)
+      .map(post => ({ id: post.id, title: aliases.restore(post.title || post.text.slice(0, 80)) }))
+    return { text: aliases.restore(answer.text), posts }
+  } catch (err) {
+    sails.log.error(`askGroupQuestion failed for group ${group.id}: ${err.message}`)
+    throw new GraphQLError(`Axl could not answer: ${err.message}`)
   }
 }
