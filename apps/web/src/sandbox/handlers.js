@@ -1105,6 +1105,13 @@ function tasksInStatus (seed, groupId, statusId) {
     .sort((a, b) => placementIn(a, groupId).position - placementIn(b, groupId).position)
 }
 
+/** Whether a task's title, details or creator's name contain the board's search, as on the server. */
+function matchesTaskSearch (post, search) {
+  const term = (search || '').trim().toLowerCase()
+  if (!term) return true
+  return [post.title, post.details, post.creator?.name].some(text => (text || '').toLowerCase().includes(term))
+}
+
 function isAssignedTo (post, personId) {
   return (post.members?.items || []).some(person => String(person.id) === String(personId))
 }
@@ -1144,7 +1151,7 @@ function presentTaskBoard (seed, variables, { withTasks } = {}) {
   if (!group) return null
   const taskStatuses = taskStatusesFor(seed, group.id).map(status => {
     if (!withTasks) return presentTaskStatus(status)
-    let tasks = tasksInStatus(seed, group.id, status.id)
+    let tasks = tasksInStatus(seed, group.id, status.id).filter(post => matchesTaskSearch(post, variables.search))
     if (variables.assigneeId) tasks = tasks.filter(post => isAssignedTo(post, variables.assigneeId))
     return {
       ...presentTaskStatus(status),
@@ -1161,7 +1168,7 @@ function presentTaskColumnPage (seed, variables) {
   if (!group) return null
   const status = taskStatusesFor(seed, group.id).find(s => String(s.id) === String(variables.taskStatusId))
   if (!status) return { id: group.id, taskStatus: null }
-  let tasks = tasksInStatus(seed, group.id, status.id)
+  let tasks = tasksInStatus(seed, group.id, status.id).filter(post => matchesTaskSearch(post, variables.search))
   if (variables.assigneeId) tasks = tasks.filter(post => isAssignedTo(post, variables.assigneeId))
   const offset = variables.offset || 0
   return {

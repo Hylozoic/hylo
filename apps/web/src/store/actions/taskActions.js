@@ -231,12 +231,15 @@ const boardCardFields = `
 /** How many cards a column loads at once. Longer columns show how many more there are. */
 export const BOARD_COLUMN_PAGE_SIZE = 100
 
-/** Loads a group's board: its columns, each with its tasks in order. assigneeId limits it to one person's tasks. */
-export function fetchTaskBoard (groupId, assigneeId) {
+/**
+ * Loads a group's board: its columns, each with its tasks in order. assigneeId limits it to one
+ * person's tasks, and search to tasks whose title, details or creator's name contain it.
+ */
+export function fetchTaskBoard (groupId, { assigneeId, search } = {}) {
   return {
     type: FETCH_TASK_BOARD,
     graphql: {
-      query: `query FetchTaskBoard ($id: ID, $first: Int, $assigneeId: ID) {
+      query: `query FetchTaskBoard ($id: ID, $first: Int, $assigneeId: ID, $search: String) {
         group (id: $id) {
           id
           taskStatuses {
@@ -244,14 +247,14 @@ export function fetchTaskBoard (groupId, assigneeId) {
             name
             category
             order
-            tasksTotal (assigneeId: $assigneeId)
-            tasks (first: $first, assigneeId: $assigneeId) {
+            tasksTotal (assigneeId: $assigneeId, search: $search)
+            tasks (first: $first, assigneeId: $assigneeId, search: $search) {
               ${boardCardFields}
             }
           }
         }
       }`,
-      variables: { id: groupId, first: BOARD_COLUMN_PAGE_SIZE, assigneeId: assigneeId || null }
+      variables: { id: groupId, first: BOARD_COLUMN_PAGE_SIZE, assigneeId: assigneeId || null, search: search || null }
     }
   }
 }
@@ -260,23 +263,23 @@ export function fetchTaskBoard (groupId, assigneeId) {
  * Loads the next page of one column ("Load more"): `first` tasks after the first `offset`.
  * Resolves with the column on `payload.data.group.taskStatus`.
  */
-export function fetchTaskColumnPage ({ groupId, taskStatusId, offset, assigneeId }) {
+export function fetchTaskColumnPage ({ groupId, taskStatusId, offset, assigneeId, search }) {
   return {
     type: FETCH_TASK_COLUMN_PAGE,
     graphql: {
-      query: `query FetchTaskColumnPage ($id: ID, $taskStatusId: ID, $first: Int, $offset: Int, $assigneeId: ID) {
+      query: `query FetchTaskColumnPage ($id: ID, $taskStatusId: ID, $first: Int, $offset: Int, $assigneeId: ID, $search: String) {
         group (id: $id) {
           id
           taskStatus (id: $taskStatusId) {
             id
-            tasksTotal (assigneeId: $assigneeId)
-            tasks (first: $first, offset: $offset, assigneeId: $assigneeId) {
+            tasksTotal (assigneeId: $assigneeId, search: $search)
+            tasks (first: $first, offset: $offset, assigneeId: $assigneeId, search: $search) {
               ${boardCardFields}
             }
           }
         }
       }`,
-      variables: { id: groupId, taskStatusId, first: BOARD_COLUMN_PAGE_SIZE, offset, assigneeId: assigneeId || null }
+      variables: { id: groupId, taskStatusId, first: BOARD_COLUMN_PAGE_SIZE, offset, assigneeId: assigneeId || null, search: search || null }
     }
   }
 }
