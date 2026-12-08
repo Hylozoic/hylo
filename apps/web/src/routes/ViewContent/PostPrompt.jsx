@@ -28,6 +28,7 @@ export default function PostPrompt (props) {
   const postPromptString = useMemo(() => {
     const postPrompts = {
       event: t('Hi {{firstName}}, click here to create an event', { firstName }),
+      live_room: t('Hi {{firstName}}, click here to open a live room', { firstName }),
       offer: t('Hi {{firstName}}, click here to create an offer', { firstName }),
       project: t('Hi {{firstName}}, click here to create a project', { firstName }),
       proposal: t('Hi {{firstName}}, click here to create a proposal', { firstName }),

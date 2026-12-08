@@ -32,6 +32,7 @@ import { cn } from 'util/index'
 import { groupUrl } from '@hylo/navigation'
 import { DESIGNED_VIEWS, hasFeature } from 'config/featureFlags'
 import { sanitizeURL } from 'util/url'
+import { groupHasLiveRooms } from 'util/liveRooms'
 
 /** Common views that can only appear once. Hidden from Add View when already in the menu. */
 const COMMON_VIEW_TYPES = [
@@ -42,6 +43,7 @@ const COMMON_VIEW_TYPES = [
   'welcome',
   'discussions',
   'events',
+  'live-rooms',
   'requests-and-offers',
   'resources',
   'proposals',
@@ -125,9 +127,10 @@ export default function AddGroupViewDialog ({ group, groupViews, acceptedPostTyp
   // the view makes it accept them (createGroupView on the server, CREATE_GROUP_VIEW here)
   const commonViewTypes = useMemo(
     () => COMMON_VIEW_TYPES.filter(type => (
-      (type === 'tasks' || viewAcceptedByPostTypes(type, acceptedPostTypes)) && !isTypeInMenu(type)
+      (type === 'tasks' || viewAcceptedByPostTypes(type, acceptedPostTypes)) && !isTypeInMenu(type) &&
+      (type !== 'live-rooms' || groupHasLiveRooms(group))
     )),
-    [acceptedPostTypes, isTypeInMenu]
+    [acceptedPostTypes, isTypeInMenu, group]
   )
 
   const customViewTypes = CUSTOM_VIEW_TYPES

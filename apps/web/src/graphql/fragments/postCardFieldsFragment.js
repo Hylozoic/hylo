@@ -54,6 +54,7 @@ export default function postCardFieldsFragment ({ includeGroups = true } = {}) {
   isAnonymousVote
   isPublic
   linkPreviewFeatured
+  liveRoom
   location
   meetingLink
   locationObject {

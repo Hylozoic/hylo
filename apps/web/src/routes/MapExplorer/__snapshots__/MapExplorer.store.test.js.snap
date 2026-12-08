@@ -276,6 +276,7 @@ posts: viewPosts(
   isAnonymousVote
   isPublic
   linkPreviewFeatured
+  liveRoom
   location
   meetingLink
   locationObject {

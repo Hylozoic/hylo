@@ -152,6 +152,7 @@ const postFieldsFragment = (withComments, withCompletion = false, withAllComplet
     url
   }
   linkPreviewFeatured
+  liveRoom
   localId
   location
   meetingLink

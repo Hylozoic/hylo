@@ -26,6 +26,8 @@ export default function createPost (postParams) {
     localId,
     location,
     locationId,
+    liveRoomMode,
+    liveRoomSpeakers,
     meetingLink,
     memberIds = [],
     isAnonymousVote,
@@ -77,6 +79,8 @@ export default function createPost (postParams) {
         localId: localId || uniqueId('post_'), // to match the optimistically created post and replace it with the real one
         location,
         locationId,
+        liveRoomMode,
+        liveRoomSpeakers,
         meetingLink,
         memberIds,
         projectManagementLink,

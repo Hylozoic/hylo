@@ -11,6 +11,9 @@ import mixpanel from '../../lib/mixpanel'
 import { readGroupMetrics, readPlatformMetrics } from '../../lib/analytics/readMetrics'
 import { readActivityCounts } from '../../lib/analytics/dailyCounts'
 import { createGroupScope } from '../../lib/scopes'
+import { deleteLiveRoomRecording, groupLiveRoomRecordings, liveRoomRecordingUrl, startLiveRoomRecording, stopLiveRoomRecording } from './mutations/live_room_recordings'
+import { deleteLiveRoomTranscript, groupLiveRoomTranscripts, liveRoomTranscript } from './mutations/live_room_transcripts'
+import { endLiveRoom, endLiveRoomPreview, groupLiveRooms, joinLiveRoom, previewLiveRoom, saveLiveRoomStill, updateLiveRoomSettings } from './mutations/live_rooms'
 import {
   saveDraft,
   deleteDraft,
@@ -600,6 +603,9 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
     },
     groupExtension: (root, args) => fetchOne('GroupExtension', args),
     groupExtensions: (root, args) => fetchMany('GroupExtension', args),
+    groupLiveRoomRecordings: (root, { groupId }, context) => groupLiveRoomRecordings({ userId: context.currentUserId, groupId }),
+    groupLiveRoomTranscripts: (root, { groupId, search }, context) => groupLiveRoomTranscripts({ userId: context.currentUserId, groupId, search }),
+    groupLiveRooms: (root, { groupId }, context) => groupLiveRooms({ userId: context.currentUserId, groupId }),
     groupTopic: (root, { topicName, groupSlug }) => GroupTag.findByTagAndGroup(topicName, groupSlug),
     groupTopics: (root, args) => fetchMany('GroupTopic', args),
     groupUsage: (root, { groupId }, context) => groupUsage({ userId: context.currentUserId, groupId }),
@@ -608,6 +614,8 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
       await requireResponsibilityInGroups(context.currentUserId, args.groupId ? [args.groupId] : [], Responsibility.constants.RESP_ADD_MEMBERS)
       return fetchMany('JoinRequest', args)
     },
+    liveRoomRecordingUrl: (root, { recordingId }, context) => liveRoomRecordingUrl({ userId: context.currentUserId, recordingId }),
+    liveRoomTranscript: (root, { transcriptId }, context) => liveRoomTranscript({ userId: context.currentUserId, transcriptId }),
     myDrafts: (root, args, context) =>
       Draft.where({ user_id: context.currentUserId }).orderBy('updated_at', 'desc').fetchAll(),
 
@@ -915,6 +923,10 @@ export function makeMutations ({ fetchOne }) {
 
     deleteGroupTopic: (root, { id }, context) => deleteGroupTopic(context.currentUserId, id),
 
+    deleteLiveRoomRecording: (root, { recordingId }, context) => deleteLiveRoomRecording({ userId: context.currentUserId, recordingId }),
+
+    deleteLiveRoomTranscript: (root, { transcriptId }, context) => deleteLiveRoomTranscript({ userId: context.currentUserId, transcriptId }),
+
     deleteMe: (root, args, context) => deleteUser({ sessionId: context.req.sessionID, userId: context.currentUserId }),
 
     deletePost: (root, { id }, context) => deletePost(context.currentUserId, id),
@@ -932,6 +944,10 @@ export function makeMutations ({ fetchOne }) {
     doPhaseTransition: (root, { id }, context) => doPhaseTransition(context.currentUserId, id),
 
     duplicateTrack: (root, { trackId }, context) => duplicateTrack(context.currentUserId, trackId),
+
+    endLiveRoom: (root, { roomId }, context) => endLiveRoom({ userId: context.currentUserId, roomId }),
+
+    endLiveRoomPreview: (root, { roomId }, context) => endLiveRoomPreview({ userId: context.currentUserId, roomId }),
 
     enrollInTrack: (root, { trackId }, context) => enrollInTrack(context.currentUserId, trackId),
 
@@ -958,6 +974,8 @@ export function makeMutations ({ fetchOne }) {
     joinFundingRound: (root, { id }, context) => joinFundingRound(context.currentUserId, id),
 
     joinGroup: (root, { groupId, questionAnswers, accessCode, invitationToken, acceptAgreements }, context) => joinGroup(groupId, context.currentUserId, questionAnswers, accessCode, invitationToken, acceptAgreements, context),
+
+    joinLiveRoom: (root, { roomId }, context) => joinLiveRoom({ userId: context.currentUserId, roomId }),
 
     joinProject: (root, { id }, context) => joinProject(id, context.currentUserId),
 
@@ -996,6 +1014,8 @@ export function makeMutations ({ fetchOne }) {
     pinPost: (root, { postId, viewId }, context) => pinPost(context.currentUserId, postId, viewId),
 
     peopleTyping,
+
+    previewLiveRoom: (root, { roomId }, context) => previewLiveRoom({ userId: context.currentUserId, roomId }),
 
     processStripeToken: (root, { postId, token, amount }, context) => processStripeToken(context.currentUserId, postId, token, amount),
 
@@ -1074,9 +1094,15 @@ export function makeMutations ({ fetchOne }) {
     saveDraft: (root, { type, data, postId, groupId, topicId, messageThreadId, postType, isEdit, navigateTo }, context) =>
       saveDraft(context.currentUserId, { type, data, postId, groupId, topicId, messageThreadId, postType, isEdit, navigateTo }),
 
+    saveLiveRoomStill: (root, { roomId, image }, context) => saveLiveRoomStill({ userId: context.currentUserId, roomId, image }),
+
     savePost: (root, { postId }, context) => savePost(context.currentUserId, postId),
 
     setProposalOptions: (root, { postId, options }, context) => setProposalOptions({ userId: context.currentUserId, postId, options }),
+
+    startLiveRoomRecording: (root, { roomId }, context) => startLiveRoomRecording({ userId: context.currentUserId, roomId }),
+
+    stopLiveRoomRecording: (root, { roomId }, context) => stopLiveRoomRecording({ userId: context.currentUserId, roomId }),
 
     subscribe: (root, { groupId, topicId, isSubscribing }, context) => subscribe(context.currentUserId, topicId, groupId, isSubscribing),
 
@@ -1114,6 +1140,8 @@ export function makeMutations ({ fetchOne }) {
     updateGroupTopicFollow: (root, args, context) => updateGroupTopicFollow(context.currentUserId, args),
 
     updateTopicFollow: (root, args, context) => updateTopicFollow(context.currentUserId, args),
+
+    updateLiveRoomSettings: (root, { groupId, settings }, context) => updateLiveRoomSettings({ userId: context.currentUserId, groupId, settings }),
 
     updateMe: (root, { changes }, context) => updateMe(context.req.sessionID, context.currentUserId, changes, { ip: context.req?.ip }),
 

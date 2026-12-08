@@ -25,6 +25,9 @@ import LocationInput from 'components/LocationInput'
 import HyloEditor from 'components/HyloEditor'
 import Loading from 'components/Loading'
 import PostTypeSelect from 'components/PostTypeSelect'
+import LiveRoomOptions from 'components/LiveRoom/LiveRoomOptions'
+import { groupHasLiveRooms } from 'util/liveRooms'
+import useProFeature from 'hooks/useProFeature'
 import ToField from 'components/ToField'
 import MemberSelector from 'components/MemberSelector'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from 'components/ui/select'
@@ -106,8 +109,11 @@ import useDraft, { hasDraftContent, hasPostDraftPayloadContent } from 'hooks/use
 import { buildPostDraftPayload, mergeDraftIntoPost } from './postDraftUtils'
 import postSaveErrorMessage from './postSaveErrorMessage'
 
-/** Chat, action, and submission are not limited by a group's acceptedPostTypes. */
-const UNRESTRICTED_POST_TYPES = ['action', 'chat', 'submission']
+/**
+ * Chat, action, and submission are not limited by a group's acceptedPostTypes. Nor is a live
+ * room: whether a group has those is its own setting (see util/liveRooms).
+ */
+const UNRESTRICTED_POST_TYPES = ['action', 'chat', 'submission', 'live_room']
 
 /** First post type as shown in PostTypeSelect (POST_TYPES order), among allowed types. */
 function firstDropdownPostType (allowedPostTypes) {
@@ -242,6 +248,10 @@ function PostEditorInner ({
   // Restrict create-modal type options to the current view's post types (e.g. request/offer on requests-and-offers)
   // intersected with the current group's acceptedPostTypes when set.
   const allowedPostTypesForView = useAllowedPostTypesForView()
+  const hasLiveRooms = groupHasLiveRooms(currentGroup)
+  // The group's Pro features may not be loaded yet; only a group known to leave live rooms out is refused one
+  const liveRoomsFeature = useProFeature(currentGroup, 'liveAudioVideo')
+  const knownWithoutLiveRooms = !!currentGroup?.proFeatures && !liveRoomsFeature
   const allowedPostTypes = useMemo(() => {
     if (editing) return null
 
@@ -250,6 +260,8 @@ function PostEditorInner ({
 
     // null/undefined acceptedPostTypes = group accepts all types
     if (fromGroup == null) return fromView
+    // A group that lists its post types still has live rooms if it has them at all
+    const withLiveRooms = types => hasLiveRooms && !types.includes('live_room') ? [...types, 'live_room'] : types
     // Typed views (track-actions, funding-round-submissions) keep their post type even when
     // the space has empty acceptedPostTypes (track/FR spaces do not use stream post types).
     // Submission, action, and chat stay available even when the space lists other types.
@@ -257,8 +269,8 @@ function PostEditorInner ({
       if (fromGroup.length === 0) return fromView
       return fromView.filter(type => fromGroup.includes(type) || UNRESTRICTED_POST_TYPES.includes(type))
     }
-    return fromGroup
-  }, [editing, allowedPostTypesForView, currentGroup?.acceptedPostTypes])
+    return withLiveRooms(fromGroup)
+  }, [editing, allowedPostTypesForView, currentGroup?.acceptedPostTypes, hasLiveRooms])
 
   useEffect(() => {
     if (groupSlug && !currentGroup) dispatch(fetchForGroup(groupSlug))
@@ -278,6 +290,7 @@ function PostEditorInner ({
   const createPostType = (() => {
     const fallback = firstDropdownPostType(allowedPostTypes)
     if (!postType) return fallback
+    if (postType === 'live_room' && knownWithoutLiveRooms) return fallback
     if (UNRESTRICTED_POST_TYPES.includes(postType)) return postType
     if (allowedPostTypes != null && !allowedPostTypes.includes(postType)) return fallback
     return postType
@@ -414,6 +427,9 @@ function PostEditorInner ({
       isAnonymousVote: false,
       isPublic: context === 'public',
       isStrictProposal: false,
+      // A live room post's room: video or audio, and whether listeners ask to speak
+      liveRoomMode: inputPost?.liveRoom?.mode || 'video',
+      liveRoomSpeakers: inputPost?.liveRoom?.speakers || 'open',
       meetingLink: '',
       proposalOptions: [],
       quorum: 0,
@@ -487,6 +503,13 @@ function PostEditorInner ({
       })
     }
   }, [])
+
+  // A new post that was asked to be a live room, in a group that turns out not to have them, is a discussion
+  useEffect(() => {
+    if (!editing && currentPost.type === 'live_room' && knownWithoutLiveRooms) {
+      setCurrentPost(prev => ({ ...prev, type: 'discussion' }))
+    }
+  }, [editing, currentPost.type, knownWithoutLiveRooms, setCurrentPost])
 
   // A save error is about the type/destinations chosen at the time; drop it once they change.
   useEffect(() => {
@@ -1341,6 +1364,8 @@ function PostEditorInner ({
         linkPreview,
         linkPreviewFeatured,
         skipLinkPreview,
+        liveRoomMode,
+        liveRoomSpeakers,
         locationId,
         meetingLink,
         members,
@@ -1409,6 +1434,9 @@ function PostEditorInner ({
         localId: uniqueId('post_'), // For optimistic display of the new post
         location: postLocation,
         locationId: actualLocationId,
+        // Only a live room has these; only an audio room can have a stage
+        liveRoomMode: type === 'live_room' ? liveRoomMode : undefined,
+        liveRoomSpeakers: type === 'live_room' ? (liveRoomMode === 'audio' ? liveRoomSpeakers : 'open') : undefined,
         meetingLink: sanitizeURL(meetingLinkValue?.trim()),
         memberIds,
         pending: true, // For optimistic display of the new post
@@ -1641,6 +1669,7 @@ function PostEditorInner ({
               : (
                 <PostTypeSelect
                   allowedPostTypes={allowedPostTypes}
+                  liveRooms={hasLiveRooms}
                   disabled={loading}
                   postType={currentPost.type}
                   setPostType={handlePostTypeSelection}
@@ -2078,6 +2107,14 @@ function PostEditorInner ({
             className='w-full outline-none border-none bg-transparent placeholder:text-foreground/50'
           />
         </div>
+      )}
+      {currentPost.type === 'live_room' && (
+        <LiveRoomOptions
+          mode={currentPost.liveRoomMode}
+          speakers={currentPost.liveRoomSpeakers}
+          disabled={loading}
+          onChange={change => setCurrentPost(prev => ({ ...prev, ...change }))}
+        />
       )}
       {currentPost.type === 'event' && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>

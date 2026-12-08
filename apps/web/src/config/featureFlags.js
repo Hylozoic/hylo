@@ -14,8 +14,11 @@ export const DESIGNED_VIEWS = 'DESIGNED_VIEWS'
 // Hylo Pro billing: the group Billing settings tab
 export const HYLO_PRO = 'HYLO_PRO'
 
+// Live rooms: audio and video rooms on live room posts, in groups with the liveAudioVideo Pro feature
+export const LIVE_ROOMS = 'LIVE_ROOMS'
+
 // Flags that default to 'on' in development, test and staging, and to off in production
-const ON_OUTSIDE_PRODUCTION = [DESIGNED_VIEWS, HYLO_PRO]
+const ON_OUTSIDE_PRODUCTION = [DESIGNED_VIEWS, HYLO_PRO, LIVE_ROOMS]
 const NON_PRODUCTION_ENVIRONMENTS = ['development', 'test', 'staging']
 
 // Staging runs a production build, so it is told apart by the environment name its error reports use

@@ -248,6 +248,18 @@ type Query {
     groupIds: [ID]
   ): GroupExtensionQuerySet
 
+  # A group's room recordings, newest first, for its members: { canRecord,
+  # recordings: [{ id, roomId, roomName, status, startedAt, stoppedAt, durationSeconds, fileSize, startedBy }] }.
+  groupLiveRoomRecordings(groupId: ID!): JSON
+  # A group's saved room transcripts, newest first, for its members: { canManage, kept,
+  # transcripts: [{ id, roomId, roomName, startedAt, endedAt, lineCount, snippet: { name, text } }] }.
+  # With search, only those where the words were said, each with the first place they were.
+  groupLiveRoomTranscripts(groupId: ID!, search: String): JSON
+  # What a group's members need to know about its live rooms: { features: { liveAudioVideo, recording, transcriptions },
+  # configured, settings: { enabled, starters, … }, canManage, canOpen, modes, liveCount }. features says which of
+  # live rooms' Hylo Pro features the group's plan has. The rooms themselves are posts of type 'live_room'.
+  groupLiveRooms(groupId: ID!): JSON
+
   # Find a GroupTopic by Group's URL slug and Topic name
   groupTopic(
     groupSlug: String,
@@ -290,6 +302,11 @@ type Query {
     # Only return JoinRequests with this status: 0 = Pending, 1 = Accepted, 2 = Rejected, 3 = Canceled
     status: Int
   ): JoinRequestQuerySet
+
+  # A link to one recording, for a member of its group: { url, expiresInSeconds }. The file is private; the link works for an hour.
+  liveRoomRecordingUrl(recordingId: ID!): JSON
+  # One saved transcript, for a member of its group: the same fields plus canManage and lines: [{ at, userId, name, text }].
+  liveRoomTranscript(transcriptId: ID!): JSON
 
   # Fetch moderation actions
   moderationActions(
@@ -2637,6 +2654,11 @@ type Post {
   linkPreviewFeatured: Boolean
   # Temporary id passed in from the client to identify the post when it is created, and passed back to the client, for optimistically creating posts
   localId: String
+  # For a 'live_room' post, its room: { id, mode: 'video' | 'audio', speakers: 'open' | 'stage',
+  # status: 'upcoming' | 'open' | 'live' | 'ended', liveCount, endedAt, stillUrl }. stillUrl is a link, good for
+  # an hour, to a picture of the room taken while it was live. A member of the room's group also gets
+  # recordingId, transcriptId and groupSlug where the room has a recording or a kept transcript. null for any other post.
+  liveRoom: JSON
   # Full location string
   location: String
   # Object with geocoded location deatils
@@ -3973,6 +3995,10 @@ type Mutation {
   ): GenericResult
   # Hide a topic within a group (it will still appear on posts in the group)
   deleteGroupTopic(id: ID): GenericResult
+  # Deletes a finished recording and its file for good. Stewards only.
+  deleteLiveRoomRecording(recordingId: ID!): JSON
+  # Deletes a saved transcript for good. Stewards only.
+  deleteLiveRoomTranscript(transcriptId: ID!): JSON
   # Delete a post you created
   deletePost(id: ID): GenericResult
   # Remove a person as a member from a project Post
@@ -3989,6 +4015,12 @@ type Mutation {
   doPhaseTransition(id: ID): FundingRound
   # Duplicate a track
   duplicateTrack(trackId: ID): Track
+  # Live rooms (Hylo Pro). A live room is a post of type 'live_room' (see createPost); roomId is its
+  # liveRoom.id. Anyone who can see the post can join. A host (whoever made the post, or a steward of
+  # the room's group) can end it, after which nobody can come in.
+  endLiveRoom(roomId: ID!): JSON
+  # Says the caller's look into a room is over, so it stops being left out of the room's count
+  endLiveRoomPreview(roomId: ID!): JSON
   # Enroll in a track
   enrollInTrack(trackId: ID): Track
   # Set an invitation to join a group as expired. Allowed for the invitee, anyone who can add members, and the sender of an invitation sent with 'limited' access
@@ -4020,6 +4052,8 @@ type Mutation {
   # A member's invitation only pre-approves joining an Open group.
   # Set acceptAgreements to true if user has accepted agreements during join flow.
   joinGroup(groupId: ID, questionAnswers: [QuestionAnswerInput], accessCode: String, invitationToken: String, acceptAgreements: Boolean): Membership
+  # Returns { room, authToken, role, me }: authToken is for this person's browser to join the room with.
+  joinLiveRoom(roomId: ID!): JSON
   # Reactivate a prior membership using still-valid purchased/granted access
   rejoinGroup(groupId: ID!): Membership
   # Join a project Post as a member
@@ -4064,6 +4098,9 @@ type Mutation {
   pinPost(postId: ID, viewId: ID): GenericResult
   # Called when typing in front end, matches with peopleTyping subscription
   peopleTyping(messageThreadId: ID, postId: ID, commentId: ID): GenericResult,
+  # A short, muted look into a live video room, for its card: { authToken, seconds }. The viewer is not shown
+  # to the people in the room. Refused when nobody is in the room, and for a while after a look at the same room.
+  previewLiveRoom(roomId: ID!): JSON
   # NOT USED RIGHT NOW
   processStripeToken(postId: ID, token: String, amount: Int): GenericResult
   # react to a post or comment
@@ -4126,6 +4163,9 @@ type Mutation {
   ): GenericResult
   # Save (upsert) a draft for the currently logged in user
   saveDraft(type: String!, data: String!, postId: ID, groupId: ID, topicId: ID, messageThreadId: ID, postType: String, isEdit: Boolean, navigateTo: String): Draft
+  # Keeps a picture of a video room for its post: image is a JPEG as a data URL, sent by a host's browser
+  # while the room is live. Kept as a private file. Returns { saved }.
+  saveLiveRoomStill(roomId: ID!, image: String!): JSON
   # Save a post to your saved posts list
   savePost(postId: ID): Post
   # When a new person signs up, send them an email to verify their email address so they can finish registering
@@ -4134,6 +4174,10 @@ type Mutation {
   sendPasswordReset(email: String!): GenericResult,
   # set options for a proposal
   setProposalOptions(postId: ID, options: [ProposalOptionInput]): [ProposalOption]
+  # Start and stop recording a room. Stewards only, and only if the group has recording turned on. Starting needs the
+  # recording Hylo Pro feature. Return the recording.
+  startLiveRoomRecording(roomId: ID!): JSON
+  stopLiveRoomRecording(roomId: ID!): JSON
   # Subscribe or unsubscribe to a Topic in a Group
   subscribe(groupId: ID, topicId: ID, isSubscribing: Boolean): GenericResult
   # Swap votes on a proposal
@@ -4203,6 +4247,10 @@ type Mutation {
   updateGroupTopic(id: ID, data: GroupTopicInput): GenericResult
   # Update settings related to a Person following a Topic in a Group. DEPRECATED, use updateTopicFollow instead
   updateGroupTopicFollow(id: ID, data: TopicFollowInput): GenericResult
+  # Saves a group's room settings: { enabled, starters: 'stewards' | 'members', captions, recording, keepTranscripts }.
+  # Stewards only. Turning recording or keepTranscripts on needs that Hylo Pro feature (recording, transcriptions).
+  # Returns the same shape as the groupLiveRooms query.
+  updateLiveRoomSettings(groupId: ID!, settings: JSON!): JSON
   # Update your settings or profile information
   updateMe(changes: MeInput): Me
   # Update settings related to your relationship to a particular group by Group ID or slug
@@ -5334,6 +5382,10 @@ input PostInput {
   silent: Boolean
   # Temporary id passed in from the client to identify the post when it is created, for optimistically updating the UI
   localId: String
+  # For a 'live_room' post: 'video' (the default) or 'audio'
+  liveRoomMode: String
+  # For a 'live_room' post: 'open' (anyone in the room may speak, the default) or 'stage' (audio only: hosts speak, the rest ask to)
+  liveRoomSpeakers: String
   # Full location string
   location: String
   # Id to location object with geocoded location deatils
@@ -5367,7 +5419,7 @@ input PostInput {
   trackId: ID
   # The GroupView to add this post to (e.g. track-actions / collection / funding-round-submissions)
   viewId: ID
-  # Post type: 'action', 'chat', 'discussion', 'event', 'offer', 'project', 'proposal', 'request', 'resource', 'submission'
+  # Post type: 'action', 'chat', 'discussion', 'event', 'offer', 'project', 'proposal', 'request', 'resource', 'submission', 'live_room'
   type: String
 }
 
