@@ -2,17 +2,9 @@ import { merge, pick } from 'lodash'
 import { getOr } from 'lodash/fp'
 
 export default async function setupPostAttrs (userId, params, create = false) {
-  if (params.isPublic) {
-    // Don't allow creating a public post unless at least one of the post's groups has allow_in_public set to true.
-    // A space is never in the Commons itself, so a space counts when its parent group is (tasks mostly live in spaces)
-    const groupIds = params.group_ids || []
-    const groups = await Group.query(q => {
-      q.whereIn('id', groupIds)
-      q.orWhereIn('id', bookshelf.knex('groups').whereIn('id', groupIds).where('type', 'space').whereNotNull('parent_id').select('parent_id'))
-    }).fetchAll()
-    const allowedToMakePublic = groups.find(g => g.get('allow_in_public'))
-    if (!allowedToMakePublic) params.isPublic = false
-  }
+  // The author decides whether a post is public, in any group. Being in the
+  // Commons (allow_in_public) only decides whether it's listed there: see
+  // Group.selectPublicPostIdsInCommons
   const attrs = merge({
     accept_contributions: params.acceptContributions,
     anonymous_voting: params.isAnonymousVote,

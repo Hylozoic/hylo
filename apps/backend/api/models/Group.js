@@ -2027,6 +2027,31 @@ module.exports = bookshelf.Model.extend(merge({
   },
 
   /**
+   * Ids of the groups in the Commons (allow_in_public). A space is never in the
+   * Commons itself, so a space counts when its parent group is.
+   */
+  selectIdsInCommons () {
+    const commonsIds = bookshelf.knex('groups').select('id').where({ active: true, allow_in_public: true })
+    return bookshelf.knex('groups').select('groups.id').where('groups.active', true).where(q => {
+      q.whereIn('groups.id', commonsIds)
+        .orWhere(q2 => q2.where('groups.type', 'space').whereIn('groups.parent_id', commonsIds))
+    })
+  },
+
+  /**
+   * Ids of the posts listed in the Commons: public posts in at least one group in
+   * the Commons. A post made public anywhere else can be opened by anyone with its
+   * link, but isn't listed in the Commons.
+   */
+  selectPublicPostIdsInCommons () {
+    return bookshelf.knex('groups_posts')
+      .select('groups_posts.post_id')
+      .join('posts', 'posts.id', 'groups_posts.post_id')
+      .where('posts.is_public', true)
+      .whereIn('groups_posts.group_id', Group.selectIdsInCommons())
+  },
+
+  /**
    * Restrict a groups query to non-space rows. Matches digest recipient
    * filtering: type is null or anything other than 'space'. Do not filter on
    * parent_id — list UIs that fetch by id (featured, menu preload) and any

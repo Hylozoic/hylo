@@ -42,7 +42,7 @@ describe('setupPostAttrs', () => {
     const isPublicIn = async (groupIds, type = Post.Type.TASK) =>
       (await setupPostAttrs(user.id, { type, name: 'Public?', group_ids: groupIds, isPublic: true }, true)).is_public
 
-    it('is allowed when one of the post\'s groups is in the Commons', async () => {
+    it('is allowed in a group in the Commons', async () => {
       expect(await isPublicIn([commons.id])).to.equal(true)
       expect(await isPublicIn([closed.id, commons.id])).to.equal(true)
     })
@@ -52,9 +52,20 @@ describe('setupPostAttrs', () => {
       expect(await isPublicIn([space.id], Post.Type.DISCUSSION)).to.equal(true)
     })
 
-    it('is not allowed when neither the groups nor a space\'s parent are in the Commons', async () => {
-      expect(await isPublicIn([closed.id])).to.equal(false)
-      expect(await isPublicIn([closedSpace.id])).to.equal(false)
+    it('is allowed outside the Commons too, so the post can be shared by link', async () => {
+      expect(await isPublicIn([closed.id])).to.equal(true)
+      expect(await isPublicIn([closedSpace.id])).to.equal(true)
+      expect(await isPublicIn([closedSpace.id], Post.Type.DISCUSSION)).to.equal(true)
+    })
+
+    it('is kept when the post is edited', async () => {
+      const attrs = await setupPostAttrs(user.id, { type: Post.Type.TASK, name: 'Edited', group_ids: [closedSpace.id], isPublic: true })
+      expect(attrs.is_public).to.equal(true)
+    })
+
+    it('stays off when the author doesn\'t choose it', async () => {
+      const attrs = await setupPostAttrs(user.id, { type: Post.Type.TASK, name: 'Private', group_ids: [commons.id], isPublic: false }, true)
+      expect(attrs.is_public).to.equal(false)
     })
   })
 })
