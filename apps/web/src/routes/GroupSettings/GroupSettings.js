@@ -24,6 +24,7 @@ import PaidContentTab from './PaidContentTab'
 import BillingTab from './BillingTab'
 import { GroupAssistantSettingsTab } from 'routes/GroupAssistant'
 import { GROUP_ASSISTANT, hasFeature, isHyloProEnabled } from 'config/featureFlags'
+import UsageTab from './UsageTab'
 import Loading from 'components/Loading'
 import { fetchLocation } from 'components/LocationInput/LocationInput.store'
 import FullPageModal from 'routes/FullPageModal'
@@ -160,6 +161,7 @@ export default function GroupSettings () {
     canAdminister && { name: t('Appearance & Layout'), path: 'appearance' },
     canAdminister && { name: t('Paid Content'), path: 'paid-content' },
     canAdminister && !isSpace && hasFeature(GROUP_ASSISTANT) && { name: t('Group Assistant'), path: 'assistant' },
+    canAdminister && !isSpace && hyloProEnabled && { name: t('Usage'), path: 'usage' },
     canAdminister && !isSpace && hyloProEnabled && { name: t('Billing'), path: 'billing' },
     canAdminister && { name: t('Delete'), path: 'delete' }
   ])
@@ -289,6 +291,7 @@ export default function GroupSettings () {
         canAdminister ? appearanceSettings : null,
         canAdminister ? paidContentSettings : null,
         canAdminister && !isSpace && hasFeature(GROUP_ASSISTANT) ? assistantSettings : null,
+        canAdminister && !isSpace && hyloProEnabled ? { name: t('Usage'), path: 'usage', component: <UsageTab group={group} /> } : null,
         canAdminister && !isSpace && hyloProEnabled ? billingSettings : null,
         canAdminister ? deleteSettings : null
       ])}

@@ -76,7 +76,8 @@ const TYPE = {
   TrackEnrollment: 'trackEnrollment',
   FundingRoundNewSubmission: 'fundingRoundNewSubmission', // New submission to a funding round
   FundingRoundPhaseTransition: 'fundingRoundPhaseTransition', // Phase transition in a funding round
-  FundingRoundReminder: 'fundingRoundReminder' // Reminder for funding round deadline
+  FundingRoundReminder: 'fundingRoundReminder', // Reminder for funding round deadline
+  UsageAlmostOut: 'usageAlmostOut' // A group is almost out of something Hylo Pro meters
 }
 
 const MEDIUM = {
