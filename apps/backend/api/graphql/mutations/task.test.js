@@ -3,7 +3,7 @@ import setup from '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { assignAdministrator } from '../../../test/setup/roleHelpers'
 import { spyify, unspyify } from '../../../test/setup/helpers'
-import { createPost, fulfillPost, unfulfillPost, updatePost } from './post'
+import { createPost, deletePost, fulfillPost, unfulfillPost, updatePost } from './post'
 import { createSpace } from './spaces'
 import {
   assignTask,
@@ -13,6 +13,7 @@ import {
   unassignTask,
   updateTaskStatus
 } from './task'
+import { pushTaskBoardUpdated } from '../../models/task/liveUpdates'
 import { placementsForPost } from '../../models/task/placement'
 import { sendTaskDueReminders } from '../../models/task/notifications'
 import { createRequestHandler } from '../index'
@@ -651,6 +652,40 @@ describe('tasks', () => {
       const all = await query(`{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasks { title } } } }`)
       expect(all.tasks.map(t => t.title)).to.deep.equal(titles)
     })
+
+    it('searches a column by title, details and creator name, and counts only the matches', async () => {
+      const creator = await factories.user({ name: 'Ozymandias Quill' }).save()
+      await creator.joinGroup(group)
+      const column = await createTaskStatus(steward.id, { groupId: group.id, name: 'Searchable' })
+      await newTask(steward.id, { title: 'Paint the fence', taskStatusId: column.id })
+      await newTask(steward.id, { title: 'Water plants', details: '<p>the FENCE side too</p>', taskStatusId: column.id })
+      await newTask(creator.id, { title: 'Buy bread', taskStatusId: column.id })
+      await newTask(steward.id, { title: '100% done', taskStatusId: column.id })
+
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: member.id, destroy: () => {} }
+      req.user = member
+      const search = async term => {
+        const arg = JSON.stringify(term)
+        const { executionResult } = await createRequestHandler().inject({
+          document: `{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasksTotal(search: ${arg}) tasks(search: ${arg}) { title } } } }`,
+          serverContext: { req, res: factories.mock.response() }
+        })
+        expect(executionResult.errors).to.not.exist
+        const { tasksTotal, tasks } = executionResult.data.group.taskStatus
+        return { total: tasksTotal, titles: tasks.map(t => t.title) }
+      }
+
+      expect(await search('fence')).to.deep.equal({ total: 2, titles: ['Paint the fence', 'Water plants'] })
+      expect(await search('ozymandias')).to.deep.equal({ total: 1, titles: ['Buy bread'] })
+      // % is matched as itself, not as a wildcard
+      expect(await search('100%')).to.deep.equal({ total: 1, titles: ['100% done'] })
+      expect((await search('   ')).total).to.equal(4)
+      expect(await search('nothing like this')).to.deep.equal({ total: 0, titles: [] })
+    })
   })
 
   describe('columns', () => {
@@ -704,6 +739,70 @@ describe('tasks', () => {
       expect(await columnOrder(todo.id)).to.deep.equal(['shipped'])
       const task = await Post.where({ name: 'shipped' }).fetch()
       expect(task.get('fulfilled_at')).to.not.exist
+    })
+  })
+
+  describe('live updates', () => {
+    let pushed
+
+    // pushToSockets logs each push as "pushToSockets: <room>, <messageType>"
+    beforeEach(() => {
+      pushed = []
+      spyify(sails.log, 'info', message => {
+        const match = String(message).match(/pushToSockets: (\S+), taskBoardUpdated/)
+        if (match) pushed.push(match[1])
+      })
+    })
+
+    afterEach(() => unspyify(sails.log, 'info'))
+
+    it('announces a space\'s board in the space\'s room and its parent group\'s room', async () => {
+      const space = await factories.group({ type: 'space', parent_id: group.id }).save()
+      const result = await pushTaskBoardUpdated({ groupIds: [space.id, group.id, space.id], postId: 7, actorId: member.id })
+      expect(result.map(r => [r.room, r.messageType])).to.have.deep.members([
+        [`groups/${space.id}`, 'taskBoardUpdated'],
+        [`groups/${group.id}`, 'taskBoardUpdated'],
+        [`groups/${group.id}`, 'taskBoardUpdated']
+      ])
+      expect(result.find(r => r.room === `groups/${space.id}`).payload)
+        .to.deep.equal({ groupId: String(space.id), postId: '7', actorId: String(member.id) })
+      expect(await pushTaskBoardUpdated({ groupIds: [] })).to.deep.equal([])
+    })
+
+    it('tells every board of a task when it is created, moved, assigned, edited, completed or deleted', async () => {
+      const boards = [`groups/${group.id}`, `groups/${otherGroup.id}`]
+      const post = await newTask(steward.id, { groupIds: [group.id, otherGroup.id] })
+      expect(pushed).to.have.members(boards)
+
+      const steps = [
+        () => moveTask(member.id, { postId: post.id, groupId: group.id, taskStatusId: null }).catch(() => {}),
+        async () => moveTask(steward.id, { postId: post.id, groupId: group.id, taskStatusId: (await columnNamed(group.id, 'In progress')).id }),
+        () => assignTask(member.id, { postId: post.id }),
+        () => unassignTask(member.id, { postId: post.id }),
+        () => updatePost(steward.id, { id: post.id, data: { title: 'renamed live', groupIds: [group.id, otherGroup.id] } }),
+        () => fulfillPost(member.id, post.id),
+        () => deletePost(steward.id, post.id)
+      ]
+      for (const [i, step] of steps.entries()) {
+        pushed = []
+        await step()
+        // The first step is refused (no such column), so nothing is announced
+        if (i === 0) expect(pushed).to.deep.equal([])
+        else expect(pushed, `step ${i}`).to.have.members(boards)
+      }
+    })
+
+    it('tells the board when its columns change', async () => {
+      const board = await factories.group().save()
+      await assignAdministrator(steward, board)
+      const column = await createTaskStatus(steward.id, { groupId: board.id, name: 'Live' })
+      expect(pushed).to.deep.equal([`groups/${board.id}`])
+      pushed = []
+      await updateTaskStatus(steward.id, { id: column.id, order: 0 })
+      expect(pushed).to.deep.equal([`groups/${board.id}`])
+      pushed = []
+      await deleteTaskStatus(steward.id, { id: column.id })
+      expect(pushed).to.deep.equal([`groups/${board.id}`])
     })
   })
 })
