@@ -10,8 +10,9 @@ import {
   updateTaskStatus as updateStatus
 } from '../../models/task/statuses'
 
-// Task mutations: working on tasks (move, assign) is open to anyone in the task's groups;
-// changing a board's columns needs Manage Content or Administration in the group.
+// Task mutations: working on tasks (assign, complete) is open to anyone in the task's groups;
+// moving a card on a board needs membership of that board's group; changing a board's columns
+// needs Manage Content or Administration in the group.
 
 async function findTask (userId, postId) {
   const post = postId && await Post.find(postId)
@@ -82,8 +83,16 @@ export async function setTaskDone (userId, { postId, done }) {
   return { success: true }
 }
 
+/**
+ * Moving a card on a board needs membership of that board's group: a task's column is per
+ * board, and each group's members see and arrange only their own board. Whether the task is
+ * done is shared, so completing it still moves it on every board.
+ */
 export async function moveTask (userId, { postId, groupId, taskStatusId, index }) {
   const post = await findTask(userId, postId)
+  if (!groupId || !(await GroupMembership.hasActiveMembership(userId, groupId))) {
+    throw new GraphQLError('Only members of this group can move tasks on its board')
+  }
   await move({ post, groupId, statusId: taskStatusId, index, actorId: userId })
   Post.afterRelatedMutation(post.id, { changeContext: 'completion' })
   // Every board the task is on: moving into or out of done completes or reopens it on all of them

@@ -41,11 +41,23 @@ export async function notifyTaskAssigned ({ post, userIds, actorId, groupId, tra
 /**
  * Tells a task's assignees and creator (but not the person who moved it) that it changed
  * column. A move soon after an earlier one updates that notification instead of adding another.
+ * A column is per board, so only members of the board's group are told; `skipReaderIds` leaves
+ * out people already told about this change on another board. Returns who was told.
  */
-export async function notifyTaskStatusChanged ({ post, status, actorId, groupId, transacting }) {
+export async function notifyTaskStatusChanged ({ post, status, actorId, groupId, transacting, skipReaderIds = [] }) {
   const assignees = idsOf((await post.members().fetch({ transacting })).models)
-  const readers = uniq([...assignees, String(post.get('user_id'))]).filter(id => id && id !== String(actorId))
-  if (readers.length === 0) return
+  const skip = new Set(skipReaderIds.map(String))
+  const candidates = uniq([...assignees, String(post.get('user_id'))]).filter(id => id && id !== String(actorId) && !skip.has(id))
+  const group = await firstGroupId(post, groupId || status.get('group_id'), transacting)
+  if (candidates.length === 0 || !group) return []
+  const memberQuery = bookshelf.knex('group_memberships')
+    .where({ group_id: group, active: true })
+    .whereIn('user_id', candidates)
+    .select('user_id')
+  if (transacting) memberQuery.transacting(transacting)
+  const members = new Set((await memberQuery).map(r => String(r.user_id)))
+  const readers = candidates.filter(id => members.has(id))
+  if (readers.length === 0) return []
 
   const meta = { statusName: status.get('name'), statusCategory: status.get('category') }
   const since = new Date(Date.now() - STATUS_CHANGE_COLLAPSE_MINUTES * 60 * 1000)
@@ -67,8 +79,7 @@ export async function notifyTaskStatusChanged ({ post, status, actorId, groupId,
 
   const alreadyTold = new Set(recent.map(row => String(row.reader_id)))
   const fresh = readers.filter(id => !alreadyTold.has(id))
-  if (fresh.length === 0) return
-  const group = await firstGroupId(post, groupId, transacting)
+  if (fresh.length === 0) return readers
   await Activity.saveForReasons(fresh.map(readerId => ({
     reader_id: readerId,
     actor_id: actorId,
@@ -77,6 +88,7 @@ export async function notifyTaskStatusChanged ({ post, status, actorId, groupId,
     reasons: [Activity.Reason.TaskStatusChanged],
     meta
   })), transacting)
+  return readers
 }
 
 /**

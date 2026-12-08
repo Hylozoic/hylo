@@ -221,6 +221,92 @@ describe('tasks', () => {
     })
   })
 
+  describe('a task shared by two groups', () => {
+    // Done or not is shared by every board the task is on; its column is per board, and
+    // moving a card on a board needs membership of that board's group
+    let boardA, boardB, onlyB, post
+
+    const asUser = async (user, document) => {
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: user.id, destroy: () => {} }
+      req.user = user
+      const { executionResult } = await createRequestHandler().inject({ document, serverContext: { req, res: factories.mock.response() } })
+      expect(executionResult.errors).to.not.exist
+      return executionResult.data
+    }
+
+    before(async () => {
+      boardA = await factories.group({ visibility: Group.Visibility.PUBLIC }).save()
+      boardB = await factories.group().save()
+      await assignAdministrator(steward, boardA)
+      await assignAdministrator(steward, boardB)
+      onlyB = await factories.user().save()
+      await onlyB.joinGroup(boardB)
+    })
+
+    beforeEach(async () => {
+      post = await newTask(steward.id, { title: 'shared', groupIds: [boardA.id, boardB.id], memberIds: [onlyB.id] })
+    })
+
+    it('lets a member of one group move the card only on that group\'s board', async () => {
+      const doingA = await columnNamed(boardA.id, 'In progress')
+      const doingB = await columnNamed(boardB.id, 'In progress')
+      await expect(moveTask(onlyB.id, { postId: post.id, groupId: boardA.id, taskStatusId: doingA.id }))
+        .to.be.rejectedWith(/Only members of this group/)
+      expect((await placementIn(post.id, boardA.id)).taskStatusId).to.equal(String((await columns(boardA.id))[0].id))
+
+      await moveTask(onlyB.id, { postId: post.id, groupId: boardB.id, taskStatusId: doingB.id })
+      expect((await placementIn(post.id, boardB.id)).taskStatusId).to.equal(String(doingB.id))
+    })
+
+    it('shows a member only their own groups\' columns for the task', async () => {
+      const columnA = (await columns(boardA.id))[0]
+      const data = await asUser(onlyB, `{
+        post(id: "${post.id}") { taskPlacements { groupId taskStatusId } }
+        group(id: "${boardA.id}") {
+          taskStatus(id: "${columnA.id}") { id tasksTotal tasks { id } }
+          taskStatuses { tasksTotal tasks { id } }
+        }
+      }`)
+      expect(data.post.taskPlacements.map(p => p.groupId)).to.deep.equal([String(boardB.id)])
+      expect(data.group.taskStatus).to.include({ tasksTotal: 0 })
+      expect(data.group.taskStatus.tasks).to.deep.equal([])
+      expect(data.group.taskStatuses.every(s => s.tasksTotal === 0 && s.tasks.length === 0)).to.equal(true)
+
+      // A member of both sees both
+      const both = await asUser(steward, `{ post(id: "${post.id}") { taskPlacements { groupId } } }`)
+      expect(both.post.taskPlacements.map(p => p.groupId)).to.have.members([String(boardA.id), String(boardB.id)])
+    })
+
+    it('still lets a member of either group complete it, which moves it on every board', async () => {
+      expect(await fulfillPost(onlyB.id, post.id)).to.deep.equal({ success: true })
+      const doneA = (await columns(boardA.id)).find(s => s.get('category') === 'done')
+      const doneB = (await columns(boardB.id)).find(s => s.get('category') === 'done')
+      expect((await placementIn(post.id, boardA.id)).taskStatusId).to.equal(String(doneA.id))
+      expect((await placementIn(post.id, boardB.id)).taskStatusId).to.equal(String(doneB.id))
+    })
+
+    it('tells people about a column change only on boards they belong to', async () => {
+      const statusChanges = async readerId =>
+        (await bookshelf.knex('activities').where({ post_id: post.id, reader_id: readerId }).orderBy('id'))
+          .filter(a => a.meta.reasons.includes('taskStatusChanged'))
+
+      // Moving it between columns on A's board isn't news on B's board
+      await moveTask(steward.id, { postId: post.id, groupId: boardA.id, taskStatusId: (await columnNamed(boardA.id, 'In progress')).id })
+      expect(await statusChanges(onlyB.id)).to.have.length(0)
+
+      // Completing it on A moves it on B too, so the assignee hears about it, as on B's board
+      await moveTask(steward.id, { postId: post.id, groupId: boardA.id, taskStatusId: (await columnNamed(boardA.id, 'Complete')).id })
+      const told = await statusChanges(onlyB.id)
+      expect(told).to.have.length(1)
+      expect(String(told[0].group_id)).to.equal(String(boardB.id))
+      expect(told[0].meta.statusCategory).to.equal('done')
+    })
+  })
+
   describe('fulfillPost / unfulfillPost on a task', () => {
     it('lets any group member complete and reopen it, and moves it on all of its boards', async () => {
       const post = await newTask(steward.id, { title: 'switch', groupIds: [group.id, otherGroup.id] })
