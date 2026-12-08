@@ -3,6 +3,7 @@ import {
   ACCEPT_GROUP_RELATIONSHIP_INVITE,
   ACCEPT_JOIN_REQUEST,
   ADD_PROPOSAL_VOTE_PENDING,
+  ASSIGN_TASK,
   CANCEL_GROUP_RELATIONSHIP_INVITE,
   CANCEL_JOIN_REQUEST,
   CLEAR_MODERATION_ACTION_PENDING,
@@ -76,7 +77,8 @@ import {
   MARK_VIEW_AS_READ_PENDING,
   MARK_GROUP_AS_READ_PENDING,
   UPDATE_SPACE_PENDING,
-  CONVERT_GROUP_TO_SPACE_PENDING
+  CONVERT_GROUP_TO_SPACE_PENDING,
+  UNASSIGN_TASK
 } from 'store/constants'
 import {
   UPDATE_ALL_MEMBERSHIP_SETTINGS_PENDING,
@@ -1020,6 +1022,14 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
         }
       })
       clearCacheFor(Post, meta.eventId)
+      break
+    }
+
+    // The Assign picker's response replaced the task's members (see taskActions); only the
+    // members join changed, which the post's cached selectors don't notice by themselves
+    case ASSIGN_TASK:
+    case UNASSIGN_TASK: {
+      if (meta?.postId) clearCacheFor(Post, meta.postId)
       break
     }
 

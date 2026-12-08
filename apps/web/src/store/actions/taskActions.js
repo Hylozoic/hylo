@@ -168,7 +168,8 @@ export function assignTask ({ postId, userId }) {
       }`,
       variables: { postId, userId }
     },
-    meta: { postId, extractModel: 'Post' }
+    // Replace the post's members rather than add to them
+    meta: { postId, extractModel: { modelName: 'Post', getRoot: data => data.assignTask, append: false } }
   }
 }
 
@@ -184,7 +185,7 @@ export function unassignTask ({ postId, userId }) {
       }`,
       variables: { postId, userId }
     },
-    meta: { postId, extractModel: 'Post' }
+    meta: { postId, extractModel: { modelName: 'Post', getRoot: data => data.unassignTask, append: false } }
   }
 }
 
