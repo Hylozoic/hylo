@@ -112,7 +112,7 @@ function ContrastWarning ({ issue }) {
           text: issue.text,
           surface: issue.surface,
           ratio: issue.ratio,
-          min: MIN_CONTRAST_RATIO
+          min: issue.min || MIN_CONTRAST_RATIO
         })}
       </span>
     </p>
