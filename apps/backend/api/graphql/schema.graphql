@@ -2893,10 +2893,10 @@ type TaskStatus {
   # Position of the column on the board, starting at 0
   order: Int
   # The tasks in this column that the viewer can see, in board order (top first).
-  # assigneeId limits them to tasks that person is on
-  tasks(first: Int, offset: Int, assigneeId: ID): [Post]
-  # How many tasks are in this column (that the viewer can see)
-  tasksTotal(assigneeId: ID): Int
+  # assigneeId limits them to tasks that person is on; search to tasks whose title, details or creator's name contain it
+  tasks(assigneeId: ID, first: Int, offset: Int, search: String): [Post]
+  # How many tasks are in this column (that the viewer can see), with the same assigneeId and search as tasks
+  tasksTotal(assigneeId: ID, search: String): Int
 }
 
 # A Topic object represnts a tag on a post

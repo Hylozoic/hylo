@@ -134,9 +134,9 @@ export default function makeModels (userId, isAdmin, apiClient) {
   // The ids of a column's tasks this user can see. postFilter joins groups_posts, which gives
   // a task posted to several groups one row per group; selecting ids into a subquery keeps
   // each task once, so the column's paging and tasksTotal count every task a single time.
-  const visibleTaskIds = (statusId, assigneeId) =>
+  const visibleTaskIds = (statusId, { assigneeId, search }) =>
     postFilter(userId, isAdmin)(Post.query(q => {
-      TaskStatus.tasksQuery(q, statusId, { assigneeId, ordered: false })
+      TaskStatus.tasksQuery(q, statusId, { assigneeId, ordered: false, search })
       q.select('posts.id')
     })).query()
 
@@ -1952,15 +1952,15 @@ export default function makeModels (userId, isAdmin, apiClient) {
       ],
       relations: ['group'],
       getters: {
-        tasks: (status, { first = 100, offset = 0, assigneeId }) =>
+        tasks: (status, { first = 100, offset = 0, assigneeId, search }) =>
           Post.query(q => {
-            q.whereIn('posts.id', visibleTaskIds(status.id, assigneeId))
+            q.whereIn('posts.id', visibleTaskIds(status.id, { assigneeId, search }))
             TaskStatus.tasksQuery(q, status.id, { assigneeId })
             q.limit(Math.max(1, Math.min(first, 500))).offset(Math.max(0, offset))
           }).fetchAll().then(result => result.models),
-        tasksTotal: (status, { assigneeId }) =>
+        tasksTotal: (status, { assigneeId, search }) =>
           Post.query(q => {
-            q.whereIn('posts.id', visibleTaskIds(status.id, assigneeId))
+            q.whereIn('posts.id', visibleTaskIds(status.id, { assigneeId, search }))
           }).count().then(Number)
       }
     },

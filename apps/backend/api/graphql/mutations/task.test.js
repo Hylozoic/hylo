@@ -651,6 +651,40 @@ describe('tasks', () => {
       const all = await query(`{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasks { title } } } }`)
       expect(all.tasks.map(t => t.title)).to.deep.equal(titles)
     })
+
+    it('searches a column by title, details and creator name, and counts only the matches', async () => {
+      const creator = await factories.user({ name: 'Ozymandias Quill' }).save()
+      await creator.joinGroup(group)
+      const column = await createTaskStatus(steward.id, { groupId: group.id, name: 'Searchable' })
+      await newTask(steward.id, { title: 'Paint the fence', taskStatusId: column.id })
+      await newTask(steward.id, { title: 'Water plants', details: '<p>the FENCE side too</p>', taskStatusId: column.id })
+      await newTask(creator.id, { title: 'Buy bread', taskStatusId: column.id })
+      await newTask(steward.id, { title: '100% done', taskStatusId: column.id })
+
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: member.id, destroy: () => {} }
+      req.user = member
+      const search = async term => {
+        const arg = JSON.stringify(term)
+        const { executionResult } = await createRequestHandler().inject({
+          document: `{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasksTotal(search: ${arg}) tasks(search: ${arg}) { title } } } }`,
+          serverContext: { req, res: factories.mock.response() }
+        })
+        expect(executionResult.errors).to.not.exist
+        const { tasksTotal, tasks } = executionResult.data.group.taskStatus
+        return { total: tasksTotal, titles: tasks.map(t => t.title) }
+      }
+
+      expect(await search('fence')).to.deep.equal({ total: 2, titles: ['Paint the fence', 'Water plants'] })
+      expect(await search('ozymandias')).to.deep.equal({ total: 1, titles: ['Buy bread'] })
+      // % is matched as itself, not as a wildcard
+      expect(await search('100%')).to.deep.equal({ total: 1, titles: ['100% done'] })
+      expect((await search('   ')).total).to.equal(4)
+      expect(await search('nothing like this')).to.deep.equal({ total: 0, titles: [] })
+    })
   })
 
   describe('columns', () => {
