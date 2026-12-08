@@ -24,7 +24,7 @@ import {
 import { LOCATION_DISPLAY_PRECISION } from '../../lib/constants'
 import { parseAcceptedPostTypes } from '../models/post/validatePostData'
 import { canEditPost } from '../models/post/postEditPermissions'
-import { placementsForPost } from '../models/task/placement'
+import { boardGroupIdsForMember, placementsForPost } from '../models/task/placement'
 import { listBlockingSpaces } from '../models/space/convertChatSpaceToDiscussion'
 import InvitationService from '../services/InvitationService'
 import HyloProService from '../services/HyloProService'
@@ -136,6 +136,22 @@ function parsePostNoticeData (post) {
 }
 
 export default function makeModels (userId, isAdmin, apiClient) {
+  // The ids of a column's tasks this user can see. postFilter joins groups_posts, which gives
+  // a task posted to several groups one row per group; selecting ids into a subquery keeps
+  // each task once, so the column's paging and tasksTotal count every task a single time.
+  const visibleTaskIds = (statusId, { assigneeId, search }) =>
+    postFilter(userId, isAdmin)(Post.query(q => {
+      TaskStatus.tasksQuery(q, statusId, { assigneeId, ordered: false, search })
+      q.select('posts.id')
+    })).query()
+
+  // Where a task sits on a board (its column) is per board, and only members of the board's
+  // group see that board's tasks, as with moving them (mutations/task.js)
+  const canSeeBoard = async groupId => {
+    if (isAdmin) return true
+    return !!userId && GroupMembership.hasActiveMembership(userId, groupId)
+  }
+
   const nonAdminFilter = makeFilterToggle(!isAdmin)
 
   // XXX: for now give super API users more access, in the future track which groups each client can access
@@ -836,7 +852,14 @@ export default function makeModels (userId, isAdmin, apiClient) {
           }
         },
         savedAt: p => p.savedAtForUser(userId),
-        taskPlacements: p => p.isTask() ? placementsForPost(p.id) : [],
+        // A task's column is per board: show only the boards of groups the viewer belongs to
+        taskPlacements: async p => {
+          if (!p.isTask()) return []
+          const placements = await placementsForPost(p.id)
+          if (isAdmin) return placements
+          const memberOf = await boardGroupIdsForMember(userId, placements.map(pl => pl.groupId))
+          return placements.filter(pl => memberOf.has(pl.groupId))
+        },
         tokensAllocated: async p => {
           if (!userId) return null
           const postUser = await PostUser.find(p.get('id'), userId)
@@ -2019,15 +2042,21 @@ export default function makeModels (userId, isAdmin, apiClient) {
       ],
       relations: ['group'],
       getters: {
-        tasks: (status, { first = 100, offset = 0, assigneeId }) =>
-          postFilter(userId, isAdmin)(Post.query(q => {
+        // A column's tasks are only shown to members of the board's group
+        tasks: async (status, { first = 100, offset = 0, assigneeId, search }) => {
+          if (!(await canSeeBoard(status.get('group_id')))) return []
+          return Post.query(q => {
+            q.whereIn('posts.id', visibleTaskIds(status.id, { assigneeId, search }))
             TaskStatus.tasksQuery(q, status.id, { assigneeId })
             q.limit(Math.max(1, Math.min(first, 500))).offset(Math.max(0, offset))
-          })).fetchAll().then(result => result.models),
-        tasksTotal: (status, { assigneeId }) =>
-          postFilter(userId, isAdmin)(Post.query(q => {
-            TaskStatus.tasksQuery(q, status.id, { assigneeId, ordered: false })
-          })).count().then(Number)
+          }).fetchAll().then(result => result.models)
+        },
+        tasksTotal: async (status, { assigneeId, search }) => {
+          if (!(await canSeeBoard(status.get('group_id')))) return 0
+          return Post.query(q => {
+            q.whereIn('posts.id', visibleTaskIds(status.id, { assigneeId, search }))
+          }).count().then(Number)
+        }
       }
     },
 

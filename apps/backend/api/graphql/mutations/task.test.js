@@ -3,7 +3,7 @@ import setup from '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { assignAdministrator } from '../../../test/setup/roleHelpers'
 import { spyify, unspyify } from '../../../test/setup/helpers'
-import { createPost, updatePost } from './post'
+import { createPost, deletePost, fulfillPost, unfulfillPost, updatePost } from './post'
 import { createSpace } from './spaces'
 import {
   assignTask,
@@ -13,6 +13,7 @@ import {
   unassignTask,
   updateTaskStatus
 } from './task'
+import { pushTaskBoardUpdated } from '../../models/task/liveUpdates'
 import { placementsForPost } from '../../models/task/placement'
 import { sendTaskDueReminders } from '../../models/task/notifications'
 import { createRequestHandler } from '../index'
@@ -217,6 +218,125 @@ describe('tasks', () => {
         .to.be.rejectedWith(/permission/)
       await expect(moveTask(steward.id, { postId: post.id, groupId: group.id, taskStatusId: otherDone.id }))
         .to.be.rejectedWith(/not on this board/)
+    })
+  })
+
+  describe('a task shared by two groups', () => {
+    // Done or not is shared by every board the task is on; its column is per board, and
+    // moving a card on a board needs membership of that board's group
+    let boardA, boardB, onlyB, post
+
+    const asUser = async (user, document) => {
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: user.id, destroy: () => {} }
+      req.user = user
+      const { executionResult } = await createRequestHandler().inject({ document, serverContext: { req, res: factories.mock.response() } })
+      expect(executionResult.errors).to.not.exist
+      return executionResult.data
+    }
+
+    before(async () => {
+      boardA = await factories.group({ visibility: Group.Visibility.PUBLIC }).save()
+      boardB = await factories.group().save()
+      await assignAdministrator(steward, boardA)
+      await assignAdministrator(steward, boardB)
+      onlyB = await factories.user().save()
+      await onlyB.joinGroup(boardB)
+    })
+
+    beforeEach(async () => {
+      post = await newTask(steward.id, { title: 'shared', groupIds: [boardA.id, boardB.id], memberIds: [onlyB.id] })
+    })
+
+    it('lets a member of one group move the card only on that group\'s board', async () => {
+      const doingA = await columnNamed(boardA.id, 'In progress')
+      const doingB = await columnNamed(boardB.id, 'In progress')
+      await expect(moveTask(onlyB.id, { postId: post.id, groupId: boardA.id, taskStatusId: doingA.id }))
+        .to.be.rejectedWith(/Only members of this group/)
+      expect((await placementIn(post.id, boardA.id)).taskStatusId).to.equal(String((await columns(boardA.id))[0].id))
+
+      await moveTask(onlyB.id, { postId: post.id, groupId: boardB.id, taskStatusId: doingB.id })
+      expect((await placementIn(post.id, boardB.id)).taskStatusId).to.equal(String(doingB.id))
+    })
+
+    it('shows a member only their own groups\' columns for the task', async () => {
+      const columnA = (await columns(boardA.id))[0]
+      const data = await asUser(onlyB, `{
+        post(id: "${post.id}") { taskPlacements { groupId taskStatusId } }
+        group(id: "${boardA.id}") {
+          taskStatus(id: "${columnA.id}") { id tasksTotal tasks { id } }
+          taskStatuses { tasksTotal tasks { id } }
+        }
+      }`)
+      expect(data.post.taskPlacements.map(p => p.groupId)).to.deep.equal([String(boardB.id)])
+      expect(data.group.taskStatus).to.include({ tasksTotal: 0 })
+      expect(data.group.taskStatus.tasks).to.deep.equal([])
+      expect(data.group.taskStatuses.every(s => s.tasksTotal === 0 && s.tasks.length === 0)).to.equal(true)
+
+      // A member of both sees both
+      const both = await asUser(steward, `{ post(id: "${post.id}") { taskPlacements { groupId } } }`)
+      expect(both.post.taskPlacements.map(p => p.groupId)).to.have.members([String(boardA.id), String(boardB.id)])
+    })
+
+    it('still lets a member of either group complete it, which moves it on every board', async () => {
+      expect(await fulfillPost(onlyB.id, post.id)).to.deep.equal({ success: true })
+      const doneA = (await columns(boardA.id)).find(s => s.get('category') === 'done')
+      const doneB = (await columns(boardB.id)).find(s => s.get('category') === 'done')
+      expect((await placementIn(post.id, boardA.id)).taskStatusId).to.equal(String(doneA.id))
+      expect((await placementIn(post.id, boardB.id)).taskStatusId).to.equal(String(doneB.id))
+    })
+
+    it('tells people about a column change only on boards they belong to', async () => {
+      const statusChanges = async readerId =>
+        (await bookshelf.knex('activities').where({ post_id: post.id, reader_id: readerId }).orderBy('id'))
+          .filter(a => a.meta.reasons.includes('taskStatusChanged'))
+
+      // Moving it between columns on A's board isn't news on B's board
+      await moveTask(steward.id, { postId: post.id, groupId: boardA.id, taskStatusId: (await columnNamed(boardA.id, 'In progress')).id })
+      expect(await statusChanges(onlyB.id)).to.have.length(0)
+
+      // Completing it on A moves it on B too, so the assignee hears about it, as on B's board
+      await moveTask(steward.id, { postId: post.id, groupId: boardA.id, taskStatusId: (await columnNamed(boardA.id, 'Complete')).id })
+      const told = await statusChanges(onlyB.id)
+      expect(told).to.have.length(1)
+      expect(String(told[0].group_id)).to.equal(String(boardB.id))
+      expect(told[0].meta.statusCategory).to.equal('done')
+    })
+  })
+
+  describe('fulfillPost / unfulfillPost on a task', () => {
+    it('lets any group member complete and reopen it, and moves it on all of its boards', async () => {
+      const post = await newTask(steward.id, { title: 'switch', groupIds: [group.id, otherGroup.id] })
+      const done = await columnNamed(group.id, 'Complete')
+      const otherColumns = await columns(otherGroup.id)
+      const otherDone = otherColumns.find(s => s.get('category') === 'done')
+
+      // The post's fulfil switch, used by a member who didn't create the task
+      expect(await fulfillPost(member.id, post.id)).to.deep.equal({ success: true })
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.exist
+      expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(String(done.id))
+      expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherDone.id))
+      expect((await columnOrder(done.id))[0]).to.equal('switch')
+      expect(await eventTypes(post.id, group.id)).to.deep.equal(['created', 'completed'])
+
+      // Again: nothing changes and nothing is logged
+      await fulfillPost(member.id, post.id)
+      expect(await eventTypes(post.id, group.id)).to.deep.equal(['created', 'completed'])
+
+      await unfulfillPost(member.id, post.id)
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.not.exist
+      expect((await placementIn(post.id, group.id)).taskStatusId).to.equal(String((await columns(group.id))[0].id))
+      expect((await placementIn(post.id, otherGroup.id)).taskStatusId).to.equal(String(otherColumns[0].id))
+      expect(await eventTypes(post.id, otherGroup.id)).to.deep.equal(['created', 'completed', 'reopened'])
+    })
+
+    it('rejects people outside the task\'s groups', async () => {
+      const post = await newTask(steward.id)
+      await expect(fulfillPost(outsider.id, post.id)).to.be.rejectedWith(/permission/)
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.not.exist
     })
   })
 
@@ -582,6 +702,76 @@ describe('tasks', () => {
       expect(statuses.map(s => s.category)).to.include.members(['todo', 'active', 'done'])
       expect(statuses.map(s => s.order)).to.deep.equal(statuses.map((s, i) => i))
     })
+
+    it('counts and pages a task posted to several groups once', async () => {
+      // Each task here is on two boards the viewer is in, so the visibility join finds two
+      // groups_posts rows for it. A column must still count it once and page past it once.
+      const viewer = await factories.user().save()
+      await viewer.joinGroup(group)
+      await viewer.joinGroup(otherGroup)
+      const column = await createTaskStatus(steward.id, { groupId: group.id, name: 'Shared' })
+      const titles = ['shared one', 'shared two', 'shared three']
+      for (const title of titles) {
+        await newTask(steward.id, { title, taskStatusId: column.id, groupIds: [group.id, otherGroup.id] })
+      }
+
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: viewer.id, destroy: () => {} }
+      req.user = viewer
+      const query = async document => {
+        const { executionResult } = await createRequestHandler().inject({ document, serverContext: { req, res: factories.mock.response() } })
+        expect(executionResult.errors).to.not.exist
+        return executionResult.data.group.taskStatus
+      }
+
+      const first = await query(`{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasksTotal tasks(first: 2) { title } } } }`)
+      expect(first.tasksTotal).to.equal(3)
+      expect(first.tasks.map(t => t.title)).to.deep.equal(['shared one', 'shared two'])
+
+      const next = await query(`{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasksTotal tasks(first: 2, offset: 2) { title } } } }`)
+      expect(next.tasksTotal).to.equal(3)
+      expect(next.tasks.map(t => t.title)).to.deep.equal(['shared three'])
+
+      const all = await query(`{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasks { title } } } }`)
+      expect(all.tasks.map(t => t.title)).to.deep.equal(titles)
+    })
+
+    it('searches a column by title, details and creator name, and counts only the matches', async () => {
+      const creator = await factories.user({ name: 'Ozymandias Quill' }).save()
+      await creator.joinGroup(group)
+      const column = await createTaskStatus(steward.id, { groupId: group.id, name: 'Searchable' })
+      await newTask(steward.id, { title: 'Paint the fence', taskStatusId: column.id })
+      await newTask(steward.id, { title: 'Water plants', details: '<p>the FENCE side too</p>', taskStatusId: column.id })
+      await newTask(creator.id, { title: 'Buy bread', taskStatusId: column.id })
+      await newTask(steward.id, { title: '100% done', taskStatusId: column.id })
+
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: member.id, destroy: () => {} }
+      req.user = member
+      const search = async term => {
+        const arg = JSON.stringify(term)
+        const { executionResult } = await createRequestHandler().inject({
+          document: `{ group(id: "${group.id}") { taskStatus(id: "${column.id}") { tasksTotal(search: ${arg}) tasks(search: ${arg}) { title } } } }`,
+          serverContext: { req, res: factories.mock.response() }
+        })
+        expect(executionResult.errors).to.not.exist
+        const { tasksTotal, tasks } = executionResult.data.group.taskStatus
+        return { total: tasksTotal, titles: tasks.map(t => t.title) }
+      }
+
+      expect(await search('fence')).to.deep.equal({ total: 2, titles: ['Paint the fence', 'Water plants'] })
+      expect(await search('ozymandias')).to.deep.equal({ total: 1, titles: ['Buy bread'] })
+      // % is matched as itself, not as a wildcard
+      expect(await search('100%')).to.deep.equal({ total: 1, titles: ['100% done'] })
+      expect((await search('   ')).total).to.equal(4)
+      expect(await search('nothing like this')).to.deep.equal({ total: 0, titles: [] })
+    })
   })
 
   describe('columns', () => {
@@ -635,6 +825,70 @@ describe('tasks', () => {
       expect(await columnOrder(todo.id)).to.deep.equal(['shipped'])
       const task = await Post.where({ name: 'shipped' }).fetch()
       expect(task.get('fulfilled_at')).to.not.exist
+    })
+  })
+
+  describe('live updates', () => {
+    let pushed
+
+    // pushToSockets logs each push as "pushToSockets: <room>, <messageType>"
+    beforeEach(() => {
+      pushed = []
+      spyify(sails.log, 'info', message => {
+        const match = String(message).match(/pushToSockets: (\S+), taskBoardUpdated/)
+        if (match) pushed.push(match[1])
+      })
+    })
+
+    afterEach(() => unspyify(sails.log, 'info'))
+
+    it('announces a space\'s board in the space\'s room and its parent group\'s room', async () => {
+      const space = await factories.group({ type: 'space', parent_id: group.id }).save()
+      const result = await pushTaskBoardUpdated({ groupIds: [space.id, group.id, space.id], postId: 7, actorId: member.id })
+      expect(result.map(r => [r.room, r.messageType])).to.have.deep.members([
+        [`groups/${space.id}`, 'taskBoardUpdated'],
+        [`groups/${group.id}`, 'taskBoardUpdated'],
+        [`groups/${group.id}`, 'taskBoardUpdated']
+      ])
+      expect(result.find(r => r.room === `groups/${space.id}`).payload)
+        .to.deep.equal({ groupId: String(space.id), postId: '7', actorId: String(member.id) })
+      expect(await pushTaskBoardUpdated({ groupIds: [] })).to.deep.equal([])
+    })
+
+    it('tells every board of a task when it is created, moved, assigned, edited, completed or deleted', async () => {
+      const boards = [`groups/${group.id}`, `groups/${otherGroup.id}`]
+      const post = await newTask(steward.id, { groupIds: [group.id, otherGroup.id] })
+      expect(pushed).to.have.members(boards)
+
+      const steps = [
+        () => moveTask(member.id, { postId: post.id, groupId: group.id, taskStatusId: null }).catch(() => {}),
+        async () => moveTask(steward.id, { postId: post.id, groupId: group.id, taskStatusId: (await columnNamed(group.id, 'In progress')).id }),
+        () => assignTask(member.id, { postId: post.id }),
+        () => unassignTask(member.id, { postId: post.id }),
+        () => updatePost(steward.id, { id: post.id, data: { title: 'renamed live', groupIds: [group.id, otherGroup.id] } }),
+        () => fulfillPost(member.id, post.id),
+        () => deletePost(steward.id, post.id)
+      ]
+      for (const [i, step] of steps.entries()) {
+        pushed = []
+        await step()
+        // The first step is refused (no such column), so nothing is announced
+        if (i === 0) expect(pushed).to.deep.equal([])
+        else expect(pushed, `step ${i}`).to.have.members(boards)
+      }
+    })
+
+    it('tells the board when its columns change', async () => {
+      const board = await factories.group().save()
+      await assignAdministrator(steward, board)
+      const column = await createTaskStatus(steward.id, { groupId: board.id, name: 'Live' })
+      expect(pushed).to.deep.equal([`groups/${board.id}`])
+      pushed = []
+      await updateTaskStatus(steward.id, { id: column.id, order: 0 })
+      expect(pushed).to.deep.equal([`groups/${board.id}`])
+      pushed = []
+      await deleteTaskStatus(steward.id, { id: column.id })
+      expect(pushed).to.deep.equal([`groups/${board.id}`])
     })
   })
 })

@@ -2664,7 +2664,7 @@ type Post {
   savedAt: Date
   # When this post "starts". Used for events, resources, projects, requests and offers right now
   startTime: Date
-  # Tasks only: the column and position of this task on the board of each group it is posted to
+  # Tasks only: the column and position of this task on the board of each group it is posted to that the viewer is a member of
   taskPlacements: [TaskPlacement]
   # The timezone of the post
   timezone: String
@@ -2954,11 +2954,11 @@ type TaskStatus {
   name: String
   # Position of the column on the board, starting at 0
   order: Int
-  # The tasks in this column that the viewer can see, in board order (top first).
-  # assigneeId limits them to tasks that person is on
-  tasks(first: Int, offset: Int, assigneeId: ID): [Post]
-  # How many tasks are in this column (that the viewer can see)
-  tasksTotal(assigneeId: ID): Int
+  # The tasks in this column that the viewer can see, in board order (top first). Empty unless the viewer is a member of the board's group.
+  # assigneeId limits them to tasks that person is on; search to tasks whose title, details or creator's name contain it
+  tasks(assigneeId: ID, first: Int, offset: Int, search: String): [Post]
+  # How many tasks are in this column (that the viewer can see), with the same assigneeId and search as tasks. 0 unless the viewer is a member of the board's group
+  tasksTotal(assigneeId: ID, search: String): Int
 }
 
 # A Topic object represnts a tag on a post
@@ -4049,6 +4049,7 @@ type Mutation {
   messageGroupStewards(groupId: ID): ID
   # Move a task to a column on one group's board. index is its place among the column's other tasks (0 = top, omitted = bottom).
   # Moving into or out of a 'done' column completes or reopens the task (fulfilledAt), and moves it into or out of done on its other boards
+  # Needs membership of that board's group
   moveTask(postId: ID, groupId: ID, taskStatusId: ID, index: Int): Post
   # Pin a post to a View. Only a group moderator can call this. Toggles if already pinned. Max 3 per view.
   pinPost(postId: ID, viewId: ID): GenericResult

@@ -12,6 +12,8 @@ const validMessageTypes = [
   'newNotification',
   'newPost',
   'openJoinRequestCountUpdated',
+  // An open Tasks board reloads (see api/models/task/liveUpdates.js)
+  'taskBoardUpdated',
   // Room presence (see RoomPresence service)
   'memberPresent',
   'memberAway'

@@ -1,4 +1,6 @@
-import { defaultProjectColumns, projectColumnsForCreate, projectColumnsValid, projectSpaceViewTypes } from './ProjectColumnsFields'
+import React from 'react'
+import { render, screen } from 'util/testing/reactTestingLibraryExtended'
+import ProjectColumnsFields, { defaultProjectColumns, projectColumnsForCreate, projectColumnsValid, projectSpaceViewTypes } from './ProjectColumnsFields'
 
 const t = key => key
 
@@ -29,5 +31,18 @@ describe('project space views', () => {
     expect(projectSpaceViewTypes(['chat', 'tasks', 'members'])).toEqual(['tasks', 'chat', 'members'])
     expect(projectSpaceViewTypes(['chat', 'members'])).toEqual(['tasks', 'chat', 'members'])
     expect(projectSpaceViewTypes(undefined)).toEqual(['tasks'])
+  })
+})
+
+describe('ProjectColumnsFields', () => {
+  it('gives each status selector a fixed width of its own, so the column name keeps its room', () => {
+    render(<ProjectColumnsFields columns={defaultProjectColumns(t)} onChange={jest.fn()} />)
+    const selects = screen.getAllByTestId('project-column-category')
+    expect(selects).toHaveLength(3)
+    selects.forEach(select => {
+      expect(select).toHaveClass('appearance-none', 'truncate')
+      expect(select.parentElement).toHaveClass('shrink-0', 'w-36', 'sm:w-44')
+    })
+    screen.getAllByTestId('project-column-name').forEach(input => expect(input).toHaveClass('flex-1', 'min-w-0'))
   })
 })

@@ -1241,6 +1241,90 @@ describe('graphql request handler', () => {
     })
   })
 
+  describe('public posts outside the Commons', () => {
+    let token, commonsPost, spacePost, linkPost, privatePost, closedSpace, hiddenPosts
+
+    const run = async (document, session = req.session) => {
+      req.session = session
+      const { executionResult } = await handler.inject({ document, serverContext: { req, res } })
+      expect(executionResult.errors).to.not.be.ok
+      return executionResult.data
+    }
+    const publicStreamIds = async session => (await run(`{
+      posts(context: "public", first: 1000) { items { id } }
+    }`, session)).posts.items.map(p => p.id)
+    const searchIds = async () => (await run(`{
+      search(term: "${token}", type: "post", first: 50) { items { content { ... on Post { id } } } }
+    }`)).search.items.map(i => i.content.id)
+
+    before(async () => {
+      token = `zzcommons${randomUUID().replace(/-/g, '')}0`
+      const commons = await factories.group({ allow_in_public: true }).save()
+      const commonsSpace = await factories.group({ type: 'space', parent_id: commons.id, allow_in_public: false }).save()
+      const closed = await factories.group({ allow_in_public: false }).save()
+      closedSpace = await factories.group({ type: 'space', parent_id: closed.id, allow_in_public: false }).save()
+      const author = await factories.user().save()
+      const makePost = async (inGroup, isPublic, alsoIn) => {
+        const p = await factories.post({ type: Post.Type.DISCUSSION, name: `${token} post`, user_id: author.id, is_public: isPublic }).save()
+        await inGroup.posts().attach(p)
+        if (alsoIn) await alsoIn.posts().attach(p)
+        return p
+      }
+      commonsPost = await makePost(commons, true)
+      spacePost = await makePost(commonsSpace, true)
+      linkPost = await makePost(closedSpace, true)
+      privatePost = await makePost(closed, false)
+      // Public posts in hidden groups and spaces, as made before they were refused
+      const hidden = { visibility: Group.Visibility.HIDDEN }
+      const hiddenCommons = await factories.group({ allow_in_public: true, ...hidden }).save()
+      const hiddenSpace = await factories.group({ type: 'space', parent_id: commons.id, ...hidden }).save()
+      const spaceOfHidden = await factories.group({ type: 'space', parent_id: hiddenCommons.id }).save()
+      hiddenPosts = [
+        await makePost(hiddenCommons, true),
+        await makePost(hiddenSpace, true),
+        await makePost(spaceOfHidden, true),
+        await makePost(commons, true, hiddenSpace)
+      ]
+      await FullTextSearch.dropView()
+      await FullTextSearch.createView()
+    })
+
+    it('lists only public posts in the Commons (or its spaces) in the public stream and map', async () => {
+      for (const session of [req.session, {}]) {
+        const ids = await publicStreamIds(session)
+        expect(ids).to.include(String(commonsPost.id))
+        expect(ids).to.include(String(spacePost.id))
+        expect(ids).not.to.include(String(linkPost.id))
+        expect(ids).not.to.include(String(privatePost.id))
+      }
+    })
+
+    it('never lists a public post in a hidden group or space, even one that is also in the Commons', async () => {
+      for (const session of [req.session, {}]) {
+        const ids = await publicStreamIds(session)
+        for (const post of hiddenPosts) expect(ids).not.to.include(String(post.id))
+      }
+    })
+
+    it('lets anyone with the link open a public post outside the Commons', async () => {
+      const data = await run(`{ post(id: "${linkPost.id}") { id } }`, {})
+      expect(data.post).to.deep.equal({ id: String(linkPost.id) })
+      const hidden = await run(`{ post(id: "${privatePost.id}") { id } }`, {})
+      expect(hidden.post).to.equal(null)
+    })
+
+    it('finds a public post outside the Commons in search only for members of its groups', async () => {
+      expect(await searchIds()).to.have.members([String(commonsPost.id), String(spacePost.id)])
+
+      await closedSpace.addMembers([user.id])
+      try {
+        expect(await searchIds()).to.include(String(linkPost.id))
+      } finally {
+        await closedSpace.removeMembers([user.id])
+      }
+    })
+  })
+
   describe('search', () => {
     let searchTitle
 

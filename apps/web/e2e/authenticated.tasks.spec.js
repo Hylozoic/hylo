@@ -45,25 +45,32 @@ test('create a task, move it with the status chip, and take it', async ({ page }
   const detailChip = page.getByTestId('task-status-chip').last()
   await expect(detailChip).toBeVisible(uiTimeout)
   await detailChip.click()
+  // The board's columns (three by default; the board test below may add one meanwhile)
   const options = page.getByTestId('task-status-option')
-  await expect(options).toHaveCount(4, uiTimeout)
-  await expect(options.nth(1)).toHaveText(/In progress/)
-  await expect(options.nth(3)).toBeVisible(uiTimeout)
-  await options.nth(1).click()
+  await expect(options.filter({ hasText: 'Complete' })).toBeVisible(uiTimeout)
+  await options.filter({ hasText: 'In progress' }).click()
   await expect(page.getByTestId('task-status-chip').last()).toHaveText(/In progress/, uiTimeout)
 
-  // Take the task, then step off it
-  const takeButton = page.getByTestId('task-take-button')
-  await expect(takeButton).toHaveText(/I’ll take this/, uiTimeout)
-  await takeButton.click()
-  await expect(takeButton).toHaveText(/Step off/, uiTimeout)
+  // Assign yourself ("Me", at the top of the Assign picker), then take yourself off again
+  const assignButton = page.getByTestId('task-assign-button')
+  const meOption = page.getByTestId('task-assign-option').first()
+  await expect(assignButton).toHaveText(/Assign/, uiTimeout)
+  await assignButton.click()
+  await expect(meOption).toHaveText('Me', uiTimeout)
+  await expect(meOption).toHaveAttribute('aria-pressed', 'false')
+  await meOption.click()
+  await expect(page.getByTestId('task-assign-picker')).toBeHidden(uiTimeout)
+  await assignButton.click()
+  await expect(meOption).toHaveAttribute('aria-pressed', 'true', uiTimeout)
   await screenshot(page, 'tasks-post-page')
-  await takeButton.click()
-  await expect(takeButton).toHaveText(/I’ll take this/, uiTimeout)
+  await meOption.click()
+  await assignButton.click()
+  await expect(meOption).toHaveAttribute('aria-pressed', 'false', uiTimeout)
+  await page.keyboard.press('Escape')
 
   // Completing it from the menu marks the task done everywhere
   await page.getByTestId('task-status-chip').last().click()
-  await page.getByTestId('task-status-option').nth(3).click()
+  await page.getByTestId('task-status-option').filter({ hasText: 'Complete' }).click()
   await expect(page.getByTestId('task-status-chip').last()).toHaveText(/Complete/, uiTimeout)
 
   // Back on the stream, the day's task activity is collated into one summary card
@@ -156,11 +163,10 @@ test('kanban board: add tasks, drag one to another column, complete one, and edi
   await expect(column('In progress').locator(`[data-task-title="${first}"]`)).toBeVisible(uiTimeout)
   await expect(column('Complete').locator(`[data-task-title="${second}"]`)).toBeVisible(uiTimeout)
 
-  // A steward can add a column (it lands before "Complete") and rename it
+  // A steward can add a column (it lands before "Complete"); it opens with its name ready to type
   await board.getByTestId('task-board-add-column').click()
-  await expect(column('New column')).toBeVisible(uiTimeout)
-  await column('New column').getByTestId('task-column-name').dblclick()
   const nameInput = board.getByTestId('task-column-name-input')
+  await expect(nameInput).toBeFocused(uiTimeout)
   const renamed = `Blocked ${stamp}`
   await nameInput.fill(renamed)
   await nameInput.press('Enter')

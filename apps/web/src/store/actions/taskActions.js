@@ -1,15 +1,18 @@
 import {
+  ASSIGN_TASK,
   CONVERT_PROJECT_TO_SPACE,
   CREATE_TASK,
   CREATE_TASK_STATUS,
   DELETE_TASK_STATUS,
+  FETCH_TASK_ASSIGN_CANDIDATES,
   FETCH_TASK_BOARD,
   FETCH_TASK_COLUMN_PAGE,
   FETCH_TASK_EVENTS,
+  FETCH_TASK_PLACEMENTS,
   FETCH_TASK_STATUSES,
   JOIN_PROJECT,
-  LEAVE_PROJECT,
   MOVE_TASK,
+  UNASSIGN_TASK,
   UPDATE_TASK_STATUS
 } from 'store/constants'
 
@@ -77,6 +80,28 @@ export function fetchTaskEvents (groupId, sinceDaysAgo = 1) {
   }
 }
 
+/**
+ * Reloads a task's done state and where it sits on each board, after something other than a
+ * move changed them (the post's fulfil switch).
+ */
+export function fetchTaskPlacements (postId) {
+  return {
+    type: FETCH_TASK_PLACEMENTS,
+    graphql: {
+      query: `query FetchTaskPlacements ($id: ID) {
+        post (id: $id) {
+          ${taskStatusFields}
+        }
+      }`,
+      variables: { id: postId }
+    },
+    meta: {
+      postId,
+      extractModel: 'Post'
+    }
+  }
+}
+
 /** Moves a task to a column on one group's board. Omit index to put it at the bottom. */
 export function moveTask ({ postId, groupId, taskStatusId, index }) {
   return {
@@ -115,19 +140,71 @@ export function takeTask (postId) {
   }
 }
 
-/** Takes the current user off a task ("Step off"). */
-export function stepOffTask (postId) {
+// The post's Assign picker: assigning or unassigning anyone returns the task's members,
+// which replace the post's members in the store
+
+const taskMemberFields = `
+  id
+  members {
+    total
+    hasMore
+    items {
+      id
+      name
+      avatarUrl
+    }
+  }
+`
+
+/** Puts someone on a task: yourself when userId is omitted. They must be in one of the task's groups. */
+export function assignTask ({ postId, userId }) {
   return {
-    type: LEAVE_PROJECT,
+    type: ASSIGN_TASK,
     graphql: {
-      query: `mutation UnassignTask ($postId: ID) {
-        unassignTask (postId: $postId) {
-          id
+      query: `mutation AssignTaskTo ($postId: ID, $userId: ID) {
+        assignTask (postId: $postId, userId: $userId) {
+          ${taskMemberFields}
         }
       }`,
-      variables: { postId }
+      variables: { postId, userId }
     },
-    meta: { id: postId }
+    // Replace the post's members rather than add to them
+    meta: { postId, extractModel: { modelName: 'Post', getRoot: data => data.assignTask, append: false } }
+  }
+}
+
+/** Takes someone off a task: yourself when userId is omitted. */
+export function unassignTask ({ postId, userId }) {
+  return {
+    type: UNASSIGN_TASK,
+    graphql: {
+      query: `mutation UnassignTaskFrom ($postId: ID, $userId: ID) {
+        unassignTask (postId: $postId, userId: $userId) {
+          ${taskMemberFields}
+        }
+      }`,
+      variables: { postId, userId }
+    },
+    meta: { postId, extractModel: { modelName: 'Post', getRoot: data => data.unassignTask, append: false } }
+  }
+}
+
+/** People who can be put on a task: members of its groups whose name starts with autocomplete. */
+export function fetchTaskAssignCandidates ({ groupIds, autocomplete }) {
+  return {
+    type: FETCH_TASK_ASSIGN_CANDIDATES,
+    graphql: {
+      query: `query TaskAssignCandidates ($groupIds: [ID], $autocomplete: String) {
+        people (groupIds: $groupIds, autocomplete: $autocomplete, first: 20) {
+          items {
+            id
+            name
+            avatarUrl
+          }
+        }
+      }`,
+      variables: { groupIds, autocomplete: autocomplete || undefined }
+    }
   }
 }
 
@@ -155,12 +232,15 @@ const boardCardFields = `
 /** How many cards a column loads at once. Longer columns show how many more there are. */
 export const BOARD_COLUMN_PAGE_SIZE = 100
 
-/** Loads a group's board: its columns, each with its tasks in order. assigneeId limits it to one person's tasks. */
-export function fetchTaskBoard (groupId, assigneeId) {
+/**
+ * Loads a group's board: its columns, each with its tasks in order. assigneeId limits it to one
+ * person's tasks, and search to tasks whose title, details or creator's name contain it.
+ */
+export function fetchTaskBoard (groupId, { assigneeId, search } = {}) {
   return {
     type: FETCH_TASK_BOARD,
     graphql: {
-      query: `query FetchTaskBoard ($id: ID, $first: Int, $assigneeId: ID) {
+      query: `query FetchTaskBoard ($id: ID, $first: Int, $assigneeId: ID, $search: String) {
         group (id: $id) {
           id
           taskStatuses {
@@ -168,14 +248,14 @@ export function fetchTaskBoard (groupId, assigneeId) {
             name
             category
             order
-            tasksTotal (assigneeId: $assigneeId)
-            tasks (first: $first, assigneeId: $assigneeId) {
+            tasksTotal (assigneeId: $assigneeId, search: $search)
+            tasks (first: $first, assigneeId: $assigneeId, search: $search) {
               ${boardCardFields}
             }
           }
         }
       }`,
-      variables: { id: groupId, first: BOARD_COLUMN_PAGE_SIZE, assigneeId: assigneeId || null }
+      variables: { id: groupId, first: BOARD_COLUMN_PAGE_SIZE, assigneeId: assigneeId || null, search: search || null }
     }
   }
 }
@@ -184,23 +264,23 @@ export function fetchTaskBoard (groupId, assigneeId) {
  * Loads the next page of one column ("Load more"): `first` tasks after the first `offset`.
  * Resolves with the column on `payload.data.group.taskStatus`.
  */
-export function fetchTaskColumnPage ({ groupId, taskStatusId, offset, assigneeId }) {
+export function fetchTaskColumnPage ({ groupId, taskStatusId, offset, assigneeId, search }) {
   return {
     type: FETCH_TASK_COLUMN_PAGE,
     graphql: {
-      query: `query FetchTaskColumnPage ($id: ID, $taskStatusId: ID, $first: Int, $offset: Int, $assigneeId: ID) {
+      query: `query FetchTaskColumnPage ($id: ID, $taskStatusId: ID, $first: Int, $offset: Int, $assigneeId: ID, $search: String) {
         group (id: $id) {
           id
           taskStatus (id: $taskStatusId) {
             id
-            tasksTotal (assigneeId: $assigneeId)
-            tasks (first: $first, offset: $offset, assigneeId: $assigneeId) {
+            tasksTotal (assigneeId: $assigneeId, search: $search)
+            tasks (first: $first, offset: $offset, assigneeId: $assigneeId, search: $search) {
               ${boardCardFields}
             }
           }
         }
       }`,
-      variables: { id: groupId, taskStatusId, first: BOARD_COLUMN_PAGE_SIZE, offset, assigneeId: assigneeId || null }
+      variables: { id: groupId, taskStatusId, first: BOARD_COLUMN_PAGE_SIZE, offset, assigneeId: assigneeId || null, search: search || null }
     }
   }
 }

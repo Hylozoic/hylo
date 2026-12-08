@@ -80,6 +80,19 @@ export async function placementsForPost (postId, { transacting } = {}) {
   }))
 }
 
+/**
+ * Of these board group ids, the ones the person is an active member of (as strings). Only
+ * they see a task's column on those boards and move it there.
+ */
+export async function boardGroupIdsForMember (userId, groupIds, { transacting } = {}) {
+  if (!userId || groupIds.length === 0) return new Set()
+  const rows = await knexFor('group_memberships', transacting)
+    .where({ user_id: userId, active: true })
+    .whereIn('group_id', groupIds)
+    .select('group_id')
+  return new Set(rows.map(r => String(r.group_id)))
+}
+
 const isDone = status => !!status && status.get('category') === TaskStatus.Category.DONE
 
 /** The column a task lands in on a board it's new to: the first done column if it's done, otherwise the first column that isn't. */
@@ -145,6 +158,19 @@ export async function syncTaskDone (post, done, { exceptGroupId, transacting } =
 }
 
 /**
+ * One status-change notification per person: with the column the task is now in on the first
+ * of its boards whose group the person belongs to.
+ */
+async function notifyOnBoards ({ post, placements, actorId, transacting, skipReaderIds = [] }) {
+  let told = skipReaderIds
+  for (const placement of placements.filter(p => p.taskStatusId)) {
+    const status = await TaskStatus.find(placement.taskStatusId, { transacting })
+    if (!status) continue
+    told = told.concat(await notifyTaskStatusChanged({ post, status, actorId, groupId: placement.groupId, transacting, skipReaderIds: told }))
+  }
+}
+
+/**
  * Moves a task to a column (and a place within it) on one group's board. Moving into or out
  * of a done column completes or reopens the task, which also moves it on its other boards.
  */
@@ -184,15 +210,41 @@ export async function moveTask ({ post, groupId, statusId, index, actorId }) {
           toCategory: status.get('category')
         }
       }, { transacting })
-      await notifyTaskStatusChanged({ post, status, actorId, groupId, transacting })
     }
+    const told = changedColumn ? await notifyTaskStatusChanged({ post, status, actorId, groupId, transacting }) : []
 
     if (changedDone) {
       const type = nowDone ? TaskEvent.Type.COMPLETED : TaskEvent.Type.REOPENED
       const placements = await placementsForPost(post.id, { transacting })
       await TaskEvent.log({ postId: post.id, groupIds: placements.map(p => p.groupId), actorId, type }, { transacting })
+      // It moved on its other boards too: tell the people who only see those
+      await notifyOnBoards({ post, placements, actorId, transacting, skipReaderIds: told })
     }
 
     return post
+  })
+}
+
+/**
+ * Completes or reopens a task from outside the board (the post's own fulfil switch), moving it
+ * on every board the way the board's done toggle does: to the top of the first done column,
+ * or the bottom of the first column that isn't done. Returns whether the done state changed.
+ */
+export async function setTaskDone ({ post, done, actorId }) {
+  if (post.get('type') !== Post.Type.TASK) throw new GraphQLError('This post is not a task')
+
+  return bookshelf.knex.transaction(async transacting => {
+    const changed = await syncTaskDone(post, done, { transacting })
+    if (!changed) return false
+
+    const placements = await placementsForPost(post.id, { transacting })
+    await TaskEvent.log({
+      postId: post.id,
+      groupIds: placements.map(p => p.groupId),
+      actorId,
+      type: done ? TaskEvent.Type.COMPLETED : TaskEvent.Type.REOPENED
+    }, { transacting })
+    await notifyOnBoards({ post, placements, actorId, transacting })
+    return true
   })
 }

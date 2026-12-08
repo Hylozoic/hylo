@@ -152,7 +152,8 @@ const StreamViewControls = ({
 
   if (view === 'events' && viewMode !== 'calendar') {
     sortDropdown = makeFilterDropdown(timeframe, TIMEFRAME_OPTIONS, changeTimeframe, t, null, 'timeframe-filter')
-  } else if (viewMode !== 'calendar') {
+  } else if (viewMode !== 'calendar' && viewMode !== 'kanban') {
+    // The kanban board keeps its own order (each column's card order), so it has no sort
     sortDropdown = makeFilterDropdown(sortBy, defaultSortOptions, changeSort, t, SORT_ICON, 'sort-filter')
   }
 
@@ -178,6 +179,8 @@ const StreamViewControls = ({
   }, [childPostInclusion, location]) // Location is needed to get the updated passed in changeChildPostInclusion callback
 
   const showChildPostToggle = ![CONTEXT_MY, 'all', 'public'].includes(context)
+  // The kanban board shows done tasks in its own done columns, so it has no completed filter
+  const showActivePostsToggle = viewMode !== 'kanban'
 
   return (
     <div className={cn('flex flex-col gap-1 sm:gap-2 items-center w-full', { [classes.searchActive]: searchActive || searchValue, [classes.extend]: searchActive && searchValue })}>
@@ -234,26 +237,30 @@ const StreamViewControls = ({
           )}
         </div>
 
-        <div className={GROUP_CLASS}>
-          <ToolBtn
-            active={activePostsOnly}
-            dataTour='stream-active-toggle'
-            onClick={handleClickActivePostsOnly}
-            tooltip={activePostsOnly ? t('Show both active and completed posts') : t('Hide complete posts, show only active ones')}
-          >
-            <svg {...ico()}><circle cx='12' cy='12' r='9' /><path d='M8.5 12.5l2.5 2.5 4.5-5' /></svg>
-          </ToolBtn>
-          {showChildPostToggle && (
-            <ToolBtn
-              active={childPostInclusion === 'yes'}
-              dataTour='stream-child-toggle'
-              onClick={handleChildPostInclusion}
-              tooltip={childPostInclusion === 'yes' ? t('Hide posts from child groups and spaces you are a member of') : t('Show posts from child groups and spaces you are a member of')}
-            >
-              <svg {...ico()}><rect x='9' y='3' width='6' height='5' rx='1' /><rect x='3' y='16' width='6' height='5' rx='1' /><rect x='15' y='16' width='6' height='5' rx='1' /><path d='M12 8v4M6 16v-2h12v2' /></svg>
-            </ToolBtn>
-          )}
-        </div>
+        {(showActivePostsToggle || showChildPostToggle) && (
+          <div className={GROUP_CLASS}>
+            {showActivePostsToggle && (
+              <ToolBtn
+                active={activePostsOnly}
+                dataTour='stream-active-toggle'
+                onClick={handleClickActivePostsOnly}
+                tooltip={activePostsOnly ? t('Show both active and completed posts') : t('Hide complete posts, show only active ones')}
+              >
+                <svg {...ico()}><circle cx='12' cy='12' r='9' /><path d='M8.5 12.5l2.5 2.5 4.5-5' /></svg>
+              </ToolBtn>
+            )}
+            {showChildPostToggle && (
+              <ToolBtn
+                active={childPostInclusion === 'yes'}
+                dataTour='stream-child-toggle'
+                onClick={handleChildPostInclusion}
+                tooltip={childPostInclusion === 'yes' ? t('Hide posts from child groups and spaces you are a member of') : t('Show posts from child groups and spaces you are a member of')}
+              >
+                <svg {...ico()}><rect x='9' y='3' width='6' height='5' rx='1' /><rect x='3' y='16' width='6' height='5' rx='1' /><rect x='15' y='16' width='6' height='5' rx='1' /><path d='M12 8v4M6 16v-2h12v2' /></svg>
+              </ToolBtn>
+            )}
+          </div>
+        )}
 
         <div className={GROUP_CLASS}>
           <ToolBtn active={searchActive} onClick={handleSearchToggle} tooltip={t('Search posts')}>

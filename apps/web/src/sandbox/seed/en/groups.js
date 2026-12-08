@@ -133,7 +133,7 @@ export function buildGroups () {
       type: null,
       parentId: null,
       memberCount: 8,
-      postCount: 13,
+      postCount: 19,
       visibility: 1,
       accessibility: 1,
       canAccess: true,
@@ -486,7 +486,9 @@ export function buildGroupViews (groups, track, fundingRound) {
       viewItem(sid('view', 'staff-all'), 'all', 'All Activity', 1),
       viewItem(sid('view', 'staff-requests'), 'requests-and-offers', 'Requests & Offers', 2),
       viewItem(sid('view', 'staff-events'), 'events', 'Events', 3, { icon: 'Calendar' }),
-      viewItem(sid('view', 'staff-members'), 'members', 'Members', 4, { icon: 'Users' })
+      // Opens on the kanban board (the Tasks view's default view mode)
+      viewItem(sid('view', 'staff-tasks'), 'tasks', 'Tasks', 4),
+      viewItem(sid('view', 'staff-members'), 'members', 'Members', 5, { icon: 'Users' })
     ]
   }
 }

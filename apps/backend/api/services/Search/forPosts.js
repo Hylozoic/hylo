@@ -68,7 +68,10 @@ export default function forPosts (opts) {
     }
 
     if (opts.onlyPublic) {
+      // The Commons stream and map list only public posts in the Commons. A post
+      // made public outside it is open to anyone with its link, but not listed here
       qb.where('is_public', opts.onlyPublic)
+      qb.whereIn('posts.id', Group.selectPublicPostIdsInCommons())
     }
 
     if (opts.interactedWithBy) {

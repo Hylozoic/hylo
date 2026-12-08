@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDroppable } from '@dnd-kit/core'
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { Check, MoreHorizontal, Plus } from 'lucide-react'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import { Check, GripHorizontal, MoreHorizontal, Plus } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,6 +30,9 @@ const CATEGORY_OPTIONS = [
 
 /** Prefix for a column's droppable id, so it can't collide with a task id. */
 export const COLUMN_DROP_PREFIX = 'column-'
+
+/** Prefix for a column's own sortable id (for reordering columns); must not start with COLUMN_DROP_PREFIX. */
+export const COLUMN_SORT_PREFIX = 'sortcol-'
 
 /** The column's name; people who manage the board can rename it in place. */
 function ColumnTitle ({ column, editing, setEditing, canManage, onRename }) {
@@ -140,17 +144,38 @@ export default function TaskColumn ({
   canDelete,
   canChangeCategory,
   canAdd,
+  canReorder,
+  startEditing,
+  onEditingStarted,
   onRename,
   onSetCategory,
   onDelete,
   onAddTask,
   onLoadMore,
   onOpenTask,
+  onTakeTask,
   onToggleDone
 }) {
   const { t } = useTranslation()
   const [editing, setEditing] = useState(false)
   const { setNodeRef, isOver } = useDroppable({ id: COLUMN_DROP_PREFIX + column.id })
+  // The column itself can be dragged to a new place by its handle (people who manage the board)
+  const {
+    attributes: sortAttributes,
+    listeners: sortListeners,
+    setNodeRef: setSortRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging
+  } = useSortable({ id: COLUMN_SORT_PREFIX + column.id, data: { type: 'column', columnId: column.id }, disabled: !canReorder })
+
+  // A column just added with "Add column" opens with its name ready to type over
+  useEffect(() => {
+    if (!startEditing) return
+    setEditing(true)
+    onEditingStarted?.()
+  }, [startEditing])
   const isDone = column.category === 'done'
   const hiddenCount = Math.max(0, (column.tasksTotal || 0) - column.tasks.length)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -166,10 +191,34 @@ export default function TaskColumn ({
 
   return (
     <div
+      ref={setSortRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
       data-testid='task-column'
       data-column-name={column.name}
-      className='flex flex-col w-[272px] shrink-0 max-h-full rounded-xl bg-foreground/5 border border-foreground/10'
+      className={cn(
+        'group/column relative flex flex-col w-[272px] shrink-0 max-h-full rounded-xl bg-foreground/5 border border-foreground/10',
+        isDragging && 'z-10 opacity-80 shadow-xl'
+      )}
     >
+      {canReorder && (
+        // Shown on hover at the top of the column; not on phones, where the board scrolls sideways instead
+        <button
+          type='button'
+          ref={setActivatorNodeRef}
+          data-testid='task-column-drag-handle'
+          aria-label={t('Drag to move column')}
+          className={cn(
+            'absolute left-1/2 -translate-x-1/2 -top-0.5 h-4 w-10 grid place-items-center rounded-md border-none bg-transparent p-0',
+            'text-foreground/50 hover:text-foreground cursor-grab active:cursor-grabbing touch-none',
+            'opacity-0 group-hover/column:opacity-100 focus-visible:opacity-100 max-sm:hidden',
+            isDragging && 'opacity-100'
+          )}
+          {...sortAttributes}
+          {...sortListeners}
+        >
+          <GripHorizontal className='w-4 h-4' />
+        </button>
+      )}
       <div className='flex items-center gap-2 px-3 pt-2.5 pb-2'>
         <span className={cn('w-2 h-2 rounded-full shrink-0', CATEGORY_DOT[column.category] || CATEGORY_DOT.active)} />
         <ColumnTitle column={column} editing={editing} setEditing={setEditing} canManage={canManage} onRename={onRename} />
@@ -227,6 +276,7 @@ export default function TaskColumn ({
               task={task}
               isDone={isDone}
               onOpen={() => onOpenTask(task)}
+              onTake={onTakeTask && (() => onTakeTask(task))}
               onToggleDone={() => onToggleDone(task)}
             />
           ))}

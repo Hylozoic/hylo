@@ -1,0 +1,140 @@
+import React from 'react'
+import { graphql, HttpResponse } from 'msw'
+import userEvent from '@testing-library/user-event'
+import { getSocket, setSocket } from 'client/websockets'
+import mockGraphqlServer from 'util/testing/mockGraphqlServer'
+import { act, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
+import TaskBoard, { TASK_BOARD_UPDATED } from './TaskBoard'
+
+const group = { id: '5', type: 'group', name: 'Garden' }
+const me = { id: '1', name: 'Me', avatarUrl: '' }
+
+const column = (id, name, category, order, tasks = []) =>
+  ({ id, name, category, order, tasksTotal: tasks.length, tasks })
+const card = (id, title) => ({ id, title, endTime: null, fulfilledAt: null, commentsTotal: 0, creator: { id: '1' }, members: { items: [] } })
+
+describe('TaskBoard', () => {
+  let boardRequests, columns, socketHandlers, realSocket
+
+  beforeEach(() => {
+    boardRequests = []
+    columns = [
+      column('10', 'To do', 'todo', 0, [card('100', 'Weed the beds')]),
+      column('11', 'In progress', 'active', 1),
+      column('12', 'Complete', 'done', 2)
+    ]
+    mockGraphqlServer.use(
+      graphql.query('FetchTaskBoard', ({ variables }) => {
+        boardRequests.push(variables)
+        return HttpResponse.json({ data: { group: { id: group.id, taskStatuses: columns } } })
+      }),
+      graphql.mutation('CreateTaskStatus', ({ variables }) => {
+        const added = column('13', variables.name, 'active', 2)
+        columns = [...columns.slice(0, 2), added, { ...columns[2], order: 3 }]
+        return HttpResponse.json({ data: { createTaskStatus: { id: '13', name: variables.name, category: 'active', order: 2 } } })
+      })
+    )
+    socketHandlers = {}
+    realSocket = getSocket()
+    setSocket({
+      on: (event, handler) => { socketHandlers[event] = handler },
+      off: (event, handler) => { if (socketHandlers[event] === handler) delete socketHandlers[event] },
+      post: jest.fn()
+    })
+  })
+
+  afterEach(() => {
+    setSocket(realSocket)
+    jest.useRealTimers()
+  })
+
+  const renderBoard = (props = {}) =>
+    render(<TaskBoard group={group} routeParams={{ groupSlug: 'garden' }} currentUser={me} canManageColumns {...props} />)
+
+  it('shows a board-shaped skeleton until the columns arrive', async () => {
+    renderBoard()
+    expect(screen.getByTestId('task-board-skeleton')).toBeInTheDocument()
+    expect(await screen.findAllByTestId('task-column')).toHaveLength(3)
+    expect(screen.queryByTestId('task-board-skeleton')).not.toBeInTheDocument()
+  })
+
+  it('asks the server for the tasks matching the search', async () => {
+    renderBoard({ search: ' weed ' })
+    await screen.findAllByTestId('task-column')
+    expect(boardRequests[0]).toMatchObject({ id: '5', search: 'weed' })
+  })
+
+  it('reloads when this board changes elsewhere, and ignores other boards', async () => {
+    renderBoard()
+    await screen.findAllByTestId('task-column')
+    expect(boardRequests).toHaveLength(1)
+
+    columns = [column('10', 'To do', 'todo', 0), column('11', 'In progress', 'active', 1, [card('100', 'Weed the beds')]), columns[2]]
+    act(() => socketHandlers[TASK_BOARD_UPDATED]({ groupId: '99', postId: '100' }))
+    act(() => socketHandlers[TASK_BOARD_UPDATED]({ groupId: '5', postId: '100' }))
+    act(() => socketHandlers[TASK_BOARD_UPDATED]({ groupId: '5', postId: '100' }))
+
+    // Several quick messages make one reload
+    await waitFor(() => expect(boardRequests).toHaveLength(2))
+    await waitFor(() => {
+      const inProgress = screen.getAllByTestId('task-column')[1]
+      expect(inProgress).toHaveTextContent('Weed the beds')
+    })
+    await new Promise(resolve => setTimeout(resolve, 600))
+    expect(boardRequests).toHaveLength(2)
+  })
+
+  it('keeps a rename made while a reload was on its way, and loads again after saving', async () => {
+    let release
+    mockGraphqlServer.use(
+      graphql.query('FetchTaskBoard', async ({ variables }) => {
+        boardRequests.push(variables)
+        const answer = { data: { group: { id: group.id, taskStatuses: columns } } }
+        if (boardRequests.length === 2) await new Promise(resolve => { release = resolve })
+        return HttpResponse.json(answer)
+      }),
+      graphql.mutation('UpdateTaskStatus', ({ variables }) => {
+        columns = columns.map(c => c.id === variables.id ? { ...c, name: variables.name } : c)
+        return HttpResponse.json({ data: { updateTaskStatus: { id: variables.id, name: variables.name, category: 'todo', order: 0 } } })
+      })
+    )
+    renderBoard()
+    await screen.findAllByTestId('task-column')
+
+    // Someone else changes the board; the reload is held back while this user renames a column
+    act(() => socketHandlers[TASK_BOARD_UPDATED]({ groupId: '5', postId: '100' }))
+    await waitFor(() => expect(release).toBeDefined())
+    await userEvent.dblClick(screen.getAllByText('To do')[0])
+    const input = await screen.findByTestId('task-column-name-input')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Doing now{Enter}')
+    await waitFor(() => expect(columns[0].name).toBe('Doing now'))
+
+    // The held reload answers with the old name: it is dropped, and a fresh one follows
+    release()
+    await waitFor(() => expect(boardRequests).toHaveLength(3))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(screen.getAllByTestId('task-column')[0]).toHaveAttribute('data-column-name', 'Doing now')
+  })
+
+  it('opens a new column with its name ready to type', async () => {
+    renderBoard()
+    await screen.findAllByTestId('task-column')
+    await userEvent.click(screen.getByTestId('task-board-add-column'))
+
+    const input = await screen.findByTestId('task-column-name-input')
+    expect(input).toHaveValue('New column')
+    expect(input).toHaveFocus()
+    expect(screen.getAllByTestId('task-column')).toHaveLength(4)
+  })
+
+  it('offers a drag handle on each column only to people who manage the board', async () => {
+    const { unmount } = renderBoard()
+    expect(await screen.findAllByTestId('task-column-drag-handle')).toHaveLength(3)
+    unmount()
+
+    renderBoard({ canManageColumns: false })
+    await screen.findAllByTestId('task-column')
+    expect(screen.queryByTestId('task-column-drag-handle')).not.toBeInTheDocument()
+  })
+})

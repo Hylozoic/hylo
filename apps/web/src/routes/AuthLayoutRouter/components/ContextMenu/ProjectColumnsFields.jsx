@@ -1,6 +1,6 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Plus, X } from 'lucide-react'
+import { ChevronDown, Plus, X } from 'lucide-react'
 
 import { INPUT_CLASS } from 'components/ui/form-field'
 import { cn } from 'util/index'
@@ -92,18 +92,23 @@ export default function ProjectColumnsFields ({ columns, onChange }) {
               placeholder={t('Column name')}
               onChange={event => update(column.key, { name: event.target.value })}
             />
-            <select
-              data-testid='project-column-category'
-              aria-label={t('Counts as')}
-              className={cn(INPUT_CLASS, 'w-auto shrink-0')}
-              value={column.category}
-              disabled={isLastDone}
-              onChange={event => update(column.key, { category: event.target.value })}
-            >
-              {CATEGORY_OPTIONS.map(option => (
-                <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
-              ))}
-            </select>
+            {/* A fixed width with room for our own chevron, so the longest label ("Not started",
+                and its translations) never runs into the arrow or the row's edge */}
+            <div className='relative shrink-0 w-36 sm:w-44'>
+              <select
+                data-testid='project-column-category'
+                aria-label={t('Counts as')}
+                className={cn(INPUT_CLASS, 'appearance-none pr-8 truncate cursor-pointer disabled:cursor-default disabled:opacity-60')}
+                value={column.category}
+                disabled={isLastDone}
+                onChange={event => update(column.key, { category: event.target.value })}
+              >
+                {CATEGORY_OPTIONS.map(option => (
+                  <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+                ))}
+              </select>
+              <ChevronDown className='pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground/60' />
+            </div>
             <button
               type='button'
               data-testid='project-column-remove'

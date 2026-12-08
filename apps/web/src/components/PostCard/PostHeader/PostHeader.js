@@ -36,6 +36,7 @@ import useCurrentPinnableView from 'hooks/useCurrentPinnableView'
 import { displayNameForView } from '@hylo/presenters/GroupViewPresenter'
 import { useEffectiveGroupSlug, useGroupRouteOpts } from 'contexts/SpaceGroupContext'
 import pinPostAction from 'store/actions/pinPost'
+import { fetchTaskPlacements } from 'store/actions/taskActions'
 import { followPost as followPostAction, unfollowPost as unfollowPostAction } from 'store/actions/followPost'
 import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
 import { cn } from 'util/index'
@@ -237,23 +238,33 @@ function PostHeader (props) {
     onRemovePost?.(id)
   }, [canModerate, id, groupSlug, dispatch, closeUrl, onRemovePost])
 
-  const fulfillPost = useCallback(() => {
-    if (!canCompletePost) return
+  // A task is completed by anyone who can work on it, as on its board. Completing or reopening
+  // it moves it to a done (or not done) column, so its status is reloaded afterwards.
+  const isTask = type === 'task'
+  const canFulfill = isTask ? canEdit && !!currentUser : canCompletePost
+  const refreshTask = useCallback(() => {
+    if (isTask) dispatch(fetchTaskPlacements(id))
+  }, [isTask, id, dispatch])
+
+  const fulfillPost = useCallback(async () => {
+    if (!canFulfill) return
     if (fulfillPostProp) {
       fulfillPostProp(id)
     } else {
-      dispatch(fulfillPostAction(id))
+      await dispatch(fulfillPostAction(id))
+      refreshTask()
     }
-  }, [canCompletePost, fulfillPostProp, id, dispatch])
+  }, [canFulfill, fulfillPostProp, id, dispatch, refreshTask])
 
-  const unfulfillPost = useCallback(() => {
-    if (!canCompletePost) return
+  const unfulfillPost = useCallback(async () => {
+    if (!canFulfill) return
     if (unfulfillPostProp) {
       unfulfillPostProp(id)
     } else {
-      dispatch(unfulfillPostAction(id))
+      await dispatch(unfulfillPostAction(id))
+      refreshTask()
     }
-  }, [canCompletePost, unfulfillPostProp, id, dispatch])
+  }, [canFulfill, unfulfillPostProp, id, dispatch, refreshTask])
 
   const savePost = useCallback(() => {
     if (savePostProp) {
@@ -395,8 +406,8 @@ function PostHeader (props) {
   const typesWithTimes = ['action', 'offer', 'request', 'resource', 'project', 'task', 'proposal']
   const canHaveTimes = typesWithTimes.includes(type)
 
-  // Tasks are completed by moving them to a done column (see TaskStatusChip), not with the completion checkbox
-  const typesWithCompletion = ['offer', 'request', 'resource', 'project', 'proposal']
+  // A task can also be completed by moving it to a done column (see TaskStatusChip)
+  const typesWithCompletion = ['offer', 'request', 'resource', 'project', 'proposal', 'task']
   const canBeCompleted = typesWithCompletion.includes(type) && (type !== 'proposal' || (proposalStatus === PROPOSAL_STATUS_COMPLETED || proposalStatus === PROPOSAL_STATUS_CASUAL))
   const actualEndTime = fulfilledAt && fulfilledAt < endTime ? fulfilledAt : endTime
 
@@ -528,13 +539,13 @@ function PostHeader (props) {
           </div>
         )}
       </div>
-      {canBeCompleted && canCompletePost && expanded && (
+      {canBeCompleted && canFulfill && expanded && (
         <PostCompletion
           type={type}
           startTime={startTime}
           endTime={endTime}
           isFulfilled={!!fulfilledAt}
-          isModerator={canCompleteAsModerator}
+          isModerator={!isTask && canCompleteAsModerator}
           fulfillPost={fulfillPost}
           unfulfillPost={unfulfillPost}
         />

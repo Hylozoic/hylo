@@ -44,6 +44,20 @@ export function moveTaskOnBoard (columns, taskId, toColumnId, toIndex) {
 }
 
 /**
+ * Returns the columns with one column moved to `toIndex` (clamped to the board), each column's
+ * `order` renumbered to its new place. Unknown columns leave the board unchanged.
+ */
+export function moveColumnOnBoard (columns, columnId, toIndex) {
+  const from = columns.findIndex(column => column.id === columnId)
+  if (from < 0) return columns
+  const at = Math.max(0, Math.min(toIndex, columns.length - 1))
+  if (at === from) return columns
+  const rest = columns.filter(column => column.id !== columnId)
+  const moved = [...rest.slice(0, at), columns[from], ...rest.slice(at)]
+  return moved.map((column, order) => column.order === order ? column : { ...column, order })
+}
+
+/**
  * How many of a column's cards come from its loaded pages, i.e. the offset of the next page.
  * Cards added while the column wasn't fully loaded sit at the very bottom on the server, after
  * the cards not loaded yet, so they are left out (they carry `addedBelow`).
@@ -67,6 +81,22 @@ export function appendColumnPage (columns, columnId, { tasks = [], tasksTotal } 
       ...column,
       tasks: [...loaded, ...fresh, ...below],
       tasksTotal: tasksTotal ?? column.tasksTotal
+    }
+  })
+}
+
+/** Returns the columns with `person` added to one task's assignees (once). */
+export function assignOnBoard (columns, taskId, person) {
+  return columns.map(column => {
+    if (!column.tasks.some(task => task.id === taskId)) return column
+    return {
+      ...column,
+      tasks: column.tasks.map(task => {
+        if (task.id !== taskId) return task
+        const items = task.members?.items || []
+        if (items.some(member => String(member.id) === String(person.id))) return task
+        return { ...task, members: { ...task.members, items: [...items, person] } }
+      })
     }
   })
 }

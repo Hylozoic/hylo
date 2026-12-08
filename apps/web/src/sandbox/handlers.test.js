@@ -5,17 +5,21 @@ import { handleGraphql } from './handlers'
 import { ME_ID } from './seed/en/people'
 import { MAIN_GROUP_ID, MAIN_ADMINISTRATOR_ROLE_ID, MAIN_MODERATOR_ROLE_ID, SIMPLE_GROUP_ID, STAFF_GROUP_ID } from './seed/en/groups'
 import { MAIN_GROUP_SLUG, SIMPLE_GROUP_SLUG } from './seed/constants'
+import { fulfillPost, unfulfillPost } from 'components/PostCard/PostHeader/PostHeader.store'
 import {
+  assignTask,
   createTask,
   createTaskStatus,
   deleteTaskStatus,
+  fetchTaskAssignCandidates,
   fetchTaskBoard,
   fetchTaskColumnPage,
   fetchTaskEvents,
+  fetchTaskPlacements,
   fetchTaskStatuses,
   moveTask,
-  stepOffTask,
   takeTask,
+  unassignTask,
   updateTaskStatus
 } from 'store/actions/taskActions'
 
@@ -482,7 +486,7 @@ describe('sandbox GraphQL handlers', () => {
   describe('tasks', () => {
     // Run one of the app's own task actions against the sandbox
     const run = action => handleGraphql(action.graphql, seed)
-    const board = (groupId = SIMPLE_GROUP_ID, assigneeId) => run(fetchTaskBoard(groupId, assigneeId)).data.group.taskStatuses
+    const board = (groupId = SIMPLE_GROUP_ID, assigneeId, search) => run(fetchTaskBoard(groupId, { assigneeId, search })).data.group.taskStatuses
     const titles = column => column.tasks.map(task => task.title)
 
     it('seeds no project posts or projects views', () => {
@@ -505,21 +509,50 @@ describe('sandbox GraphQL handlers', () => {
       expect(columns[2].tasks[0].fulfilledAt).toBeTruthy()
       expect(columns[1].tasks[0].members.items.length).toBe(1)
 
-      const seededTasks = Object.values(seed.posts.byId).filter(post => post.type === 'task')
+      const seededTasks = Object.values(seed.posts.byId).filter(post => post.type === 'task' && post.taskPlacements[0].groupId === SIMPLE_GROUP_ID)
       expect(columns.flatMap(c => c.tasks).length).toBe(seededTasks.length)
     })
 
+    it('searches the board by title, and counts only the matches', () => {
+      const columns = board(SIMPLE_GROUP_ID, undefined, 'TWILIGHT')
+      expect(titles(columns[0])).toEqual(['Oakland Twilight Markets'])
+      expect(titles(columns[1])).toEqual(['Print flyers for the Twilight Markets'])
+      expect(columns.map(c => c.tasksTotal)).toEqual([1, 1, 0])
+    })
+
+    it('has an example board in Worker Co-op Staff, on its Tasks view', () => {
+      const columns = board(STAFF_GROUP_ID)
+      expect(columns.map(c => c.tasksTotal)).toEqual([2, 2, 2])
+      expect(titles(columns[1])).toEqual(['Reconcile the October books', 'Restock the studio cupboard'])
+      expect(seed.groupViews[STAFF_GROUP_ID].find(view => view.type === 'tasks')).toBeTruthy()
+    })
+
     it('gives every seeded task the status of the column it is in', () => {
-      const statuses = run(fetchTaskStatuses(SIMPLE_GROUP_ID)).data.group.taskStatuses
       for (const post of Object.values(seed.posts.byId).filter(p => p.type === 'task')) {
         const [placement] = post.taskPlacements
+        const statuses = run(fetchTaskStatuses(placement.groupId)).data.group.taskStatuses
         const status = statuses.find(s => s.id === placement.taskStatusId)
         expect(status).toBeTruthy()
-        expect(placement.groupId).toBe(SIMPLE_GROUP_ID)
+        expect([SIMPLE_GROUP_ID, STAFF_GROUP_ID]).toContain(placement.groupId)
         expect(placement.statusName).toBe(status.name)
         expect(placement.statusCategory).toBe(status.category)
         expect(Boolean(post.fulfilledAt)).toBe(status.category === 'done')
       }
+    })
+
+    it('completes and reopens a task from its post, moving it on the board', () => {
+      const task = board(STAFF_GROUP_ID)[0].tasks[0]
+      run(fulfillPost(task.id))
+      let columns = board(STAFF_GROUP_ID)
+      expect(titles(columns[2])[0]).toBe(task.title)
+      const placed = run(fetchTaskPlacements(task.id)).data.post
+      expect(placed.fulfilledAt).toBeTruthy()
+      expect(placed.taskPlacements[0].statusCategory).toBe('done')
+
+      run(unfulfillPost(task.id))
+      columns = board(STAFF_GROUP_ID)
+      expect(titles(columns[0]).slice(-1)).toEqual([task.title])
+      expect(run(fetchTaskPlacements(task.id)).data.post.fulfilledAt).toBeFalsy()
     })
 
     it('pages one column for "Load more"', () => {
@@ -615,12 +648,18 @@ describe('sandbox GraphQL handlers', () => {
       expect(titles(board()[0]).pop()).toBe('From the post editor')
     })
 
-    it('takes a task and steps off it', () => {
+    it('takes a task with the board\'s plus, and assigns and unassigns people with the Assign picker', () => {
       const task = board()[0].tasks[0]
       run(takeTask(task.id))
       expect(titles(board(SIMPLE_GROUP_ID, ME_ID)[0])).toEqual([task.title])
-      run(stepOffTask(task.id))
+      const unassigned = run(unassignTask({ postId: task.id, userId: ME_ID })).data.unassignTask
+      expect(unassigned.members.items).toEqual([])
       expect(board(SIMPLE_GROUP_ID, ME_ID)[0].tasks).toEqual([])
+
+      const candidates = run(fetchTaskAssignCandidates({ groupIds: [SIMPLE_GROUP_ID] })).data.people.items
+      const someone = candidates.find(person => String(person.id) !== String(ME_ID))
+      const assigned = run(assignTask({ postId: task.id, userId: someone.id })).data.assignTask
+      expect(assigned.members.items.map(person => person.id)).toEqual([someone.id])
     })
 
     it('adds, renames, recategorises and reorders columns', () => {

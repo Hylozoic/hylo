@@ -1,4 +1,4 @@
-import { appendColumnPage, boardProgress, columnPageOffset, dueInfo, isProjectSpace, locateTask, moveTaskOnBoard, toggleDoneTarget } from './boardState'
+import { appendColumnPage, assignOnBoard, boardProgress, columnPageOffset, dueInfo, isProjectSpace, locateTask, moveColumnOnBoard, moveTaskOnBoard, toggleDoneTarget } from './boardState'
 
 const task = id => ({ id: String(id), title: `Task ${id}` })
 const board = () => [
@@ -109,5 +109,41 @@ describe('paging a column', () => {
     const next = moveTaskOnBoard(partial(), '9', 'todo', 0)
     expect(ids(next, 'todo')).toEqual(['9', '1', '2'])
     expect(columnPageOffset(next[0])).toBe(3)
+  })
+})
+
+describe('assignOnBoard', () => {
+  const me = { id: '7', name: 'Me', avatarUrl: 'me.png' }
+
+  it('adds the person to the task\'s assignees, once', () => {
+    const next = assignOnBoard(board(), '2', me)
+    const card = next[0].tasks.find(t => t.id === '2')
+    expect(card.members.items).toEqual([me])
+    expect(assignOnBoard(next, '2', me)[0].tasks.find(t => t.id === '2').members.items).toEqual([me])
+  })
+
+  it('leaves the other cards and columns as they were', () => {
+    const columns = board()
+    const next = assignOnBoard(columns, '2', me)
+    expect(next[1]).toBe(columns[1])
+    expect(next[0].tasks[0]).toBe(columns[0].tasks[0])
+    expect(columns[0].tasks[1].members).toBeUndefined()
+  })
+})
+
+describe('moveColumnOnBoard', () => {
+  const board = () => ['a', 'b', 'c', 'd'].map((id, order) => ({ id, order, tasks: [] }))
+  const ids = columns => columns.map(c => `${c.id}${c.order}`).join(' ')
+
+  it('moves a column left or right and renumbers the order', () => {
+    expect(ids(moveColumnOnBoard(board(), 'c', 0))).toBe('c0 a1 b2 d3')
+    expect(ids(moveColumnOnBoard(board(), 'a', 2))).toBe('b0 c1 a2 d3')
+  })
+
+  it('clamps the index to the board and ignores unknown columns or no-op moves', () => {
+    expect(ids(moveColumnOnBoard(board(), 'b', 99))).toBe('a0 c1 d2 b3')
+    const columns = board()
+    expect(moveColumnOnBoard(columns, 'zz', 1)).toBe(columns)
+    expect(moveColumnOnBoard(columns, 'b', 1)).toBe(columns)
   })
 })
