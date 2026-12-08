@@ -1,6 +1,6 @@
 import React from 'react'
-import { PRO_PLUS_UPLOAD_LIMIT_BYTES, PRO_UPLOAD_LIMIT_BYTES } from '@hylo/shared'
 import { toast } from 'sonner'
+import { PRO_PLUS_UPLOAD_LIMIT_BYTES, PRO_UPLOAD_LIMIT_BYTES } from '@hylo/shared'
 import { filestackPicker } from 'client/filestack'
 import orm from 'store/models'
 import { AllTheProviders, fireEvent, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
@@ -16,8 +16,15 @@ jest.mock('sonner', () => ({ toast: { error: jest.fn() } }))
 
 jest.mock('client/filestack', () => ({
   ...jest.requireActual('client/filestack'),
-  filestackPicker: jest.fn(() => ({ open: jest.fn() }))
+  filestackPicker: jest.fn()
 }))
+
+// What fetchJSON rejects with when /noo/upload doesn't return a 200
+function uploadError (status, body) {
+  const error = new Error(body)
+  error.response = { status, body }
+  return error
+}
 
 function stateWithGroups () {
   const session = orm.mutableSession(orm.getEmptyState())
@@ -27,48 +34,48 @@ function stateWithGroups () {
   return { orm: session.state }
 }
 
-const renderButton = props => render(
-  <UploadAttachmentButton type='post' id='new' attachmentType='file' onSuccess={() => {}} {...props} />,
-  {},
-  AllTheProviders(stateWithGroups())
-)
+function clickUpload (props = {}) {
+  render(
+    <UploadAttachmentButton type='post' id='new' attachmentType='file' onSuccess={jest.fn()} {...props} />,
+    {},
+    AllTheProviders(stateWithGroups())
+  )
+  fireEvent.click(screen.getByTestId('upload-attachment-button'))
+}
 
 describe('UploadAttachmentButton', () => {
   beforeEach(() => {
-    filestackPicker.mockClear()
     mockDispatch.mockReset()
     toast.error.mockClear()
+    filestackPicker.mockReset()
+    filestackPicker.mockImplementation(() => ({ open: jest.fn() }))
   })
 
-  describe('upload limit', () => {
+  describe('upload size limit', () => {
     it('opens the picker with the free limit for a group without Hylo Pro', () => {
-      renderButton({ groupIds: ['2'] })
-      fireEvent.click(screen.getByTestId('upload-attachment-button'))
+      clickUpload({ groupIds: ['2'] })
       expect(filestackPicker).toHaveBeenCalledWith(expect.objectContaining({ attachmentType: 'file', maxSize: 52428800 }))
     })
 
     it('opens the picker with the Pro limit for a group with largerUploads', () => {
-      renderButton({ groupIds: ['1'] })
-      fireEvent.click(screen.getByTestId('upload-attachment-button'))
+      clickUpload({ groupIds: ['1'] })
       expect(filestackPicker).toHaveBeenCalledWith(expect.objectContaining({ maxSize: PRO_UPLOAD_LIMIT_BYTES }))
     })
 
     it('opens the picker with the Pro Plus limit for a group with higherUploadLimits', () => {
-      renderButton({ groupIds: ['3'] })
-      fireEvent.click(screen.getByTestId('upload-attachment-button'))
+      clickUpload({ groupIds: ['3'] })
       expect(filestackPicker).toHaveBeenCalledWith(expect.objectContaining({ maxSize: PRO_PLUS_UPLOAD_LIMIT_BYTES }))
     })
 
     it('uses the free limit with no groups (a direct message)', () => {
-      renderButton()
-      fireEvent.click(screen.getByTestId('upload-attachment-button'))
+      clickUpload()
       expect(filestackPicker).toHaveBeenCalledWith(expect.objectContaining({ maxSize: 52428800 }))
     })
   })
 
-  describe('upload errors', () => {
-    // The picker "finishes" as soon as it opens, with one file picked by URL
+  describe('after the picker finishes', () => {
     beforeEach(() => {
+      // The picker "finishes" as soon as it opens, with one file picked by URL
       filestackPicker.mockImplementation(({ onUploadDone }) => ({
         open: () => onUploadDone({
           filesUploaded: [{ url: 'https://cdn.filestackcontent.com/abc123', filename: 'report.pdf', mimetype: 'application/pdf' }]
@@ -76,21 +83,15 @@ describe('UploadAttachmentButton', () => {
       }))
     })
 
-    afterEach(() => {
-      filestackPicker.mockImplementation(() => ({ open: jest.fn() }))
+    it('sends the groups with the upload, so the server applies their limit', async () => {
+      mockDispatch.mockResolvedValue({ payload: { url: 'https://s3/report.pdf', attachmentType: 'file' } })
+      const onSuccess = jest.fn()
+
+      clickUpload({ groupIds: ['1'], onSuccess })
+
+      await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+      expect(mockDispatch.mock.calls[0][0].payload.api.params.groupIds).toEqual(['1'])
     })
-
-    // What fetchJSON rejects with when /noo/upload doesn't return a 200
-    function uploadError (status, body) {
-      const error = new Error(body)
-      error.response = { status, body }
-      return error
-    }
-
-    function clickUpload (props = {}) {
-      renderButton({ onSuccess: jest.fn(), ...props })
-      fireEvent.click(screen.getByTestId('upload-attachment-button'))
-    }
 
     it('tells the user when the remote site refused the download', async () => {
       const error = uploadError(422, JSON.stringify({ error: 'Download failed (403)', code: 'REMOTE_DOWNLOAD_FAILED' }))
