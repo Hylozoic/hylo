@@ -41,7 +41,7 @@ const MAX_NOTE_LENGTH = 1000
 const PAGE_SIZE = 50
 const PAYMENTS_PAGE_SIZE = 20
 
-const LIST_FILTERS = ['active', 'past_due', 'manual', 'stripe', 'all']
+const LIST_FILTERS = ['active', 'past_due', 'refunded', 'manual', 'stripe', 'all']
 
 function toDate (value) {
   if (!value) return null
@@ -256,24 +256,12 @@ function disputeRefundBlock (charge, dispute) {
 }
 
 /**
- * The id of the Stripe subscription a charge paid for (charge -> invoice payment -> invoice ->
- * subscription), or null if it wasn't a subscription invoice payment or the lookup failed. Since
- * API 2025-03-31.basil charges have no `invoice` field; the link is the InvoicePayment, and the
- * invoice's subscription is under parent.subscription_details. stripe-node 17 has no
- * invoicePayments resource, hence rawRequest.
+ * The id of the Stripe subscription a charge paid for (HyloProService.chargeSubscriptionId), or
+ * null if it wasn't a subscription payment or the lookup failed.
  */
 async function chargeSubscriptionId (charge) {
-  const paymentIntent = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id
-  const payment = paymentIntent
-    ? `payment[type]=payment_intent&payment[payment_intent]=${encodeURIComponent(paymentIntent)}`
-    : `payment[type]=charge&payment[charge]=${encodeURIComponent(charge.id)}`
   try {
-    const result = await stripe.rawRequest('GET', `/v1/invoice_payments?${payment}&expand[]=data.invoice&limit=10`, null)
-    for (const invoicePayment of result?.data || []) {
-      const subscription = invoicePayment.invoice?.parent?.subscription_details?.subscription
-      if (subscription) return typeof subscription === 'string' ? subscription : subscription.id
-    }
-    return null
+    return await HyloProService.chargeSubscriptionId(charge)
   } catch (error) {
     console.error(`Hylo Pro: couldn't find the subscription for charge ${charge.id}:`, error.message)
     return null
@@ -401,7 +389,8 @@ module.exports = {
   /**
    * Subscription and grant rows with their group, newest first.
    *
-   * @param {string} filter one of LIST_FILTERS: 'active' (gives Pro now), 'past_due', 'manual', 'stripe' or 'all'
+   * @param {string} filter one of LIST_FILTERS: 'active' (gives Pro now), 'past_due', 'refunded' (payment
+   *   refunded in full: refunded_at set), 'manual', 'stripe' or 'all'
    * @param {string} search matches group name or slug
    * @returns {Promise<{ items: HyloProSubscription[], total: number, hasMore: boolean }>}
    */
@@ -413,6 +402,7 @@ module.exports = {
     const scope = q => {
       if (filter === 'active') HyloProSubscription.whereActive(q, now)
       if (filter === 'past_due') q.where('status', 'past_due').whereNull('ended_at')
+      if (filter === 'refunded') q.whereNotNull('refunded_at')
       if (filter === 'manual') q.where('source', HyloProSubscription.SOURCE_MANUAL)
       if (filter === 'stripe') q.where('source', HyloProSubscription.SOURCE_STRIPE)
       const term = (search || '').trim()
@@ -729,11 +719,18 @@ module.exports = {
    * Pro customer, and its dispute, if any, must allow a refund (see disputeRefundBlock: not while a
    * chargeback is open, and not after one was lost).
    *
-   * A refund on its own doesn't change the subscription. Pass `cancelSubscriptionId` (one of the
-   * group's Stripe rows, and the subscription this charge paid for) to also cancel that
-   * subscription immediately once the refund has succeeded. If that cancellation fails the refund
-   * still stands: the result then has subscriptionCanceled false and cancelError set, so staff can
-   * cancel it separately.
+   * A full refund (all that is left of the payment) also cancels the subscription the payment paid
+   * for, immediately, whether or not `cancelSubscriptionId` is passed: the refund is recorded here
+   * at once through HyloProService.syncRefundById, the same path as the charge.refunded webhook,
+   * which then finds nothing left to do. A partial refund doesn't change the subscription unless
+   * `cancelSubscriptionId` is passed: then that subscription is cancelled immediately once the
+   * refund has succeeded.
+   *
+   * `cancelSubscriptionId` must be one of the group's Stripe rows, not yet ended, and the
+   * subscription this charge paid for; otherwise nothing is refunded. If the cancellation fails the
+   * refund still stands: the result then has subscriptionCanceled false and cancelError set, so
+   * staff can cancel it separately. subscriptionCanceled is true when this refund ended a
+   * subscription that was live.
    */
   async refundPayment ({ adminId, groupId, chargeId, amount, cancelSubscriptionId }) {
     const groupIdString = groupIdOf(groupId)
@@ -775,11 +772,28 @@ module.exports = {
       params.amount = cents
     }
 
+    // Refunding all that is left makes it a full refund, which cancels the subscription it paid for
+    const fullRefund = params.amount === undefined || params.amount === refundable
+    const paidForId = fullRefund && (cancelRow ? cancelRow.get('stripe_subscription_id') : await chargeSubscriptionId(charge))
+    const paidFor = paidForId && await HyloProSubscription.where({ stripe_subscription_id: paidForId }).fetch()
+    const ended = row => HyloProSubscription.TERMINAL_STRIPE_STATUSES.includes(row.get('status'))
+
     const refund = await stripe.refunds.create(params)
     console.log(`Hylo Pro: admin ${adminId} refunded ${refund.amount} of charge ${charge.id} (group ${groupIdString}), refund ${refund.id} ${refund.status}`)
     const result = { id: refund.id, amount: refund.amount, currency: refund.currency, status: refund.status, subscriptionCanceled: false, cancelError: null }
 
-    if (cancelRow) {
+    if (fullRefund) {
+      try {
+        await HyloProService.syncRefundById(charge.id)
+        if (paidFor && !ended(paidFor)) {
+          result.subscriptionCanceled = ended(await HyloProSubscription.where({ id: paidFor.id }).fetch())
+        }
+      } catch (error) {
+        // The charge.refunded webhook retries this, but say so now so staff can cancel it themselves
+        console.error(`Hylo Pro: refund ${refund.id} succeeded but recording it and cancelling its subscription failed:`, error)
+        result.cancelError = error.message || 'Unknown error'
+      }
+    } else if (cancelRow) {
       try {
         await module.exports.cancelSubscription({ adminId, id: cancelRow.id, immediately: true })
         result.subscriptionCanceled = true

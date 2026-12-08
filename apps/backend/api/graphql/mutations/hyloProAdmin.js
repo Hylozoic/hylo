@@ -62,6 +62,7 @@ export async function presentAdminSubscription (row, chargeCounts) {
     endsAt: row.endsAt(),
     canceledAt: row.get('canceled_at'),
     endedAt: row.get('ended_at'),
+    refundedAt: row.get('refunded_at'),
     createdAt: row.get('created_at'),
     amount: row.get('amount'),
     currency: row.get('currency'),

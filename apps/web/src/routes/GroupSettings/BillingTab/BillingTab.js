@@ -190,6 +190,9 @@ export default function BillingTab ({ group }) {
     planDetail = grant.endsAt
       ? t('Pro access until {{date}}', { date: formatDate(grant.endsAt) })
       : t('No end date')
+  } else if (billing?.state === 'refunded') {
+    // A full refund ended the subscription at once (Pro state 'refunded'); the notice below explains it
+    planDetail = null
   } else if (subscription?.endedAt && !billing?.needsPaymentUpdate) {
     planDetail = t('Your Hylo Pro subscription ended on {{date}}.', { date: formatDate(subscription.endedAt) })
   }
@@ -286,7 +289,19 @@ export default function BillingTab ({ group }) {
       {billing?.needsPaymentUpdate && (
         <div className='flex items-start gap-2 rounded-lg bg-destructive/10 p-3 text-foreground' data-testid='billing-payment-failed'>
           <AlertCircle className='w-5 h-5 shrink-0 text-destructive' />
-          <span>{t('Your last payment failed. Update your payment method to keep Hylo Pro.')}</span>
+          <span>
+            {/* 'grace': the failed payment hasn't stopped Pro yet */}
+            {billing.state === 'grace' && billing.graceEndsAt
+              ? t('Your last payment failed. Hylo Pro features keep working until {{date}}. Update your payment method to keep Hylo Pro.', { date: formatDate(billing.graceEndsAt) })
+              : t('Your last payment failed. Update your payment method to keep Hylo Pro.')}
+          </span>
+        </div>
+      )}
+
+      {billing?.state === 'refunded' && (
+        <div className='flex items-start gap-2 rounded-lg bg-foreground/5 p-3 text-foreground' data-testid='billing-refunded'>
+          <AlertCircle className='w-5 h-5 shrink-0 text-foreground/50' />
+          <span>{t("This group's Hylo Pro subscription was refunded, so it has ended and Pro features are off. Anything made with Pro features is hidden, not deleted, and comes back if the group subscribes again.")}</span>
         </div>
       )}
 

@@ -33,6 +33,7 @@ const ROW_FIELDS = `
   endsAt
   canceledAt
   endedAt
+  refundedAt
   createdAt
   amount
   currency

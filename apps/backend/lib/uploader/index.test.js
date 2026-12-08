@@ -1,5 +1,5 @@
 import nock from 'nock'
-import { upload, guessFileType, originalFilestackUrl, filestackPngUrl } from './index'
+import { upload, guessFileType, originalFilestackUrl, filestackPngUrl, REMOTE_DOWNLOAD_FAILED } from './index'
 import { Readable } from 'stream'
 
 describe('Uploader', () => {
@@ -137,6 +137,24 @@ describe('Uploader', () => {
       const result = await upload({ userId: '10', type: 'userBanner', id: '10', url: 'https://example.com/small.txt', maxBytes: 1024 })
       expect(result.type).to.equal('userBanner')
       expect(s3Requests).to.equal(1)
+    })
+  })
+
+  it('tags a download the remote site refuses as a remote download failure', () => {
+    const remote = nock('https://files.example').get('/report.pdf').reply(403, 'Forbidden')
+
+    return upload({
+      userId: '10',
+      type: 'post',
+      id: 'new',
+      url: 'https://files.example/report.pdf'
+    })
+    .then(() => expect.fail('should reject'))
+    .catch(err => {
+      expect(remote.isDone()).to.equal(true)
+      expect(err.message).to.equal('Download failed (403)')
+      expect(err.code).to.equal(REMOTE_DOWNLOAD_FAILED)
+      expect(err.remoteStatus).to.equal(403)
     })
   })
 

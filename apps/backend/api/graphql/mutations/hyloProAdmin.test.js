@@ -141,7 +141,16 @@ describe('Hylo Pro management', () => {
     stripeMock.refunds = {
       create: async params => {
         stripeCalls.push(['refunds.create', params])
-        return { id: 're_1', amount: params.amount || 1000, currency: 'usd', status: 'succeeded' }
+        // Like Stripe, the charge now shows the refund (charges.retrieve returns this same object)
+        const charge = charges.find(c => c.id === params.charge)
+        const amount = params.amount || charge.amount - charge.amount_refunded
+        const refund = { id: `re_${(charge.refunds?.data || []).length + 1}`, amount, currency: 'usd', status: 'succeeded', reason: null }
+        Object.assign(charge, {
+          amount_refunded: charge.amount_refunded + amount,
+          refunded: charge.amount_refunded + amount >= charge.amount,
+          refunds: { data: [refund, ...(charge.refunds?.data || [])] }
+        })
+        return refund
       }
     }
     stripeMock.disputes = {
@@ -168,13 +177,13 @@ describe('Hylo Pro management', () => {
   afterEach(async () => {
     for (const name of STUBBED_NAMESPACES) stripeMock[name] = saved[name]
     await bookshelf.knex('hylo_pro_subscriptions').del()
-    await bookshelf.knex('hylo_pro_customers').del()
+    await bookshelf.knex('groups').whereNotNull('hylo_pro_stripe_customer_id').update({ hylo_pro_stripe_customer_id: null })
     await bookshelf.knex('stripe_logs').del()
   })
 
   // The group's customer and our synced row for its Stripe subscription
   async function stripeRow (attrs = {}) {
-    await bookshelf.knex('hylo_pro_customers').insert({ group_id: group.id, stripe_customer_id: 'cus_1' }).onConflict('group_id').ignore()
+    await bookshelf.knex('groups').where({ id: group.id }).update({ hylo_pro_stripe_customer_id: 'cus_1' })
     return HyloProSubscription.forge({
       group_id: group.id,
       source: 'stripe',
@@ -607,15 +616,60 @@ describe('Hylo Pro management', () => {
 
     it('refunds in full or in part, tagging the refund', async () => {
       await stripeRow()
-      const full = await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_1' })
-      expect(full).to.include({ id: 're_1', amount: 1000 })
+      const partial = await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_1', amount: 250 })
+      expect(partial).to.include({ id: 're_1', amount: 250, subscriptionCanceled: false })
       expect(stripeCalls[0]).to.deep.equal(['refunds.create', {
         charge: 'ch_1',
+        amount: 250,
         metadata: { hylo_pro: 'true', group_id: String(group.id), refunded_by_id: String(staff.id) }
       }])
 
-      await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_1', amount: 250 })
-      expect(stripeCalls[1][1].amount).to.equal(250)
+      const rest = await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_1' })
+      expect(rest).to.include({ id: 're_2', amount: 750 })
+      expect(stripeCalls.filter(c => c[0] === 'refunds.create')[1][1]).to.deep.equal({
+        charge: 'ch_1',
+        metadata: { hylo_pro: 'true', group_id: String(group.id), refunded_by_id: String(staff.id) }
+      })
+    })
+
+    it('a partial refund leaves the subscription alone and is only logged by the webhook', async () => {
+      const sub = await stripeRow()
+      const result = await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_1', amount: 400 })
+      expect(result).to.include({ amount: 400, subscriptionCanceled: false, cancelError: null })
+
+      const log = await HyloProService.handleChargeEvent({ id: 'evt_partial', type: 'charge.refunded', data: { object: charges[0] } })
+      expect(log).to.include({ amount: 400, status: 'partially_refunded' })
+      expect(stripeCalls.filter(c => c[0] === 'cancel')).to.deep.equal([])
+      expect((await HyloProSubscription.where({ id: sub.id }).fetch()).get('status')).to.equal('active')
+    })
+
+    it('a full refund cancels the subscription it paid for straight away, once, even without asking', async () => {
+      const sub = await stripeRow()
+      const result = await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_1' })
+      expect(result).to.include({ amount: 1000, subscriptionCanceled: true, cancelError: null })
+      expect(stripeCalls.filter(c => c[0] === 'cancel')).to.deep.equal([['cancel', 'sub_1']])
+      const ended = await HyloProSubscription.where({ id: sub.id }).fetch()
+      expect(ended.get('status')).to.equal('canceled')
+      expect(ended.get('refunded_at')).to.be.an.instanceof(Date)
+      expect(await group.hasPro()).to.be.false
+      expect(await group.proState()).to.equal('refunded')
+      // Recorded now, as the webhook would
+      const [log] = await bookshelf.knex('stripe_logs').where({ log_type: 'hylo_pro_refund', external_id: 'ch_1' })
+      expect(log).to.include({ amount: 1000, status: 'refunded' })
+
+      // The charge.refunded webhook that follows finds nothing left to do
+      const again = await HyloProService.handleChargeEvent({ id: 'evt_full', type: 'charge.refunded', data: { object: charges[0] } })
+      expect(again).to.include({ id: log.id, status: 'refunded' })
+      expect(stripeCalls.filter(c => c[0] === 'cancel')).to.have.length(1)
+    })
+
+    it('a partial refund that refunds the rest of a payment is a full refund', async () => {
+      const sub = await stripeRow()
+      await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_1', amount: 300 })
+      expect(stripeCalls.filter(c => c[0] === 'cancel')).to.deep.equal([])
+      const result = await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_1', amount: 700 })
+      expect(result).to.include({ amount: 700, subscriptionCanceled: true })
+      expect((await HyloProSubscription.where({ id: sub.id }).fetch()).get('status')).to.equal('canceled')
     })
 
     it("refuses another customer's charge, too much, and fully refunded charges", async () => {
@@ -646,18 +700,29 @@ describe('Hylo Pro management', () => {
       const allowed = ['warning_needs_response', 'warning_under_review', 'warning_closed', 'won', 'prevented']
       for (const status of allowed) {
         disputeStatus = status
-        expect(await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_disputed', amount: 100 }), status).to.include({ id: 're_1' })
+        expect(await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_disputed', amount: 100 }), status).to.include({ amount: 100 })
       }
       expect(stripeCalls.filter(c => c[0] === 'refunds.create')).to.have.length(allowed.length)
     })
 
-    it('refunds and then cancels the subscription now when asked', async () => {
-      const sub = await stripeRow()
-      const result = await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_1', cancelSubscriptionId: sub.id })
-      expect(result).to.include({ id: 're_1', subscriptionCanceled: true, cancelError: null })
-      expect(stripeCalls.map(c => c[0]).filter(name => ['refunds.create', 'cancel'].includes(name))).to.deep.equal(['refunds.create', 'cancel'])
-      expect((await HyloProSubscription.where({ id: sub.id }).fetch()).get('status')).to.equal('canceled')
-      expect(await group.hasPro()).to.be.false
+    it('refunds and then cancels the subscription now when asked, cancelling it once', async () => {
+      for (const amount of [undefined, 400]) {
+        subscription = stripeSubscription({ metadata: { hylo_pro: 'true', group_id: String(group.id) } })
+        charges[0] = { ...charges[0], amount_refunded: 0, refunded: false, refunds: { data: [] } }
+        stripeCalls = []
+        await bookshelf.knex('hylo_pro_subscriptions').del()
+        const sub = await stripeRow()
+
+        const result = await refundHyloProPayment(staff.id, { groupId: group.id, chargeId: 'ch_1', amount, cancelSubscriptionId: sub.id })
+        expect(result, `amount ${amount}`).to.include({ id: 're_1', subscriptionCanceled: true, cancelError: null })
+        expect(stripeCalls.map(c => c[0]).filter(name => ['refunds.create', 'cancel'].includes(name))).to.deep.equal(['refunds.create', 'cancel'])
+        expect((await HyloProSubscription.where({ id: sub.id }).fetch()).get('status')).to.equal('canceled')
+        expect(await group.hasPro()).to.be.false
+
+        // The webhook that follows doesn't cancel again or fail
+        await HyloProService.handleChargeEvent({ id: `evt_${amount}`, type: 'charge.refunded', data: { object: charges[0] } })
+        expect(stripeCalls.filter(c => c[0] === 'cancel')).to.have.length(1)
+      }
     })
 
     it('reports a failed cancellation after a successful refund, keeping the refund', async () => {
@@ -822,6 +887,7 @@ describe('Hylo Pro management', () => {
       expect(grant.group.slug).to.equal(group.get('slug'))
 
       expect((await hyloProSubscriptions(staff.id, { filter: 'past_due' })).items.map(i => i.stripeSubscriptionId)).to.deep.equal(['sub_pd'])
+      expect((await hyloProSubscriptions(staff.id, { filter: 'refunded' })).total).to.equal(0)
       expect((await hyloProSubscriptions(staff.id, { filter: 'all' })).total).to.equal(3)
       expect((await hyloProSubscriptions(staff.id, { filter: 'manual' })).total).to.equal(1)
       expect((await hyloProSubscriptions(staff.id, { filter: 'all', search: otherGroup.get('name') })).total).to.equal(1)
@@ -832,6 +898,19 @@ describe('Hylo Pro management', () => {
       expect(page.hasMore).to.be.true
 
       await expect(hyloProSubscriptions(staff.id, { filter: 'bogus' })).to.be.rejectedWith(/filter must be one of/)
+    })
+
+    it('lists refunded subscriptions with when they were refunded', async () => {
+      const refundedAt = new Date('2026-11-30T10:00:00Z')
+      await stripeRow({ status: 'canceled', ended_at: refundedAt, refunded_at: refundedAt })
+      await grantRow()
+
+      const { items, total } = await hyloProSubscriptions(staff.id, { filter: 'refunded' })
+      expect(total).to.equal(1)
+      expect(items[0]).to.include({ stripeSubscriptionId: 'sub_1', active: false })
+      expect(items[0].refundedAt.getTime()).to.equal(refundedAt.getTime())
+      // A refunded row gives no Pro, so it isn't under 'active'
+      expect((await hyloProSubscriptions(staff.id, {})).items.map(i => i.source)).to.deep.equal(['manual'])
     })
   })
   describe('recorded refunds and disputes', () => {

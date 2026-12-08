@@ -21,6 +21,17 @@ describe('useProFeature', () => {
     expect(hasProFeature(null, 'groupThemes')).toBe(false)
   })
 
+  it('follows the Pro state: features work while cancelling and in grace, and are off once Pro has lapsed', () => {
+    expect(hasProFeature({ ...group, proState: 'active' }, 'groupThemes')).toBe(true)
+    // Set to cancel at the period end: still paid for, so the server keeps features on until then
+    expect(hasProFeature({ ...group, proState: 'cancelled' }, 'groupThemes')).toBe(true)
+    expect(hasProFeature({ ...group, proState: 'grace' }, 'groupThemes')).toBe(true)
+    expect(hasProFeature({ ...group, proState: 'lapsed' }, 'groupThemes')).toBe(false)
+    // Refunded in full: Pro stopped at once, even if a stale proFeatures still says otherwise
+    expect(hasProFeature({ ...group, proState: 'refunded' }, 'groupThemes')).toBe(false)
+    expect(hasProFeature({ ...group, proState: 'none' }, 'groupThemes')).toBe(false)
+  })
+
   it('throws for a key that is not registered', () => {
     expect(() => hasProFeature(group, 'groupTheme')).toThrow('Unknown Hylo Pro feature: groupTheme')
   })

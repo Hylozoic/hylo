@@ -7,7 +7,8 @@
  *
  * - ensureProPrices / ensurePortalConfiguration create the "Hylo Pro" product, its $10/month and
  *   $100/year prices, and a Customer Portal configuration on first use, then cache their ids.
- * - Each group pays with one platform customer (hylo_pro_customers), created before its first Checkout.
+ * - Each group pays with one platform customer (groups.hylo_pro_stripe_customer_id), created before
+ *   its first Checkout. That is not the group's Stripe Connect account (groups.stripe_account_id).
  * - createCheckoutSession / createPortalSession return Stripe-hosted URLs for sign-up and for
  *   cancelling, switching interval or updating the card. Checkout is refused while the group's
  *   customer has a subscription that isn't over yet (checked in Stripe, not just our table), and an
@@ -18,12 +19,17 @@
  *   returns from Checkout, call syncSubscriptionById: under a per-subscription lock it re-reads the
  *   subscription from Stripe and upserts its hylo_pro_subscriptions row, so concurrent, retried or
  *   out-of-order events always leave the latest state. Only subscriptions whose customer matches the
- *   group's hylo_pro_customers row are synced.
+ *   group's hylo_pro_stripe_customer_id are synced.
  * - resyncSubscriptions runs from the hourly cron job and re-syncs 1/24 of the groups each hour, so
- *   every Pro subscription is checked against Stripe once a day even if a webhook was missed.
+ *   every Pro subscription, and every refund of a Pro payment, is checked against Stripe once a day
+ *   even if a webhook was missed.
  * - Refunds and disputes of Pro payments (charge.refunded, charge.dispute.*) are recorded in
  *   stripe_logs with their own log types (hylo_pro_refund, hylo_pro_dispute), apart from the
- *   Connect refund/dispute rows that drive groups' dispute-rate alerts.
+ *   Connect refund/dispute rows that drive groups' dispute-rate alerts. A refund counts the same
+ *   whoever made it (Hylo staff or the Stripe dashboard), and only a full refund counts as the
+ *   payment being refunded (isFullRefund). A full refund also cancels the subscription the charge
+ *   paid for, straight away, and marks it refunded (refunded_at: Pro state 'refunded', see
+ *   cancelRefundedSubscription); a partial refund is only logged.
  */
 
 const Stripe = require('stripe')
@@ -229,6 +235,54 @@ async function upsertStripeLog (row, { transacting } = {}) {
   return saved
 }
 
+/**
+ * Whether a charge has been refunded in full. Only a full refund counts as the payment being
+ * refunded; a partial refund is logged for staff and changes nothing else.
+ */
+function isFullRefund (charge) {
+  if (!charge) return false
+  if (charge.refunded === true) return true
+  return charge.amount > 0 && charge.amount_refunded >= charge.amount
+}
+
+// Lists every page of a Stripe list call
+async function listAll (list, params) {
+  const all = []
+  let startingAfter
+  do {
+    const page = await list({ ...params, limit: 100, ...(startingAfter ? { starting_after: startingAfter } : {}) })
+    all.push(...page.data)
+    startingAfter = page.has_more && page.data.length > 0 ? page.data[page.data.length - 1].id : null
+  } while (startingAfter)
+  return all
+}
+
+/**
+ * The id of the Stripe subscription a charge paid for (charge -> invoice payment -> invoice ->
+ * subscription), or null if it wasn't a subscription invoice payment. Since API 2025-03-31.basil
+ * charges have no `invoice` field; the link is the InvoicePayment, and the invoice's subscription is
+ * under parent.subscription_details. stripe-node has no invoicePayments resource, hence rawRequest.
+ * Stripe errors are thrown.
+ */
+async function chargeSubscriptionId (charge) {
+  const paymentIntent = idOf(charge.payment_intent)
+  const payment = paymentIntent
+    ? `payment[type]=payment_intent&payment[payment_intent]=${encodeURIComponent(paymentIntent)}`
+    : `payment[type]=charge&payment[charge]=${encodeURIComponent(charge.id)}`
+  const result = await stripe.rawRequest('GET', `/v1/invoice_payments?${payment}&expand[]=data.invoice&limit=10`, null)
+  for (const invoicePayment of result?.data || []) {
+    const subscription = idOf(invoicePayment.invoice?.parent?.subscription_details?.subscription)
+    if (subscription) return subscription
+  }
+  return null
+}
+
+// When a charge was refunded in full: its newest refund's time, or now
+function refundedAt (charge) {
+  const created = charge.refunds?.data?.[0]?.created
+  return created ? new Date(created * 1000) : new Date()
+}
+
 function billingUrl (group) {
   return `${Frontend.Route.groupSettings(group)}/billing`
 }
@@ -265,6 +319,8 @@ module.exports = {
   RESYNC_SLOTS,
   alreadySubscribedError,
   withLock,
+  isFullRefund,
+  chargeSubscriptionId,
 
   // Plans in display order, for the Billing page
   plans () {
@@ -387,8 +443,8 @@ module.exports = {
   // The platform customer this group pays with, or null if it never started a Checkout
   async stripeCustomerIdForGroup (groupId, { transacting } = {}) {
     const knex = transacting || bookshelf.knex
-    const row = await knex('hylo_pro_customers').where({ group_id: groupId }).first('stripe_customer_id')
-    return row ? row.stripe_customer_id : null
+    const row = await knex('groups').where({ id: groupId }).first('hylo_pro_stripe_customer_id')
+    return row ? row.hylo_pro_stripe_customer_id || null : null
   },
 
   /**
@@ -402,22 +458,18 @@ module.exports = {
 
   async ensureCustomerLocked (group, trx) {
     const existing = await this.stripeCustomerIdForGroup(group.id, { transacting: trx })
-    let customerId = existing
-    if (!customerId) {
-      // The caller holds the group's customer lock, so two customers can't be created for one group at once
-      const customer = await stripe.customers.create({
-        name: group.get('name'),
-        metadata: { [PRO_METADATA_KEY]: 'true', group_id: String(group.id) }
-      })
-      customerId = customer.id
-    }
-    const now = new Date()
-    await trx('hylo_pro_customers')
-      .insert({ group_id: group.id, stripe_customer_id: customerId, created_at: now, updated_at: now })
-      .onConflict('group_id')
-      .ignore()
-    const row = await trx('hylo_pro_customers').where({ group_id: group.id }).first('stripe_customer_id')
-    return row.stripe_customer_id
+    if (existing) return existing
+    // The caller holds the group's customer lock, so two customers can't be created for one group at once
+    const customer = await stripe.customers.create({
+      name: group.get('name'),
+      metadata: { [PRO_METADATA_KEY]: 'true', group_id: String(group.id) }
+    })
+    // Only fills an empty column, so a recorded customer is never replaced
+    await trx('groups')
+      .where({ id: group.id })
+      .whereNull('hylo_pro_stripe_customer_id')
+      .update({ hylo_pro_stripe_customer_id: customer.id })
+    return this.stripeCustomerIdForGroup(group.id, { transacting: trx })
   },
 
   /**
@@ -584,12 +636,14 @@ module.exports = {
   /**
    * Records a refund or dispute of a Hylo Pro payment (see isChargeEvent) in stripe_logs, so Hylo
    * staff can see it. A payment is a Pro payment when its customer is a group's Hylo Pro customer
-   * (hylo_pro_customers): that customer is only used for Pro. The charge or dispute is re-read from
+   * (groups.hylo_pro_stripe_customer_id): that customer is only used for Pro. The charge or dispute is re-read from
    * Stripe under a lock, so retried and out-of-order events leave the latest state, one row per
    * charge (refunds) or per dispute.
    *
-   * Neither changes the subscription: a refund made in the Stripe dashboard doesn't cancel it, and
-   * cancelling sends its own subscription events.
+   * A refund made in the Stripe dashboard counts the same as one made by Hylo staff: both arrive
+   * here as charge.refunded. Only a full refund counts as refunded (isFullRefund), and it also
+   * cancels the subscription the charge paid for, straight away (see recordRefund); a partial refund
+   * is only logged. resyncRefunds recovers a missed charge.refunded.
    *
    * @returns {Promise<object|null>} the stripe_logs row, or null if the payment isn't a Pro payment
    */
@@ -602,10 +656,7 @@ module.exports = {
       // Not a Pro customer: skip without calling Stripe (most platform charges aren't Pro)
       const customerId = idOf(object.customer)
       if (!customerId || !await this.groupIdForCustomer(customerId)) return null
-      return withLock(`hylo_pro_charge:${object.id}`, async trx => {
-        const charge = await stripe.charges.retrieve(object.id, { expand: ['refunds'] })
-        return this.recordRefund(charge, { transacting: trx })
-      })
+      return this.syncRefundById(object.id)
     }
 
     return withLock(`hylo_pro_dispute:${object.id}`, async trx => {
@@ -617,16 +668,35 @@ module.exports = {
   async groupIdForCustomer (customerId, { transacting } = {}) {
     if (!customerId) return null
     const knex = transacting || bookshelf.knex
-    const row = await knex('hylo_pro_customers').where({ stripe_customer_id: customerId }).first('group_id')
-    return row ? row.group_id : null
+    const row = await knex('groups').where({ hylo_pro_stripe_customer_id: customerId }).first('id')
+    return row ? row.id : null
   },
 
-  // Upserts the hylo_pro_refund row for a charge (one per charge; amount is the total refunded so far)
+  // Re-reads a charge (with its refunds) from Stripe under a per-charge lock and records its refund
+  async syncRefundById (chargeId) {
+    return withLock(`hylo_pro_charge:${chargeId}`, async trx => {
+      const charge = await stripe.charges.retrieve(chargeId, { expand: ['refunds'] })
+      return this.recordRefund(charge, { transacting: trx })
+    })
+  },
+
+  /**
+   * Upserts the hylo_pro_refund row for a charge (one per charge; amount is the total refunded so
+   * far). status is 'refunded' only for a full refund (isFullRefund), else 'partially_refunded', and
+   * metadata.full_refund says the same. A full refund also cancels the subscription the charge paid
+   * for (cancelRefundedSubscription), in the same transaction: if that fails, nothing is recorded and
+   * the error is thrown, so Stripe retries the webhook, or the next re-sync finds the refund again.
+   * Use syncRefundById unless the caller holds the charge's lock and has just read it from Stripe.
+   */
   async recordRefund (charge, { transacting } = {}) {
     const customerId = idOf(charge.customer)
     const groupId = await this.groupIdForCustomer(customerId, { transacting })
     if (!groupId) return null
     const refunds = charge.refunds?.data || []
+    const full = isFullRefund(charge)
+    console.log(`Hylo Pro: charge ${charge.id} (group ${groupId}) ${full ? 'refunded in full' : `partially refunded (${charge.amount_refunded} of ${charge.amount}), logged only`}`)
+    // A full refund ends the subscription it paid for (cancelled and marked refunded) before it is logged
+    const ended = full ? await this.cancelRefundedSubscription(charge, { customerId, transacting }) : null
     return upsertStripeLog({
       group_id: groupId,
       log_type: LOG_TYPE_REFUND,
@@ -636,12 +706,62 @@ module.exports = {
       currency: charge.currency || CURRENCY,
       // Stripe lists refunds newest first
       reason: refunds[0]?.reason || null,
-      status: charge.refunded ? 'refunded' : 'partially_refunded',
+      status: full ? 'refunded' : 'partially_refunded',
       metadata: {
         stripe_customer_id: customerId,
         charge_amount: charge.amount,
-        refund_ids: refunds.map(refund => refund.id)
+        full_refund: full,
+        refund_ids: refunds.map(refund => refund.id),
+        // For a full refund: the Pro subscription it ended (null if it paid for none). resyncRefunds
+        // re-checks a full refund logged without this key.
+        ...(full ? { subscription_id: ended?.subscriptionId || null } : {})
       }
+    }, { transacting })
+  },
+
+  /**
+   * Cancels, immediately, the Pro subscription a fully refunded charge paid for, syncs its row, and
+   * marks the row refunded (refunded_at, Pro state 'refunded'), so Pro stops at once and stays off
+   * until the group subscribes again. A full refund ends Pro whoever made it (Hylo staff or the
+   * Stripe dashboard), and whichever of the subscription's payments it was. Safe to repeat (webhook
+   * retries, the hourly re-sync, a staff cancel at the same moment): a subscription that is already
+   * over is only synced, a cancel that fails because the subscription has just ended counts as done,
+   * and refunded_at keeps its first value. Does nothing for a charge that paid for no subscription,
+   * or a subscription that isn't this customer's Pro subscription.
+   *
+   * @returns {Promise<{ subscriptionId: string, subscription: HyloProSubscription }|null>} the
+   *   subscription ended and its synced row, or null if there was nothing to end
+   */
+  async cancelRefundedSubscription (charge, { customerId = idOf(charge.customer), transacting } = {}) {
+    const subscriptionId = await chargeSubscriptionId(charge)
+    if (!subscriptionId) {
+      console.warn(`Hylo Pro: refunded charge ${charge.id} paid for no subscription, nothing to cancel`)
+      return null
+    }
+    const isOver = subscription => HyloProSubscription.TERMINAL_STRIPE_STATUSES.includes(subscription.status)
+    return withLock(`hylo_pro_subscription:${subscriptionId}`, async trx => {
+      let subscription = await stripe.subscriptions.retrieve(subscriptionId)
+      if (!proMetadataOf(subscription) || idOf(subscription.customer) !== customerId) {
+        console.warn(`Hylo Pro: refunded charge ${charge.id} paid for subscription ${subscriptionId}, which isn't customer ${customerId}'s Pro subscription; not cancelling it`)
+        return null
+      }
+      if (!isOver(subscription)) {
+        try {
+          subscription = await stripe.subscriptions.cancel(subscriptionId)
+          console.log(`Hylo Pro: cancelled subscription ${subscriptionId} because charge ${charge.id} was refunded in full`)
+        } catch (error) {
+          // Someone else (e.g. staff) may have cancelled it a moment ago: that's what we wanted
+          subscription = await stripe.subscriptions.retrieve(subscriptionId)
+          if (!isOver(subscription)) throw error
+        }
+      }
+      const row = await this.syncSubscription(subscription, { transacting: trx })
+      if (!row) return null
+      if (!row.get('refunded_at')) {
+        await trx('hylo_pro_subscriptions').where({ id: row.id }).whereNull('refunded_at').update({ refunded_at: refundedAt(charge), updated_at: new Date() })
+        await row.refresh({ transacting: trx })
+      }
+      return { subscriptionId, subscription: row }
     }, { transacting })
   },
 
@@ -665,30 +785,33 @@ module.exports = {
   },
 
   /**
-   * The scheduled re-sync (hourly cron): re-syncs every group whose hylo_pro_customers id falls in
-   * `slot` (id % slots), so with the default 24 slots and slot = the UTC hour each group is checked
+   * The scheduled re-sync (hourly cron): re-syncs every group with a Hylo Pro customer
+   * (groups.hylo_pro_stripe_customer_id) whose group id falls in `slot` (id % slots), so with the default 24 slots and slot = the UTC hour each group is checked
    * once a day. For each group it asks Stripe for the customer's subscriptions, then syncs any that
    * are new to us or not over yet, and any row of ours that isn't over yet — which also catches a
-   * subscription Stripe no longer has. A failure for one group is logged and the run goes on; on a
+   * subscription Stripe no longer has. It then recovers missed refunds (resyncRefunds). A failure for one group is logged and the run goes on; on a
    * Stripe rate limit the run stops, and those groups are checked again the next day. Calls are
    * made one at a time, a few per group, far below Stripe's rate limits. Safe to run again: each
    * sync just writes Stripe's current state.
    *
-   * @returns {Promise<{ customers: number, synced: number, failed: number, rateLimited: boolean }>}
+   * @returns {Promise<{ groups: number, synced: number, refunds: number, failed: number, rateLimited: boolean }>}
+   *   synced: subscriptions synced; refunds: refunds recorded or brought up to date
    */
   async resyncSubscriptions ({ slot, slots = RESYNC_SLOTS } = {}) {
     if (!Number.isInteger(slot) || slot < 0 || slot >= slots) {
       throw new Error(`Hylo Pro re-sync slot must be an integer from 0 to ${slots - 1}, got ${slot}`)
     }
-    const customers = await bookshelf.knex('hylo_pro_customers')
+    const customers = await bookshelf.knex('groups')
+      .whereNotNull('hylo_pro_stripe_customer_id')
       .whereRaw('id % ? = ?', [slots, slot])
       .orderBy('id')
-      .select('group_id', 'stripe_customer_id')
+      .select('id as group_id', 'hylo_pro_stripe_customer_id as stripe_customer_id')
 
-    const result = { customers: customers.length, synced: 0, failed: 0, rateLimited: false }
+    const result = { groups: customers.length, synced: 0, refunds: 0, failed: 0, rateLimited: false }
     for (const customer of customers) {
       try {
         result.synced += await this.resyncCustomer(customer)
+        result.refunds += await this.resyncRefunds(customer)
       } catch (error) {
         if (error.type === 'StripeRateLimitError') {
           console.warn(`Hylo Pro re-sync hit Stripe's rate limit at group ${customer.group_id}; stopping this run`)
@@ -704,18 +827,7 @@ module.exports = {
 
   // Re-syncs one group's subscriptions (see resyncSubscriptions). Returns how many were synced.
   async resyncCustomer ({ group_id: groupId, stripe_customer_id: customerId }) {
-    const listed = []
-    let startingAfter
-    do {
-      const page = await stripe.subscriptions.list({
-        customer: customerId,
-        status: 'all',
-        limit: 100,
-        ...(startingAfter ? { starting_after: startingAfter } : {})
-      })
-      listed.push(...page.data)
-      startingAfter = page.has_more && page.data.length > 0 ? page.data[page.data.length - 1].id : null
-    } while (startingAfter)
+    const listed = await listAll(params => stripe.subscriptions.list(params), { customer: customerId, status: 'all' })
 
     const rows = await bookshelf.knex('hylo_pro_subscriptions')
       .where({ group_id: groupId, source: HyloProSubscription.SOURCE_STRIPE })
@@ -748,6 +860,39 @@ module.exports = {
   },
 
   /**
+   * Recovers refunds of one group's Pro payments whose charge.refunded webhook was missed (see
+   * resyncSubscriptions). Lists the customer's charges (the customer is only used for Pro) and, for
+   * each refunded one whose hylo_pro_refund row is missing or out of date, re-reads it and records it
+   * as the webhook would (syncRefundById), which also cancels the subscription of a full refund and
+   * marks it refunded. A full refund logged before that was done (no metadata.subscription_id) is
+   * recorded again, so the re-sync fills in refunded_at for it.
+   * Returns how many refunds were recorded or updated.
+   */
+  async resyncRefunds ({ group_id: groupId, stripe_customer_id: customerId }) {
+    const charges = await listAll(params => stripe.charges.list(params), { customer: customerId })
+    const refunded = charges.filter(charge => charge.amount_refunded > 0)
+    if (refunded.length === 0) return 0
+
+    const logged = await bookshelf.knex('stripe_logs')
+      .where({ log_type: LOG_TYPE_REFUND, group_id: groupId })
+      .whereIn('external_id', refunded.map(charge => charge.id))
+      .select('external_id', 'amount', 'status', 'metadata')
+    const loggedById = new Map(logged.map(row => [row.external_id, row]))
+
+    let recorded = 0
+    for (const charge of refunded) {
+      const row = loggedById.get(charge.id)
+      const full = isFullRefund(charge)
+      const status = full ? 'refunded' : 'partially_refunded'
+      // A full refund logged before it ended its subscription (no subscription_id) is done again
+      const ended = !full || Object.prototype.hasOwnProperty.call(row?.metadata || {}, 'subscription_id')
+      if (row && Number(row.amount) === charge.amount_refunded && row.status === status && ended) continue
+      if (await this.syncRefundById(charge.id)) recorded++
+    }
+    return recorded
+  },
+
+  /**
    * Re-reads a subscription from Stripe and upserts its row. Holds a lock on the subscription id
    * from before the read until the write commits, so when two syncs overlap the later one reads
    * Stripe after the earlier one has written — an older snapshot can never overwrite a newer one.
@@ -765,7 +910,8 @@ module.exports = {
    * Upserts the hylo_pro_subscriptions row for a Stripe subscription object. Use syncSubscriptionById
    * unless the caller holds that subscription's lock and has just read it from Stripe.
    *
-   * Only syncs a subscription whose customer is the one recorded for the group (hylo_pro_customers),
+   * Only syncs a subscription whose customer is the one recorded for the group
+   * (groups.hylo_pro_stripe_customer_id),
    * so a subscription made outside our Checkout can't attach itself to a group via its metadata.
    *
    * @returns {Promise<HyloProSubscription|null>} null if it isn't a Pro subscription for a known group
@@ -787,8 +933,8 @@ module.exports = {
 
     const knex = transacting || bookshelf.knex
     const customerId = idOf(subscription.customer)
-    const customer = await knex('hylo_pro_customers').where({ group_id: group.id }).first('stripe_customer_id')
-    if (!customer || customer.stripe_customer_id !== customerId) {
+    const groupCustomerId = await this.stripeCustomerIdForGroup(group.id, { transacting: knex })
+    if (!groupCustomerId || groupCustomerId !== customerId) {
       console.warn(`Hylo Pro subscription ${subscription.id} (customer ${customerId}) is not for group ${group.id}'s customer here, skipping`)
       return null
     }

@@ -14,12 +14,18 @@ const PLANS = [
 
 const OPEN_STATUSES = ['active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'paused']
 
+const GRACE_ENDS_AT = '2027-03-08T12:00:00.000Z'
+
 // What the server's proBilling resolver returns for a Stripe subscription and/or grant
 function billingFor ({ subscription = null, grant = null } = {}) {
   const hasPro = !!(subscription?.active || grant?.active)
   const open = !!subscription && OPEN_STATUSES.includes(subscription.status) && !subscription.endedAt
+  const inGrace = !grant?.active && !!subscription?.active && subscription.status === 'past_due'
+  const state = inGrace ? 'grace' : hasPro ? 'active' : (subscription || grant) ? 'lapsed' : 'none'
   return {
     hasPro,
+    state,
+    graceEndsAt: inGrace ? GRACE_ENDS_AT : null,
     canUpgrade: !hasPro && !open,
     canManage: !!subscription,
     needsPaymentUpdate: open && ['past_due', 'unpaid', 'incomplete'].includes(subscription.status),
@@ -132,7 +138,7 @@ describe('BillingTab', () => {
     renderTab()
 
     expect(await screen.findByTestId('billing-plan-name')).toHaveTextContent('Hylo Pro (monthly)')
-    expect(screen.getByTestId('billing-payment-failed')).toHaveTextContent('Your last payment failed. Update your payment method to keep Hylo Pro.')
+    expect(screen.getByTestId('billing-payment-failed')).toHaveTextContent('Your last payment failed. Hylo Pro features keep working until March 8, 2027. Update your payment method to keep Hylo Pro.')
     expect(screen.queryByTestId('billing-plan-detail')).not.toBeInTheDocument()
     expect(screen.getByTestId('billing-manage')).toBeInTheDocument()
     expect(screen.queryByTestId('billing-upgrade-month')).not.toBeInTheDocument()
@@ -142,7 +148,8 @@ describe('BillingTab', () => {
     mockBillingApi({ billing: billingFor({ subscription: stripeSub({ status: 'past_due', active: false }) }) })
     renderTab()
 
-    expect(await screen.findByTestId('billing-payment-failed')).toBeInTheDocument()
+    // Past the grace period ('lapsed'): no end date to give
+    expect(await screen.findByTestId('billing-payment-failed')).toHaveTextContent('Your last payment failed. Update your payment method to keep Hylo Pro.')
     expect(screen.getByTestId('billing-manage')).toBeInTheDocument()
     expect(screen.queryByTestId('billing-upgrade-month')).not.toBeInTheDocument()
   })
@@ -180,6 +187,17 @@ describe('BillingTab', () => {
     expect(screen.getByTestId('billing-plan-detail')).toHaveTextContent(/^Your Hylo Pro subscription ended on .*2026\.$/)
     expect(screen.getByTestId('billing-upgrade-month')).toBeInTheDocument()
     expect(screen.getByTestId('billing-manage')).toBeInTheDocument()
+  })
+
+  it('explains a refunded subscription and lets the group subscribe again', async () => {
+    const refunded = stripeSub({ status: 'canceled', active: false, endsAt: null, endedAt: '2026-11-30T12:00:00.000Z' })
+    mockBillingApi({ billing: { ...billingFor({ subscription: refunded }), state: 'refunded' } })
+    renderTab()
+
+    expect(await screen.findByTestId('billing-refunded')).toHaveTextContent("This group's Hylo Pro subscription was refunded")
+    expect(screen.getByTestId('billing-plan-name')).toHaveTextContent('Free')
+    expect(screen.queryByTestId('billing-plan-detail')).not.toBeInTheDocument()
+    expect(screen.getByTestId('billing-upgrade-month')).toBeInTheDocument()
   })
 
   it('shows a connection error and stays on the page when Checkout cannot be reached', async () => {

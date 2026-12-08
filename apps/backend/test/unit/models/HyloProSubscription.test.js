@@ -97,8 +97,116 @@ describe('HyloProSubscription', () => {
       expect(isActive(manualRow({ expires_at: PAST.toISOString() }))).to.be.false
     })
 
+    it('is never active once the payment was refunded in full (refunded_at)', () => {
+      expect(isActive(stripeRow({ current_period_end: FUTURE, refunded_at: PAST }))).to.be.false
+      expect(isActive(stripeRow({ status: 'trialing', current_period_end: FUTURE, refunded_at: PAST }))).to.be.false
+      expect(isActive(manualRow({ refunded_at: PAST }))).to.be.false
+    })
+
     it('is false for a missing row', () => {
       expect(isActive(null)).to.be.false
+    })
+  })
+
+  describe('proState', () => {
+    const proState = rows => HyloProSubscription.proState(rows, NOW)
+    const inGrace = () => stripeRow({ status: 'past_due', current_period_start: RECENT(), current_period_end: FUTURE })
+
+    it('has a grace period of 7 days', () => {
+      expect(HyloProSubscription.STRIPE_GRACE_DAYS).to.equal(7)
+    })
+
+    it('is none for a group that never had Pro', () => {
+      expect(proState([])).to.equal('none')
+      expect(proState(null)).to.equal('none')
+      // A first payment that never went through never gave Pro
+      expect(proState([stripeRow({ status: 'incomplete', current_period_end: FUTURE }), stripeRow({ status: 'incomplete_expired' })])).to.equal('none')
+    })
+
+    it('is active while paid up, in a trial or granted', () => {
+      expect(proState([stripeRow({ current_period_end: FUTURE })])).to.equal('active')
+      expect(proState([stripeRow({ status: 'trialing', current_period_end: FUTURE })])).to.equal('active')
+      expect(proState([manualRow({})])).to.equal('active')
+      // A missed renewal webhook: Stripe still says it is paid up, so it isn't a failed payment
+      expect(proState([stripeRow({ current_period_end: RECENT() })])).to.equal('active')
+    })
+
+    it('is grace while a failed renewal is within its grace period', () => {
+      expect(proState([inGrace()])).to.equal('grace')
+      expect(HyloProSubscription.isInGrace(inGrace(), NOW)).to.be.true
+      expect(HyloProSubscription.graceEndsAt(inGrace(), NOW).getTime()).to.equal(RECENT().getTime() + grace())
+    })
+
+    it('is active, not grace, when a grant or another subscription also gives Pro', () => {
+      expect(proState([inGrace(), manualRow({ expires_at: FUTURE })])).to.equal('active')
+      expect(proState([inGrace(), stripeRow({ current_period_end: FUTURE })])).to.equal('active')
+    })
+
+    it('is cancelled while a subscription set to cancel still gives Pro', () => {
+      const cancelling = stripeRow({ cancel_at_period_end: true, cancel_at: FUTURE, current_period_end: FUTURE })
+      expect(proState([cancelling])).to.equal('cancelled')
+      expect(HyloProSubscription.isCancelling(cancelling, NOW)).to.be.true
+      // cancel_at alone (a cancellation scheduled for a set date)
+      expect(proState([stripeRow({ cancel_at: FUTURE, current_period_end: FUTURE })])).to.equal('cancelled')
+      // cancel_at_period_end alone
+      expect(proState([stripeRow({ cancel_at_period_end: true, current_period_end: FUTURE })])).to.equal('cancelled')
+      // A renewing subscription, a cancel_at that has passed, and grants are never cancelling
+      expect(HyloProSubscription.isCancelling(stripeRow({ current_period_end: FUTURE }), NOW)).to.be.false
+      expect(HyloProSubscription.isCancelling(stripeRow({ cancel_at: PAST, current_period_end: FUTURE }), NOW)).to.be.false
+      expect(HyloProSubscription.isCancelling(manualRow({ expires_at: FUTURE, cancel_at_period_end: true }), NOW)).to.be.false
+      expect(HyloProSubscription.isCancelling(null, NOW)).to.be.false
+    })
+
+    it('is cancelled, not grace, when a past_due subscription is also set to cancel', () => {
+      const pastDueCancelling = stripeRow({ status: 'past_due', cancel_at_period_end: true, current_period_start: RECENT(), current_period_end: FUTURE })
+      expect(proState([pastDueCancelling])).to.equal('cancelled')
+      // And over a separate subscription in grace
+      expect(proState([inGrace(), stripeRow({ cancel_at_period_end: true, current_period_end: FUTURE })])).to.equal('cancelled')
+    })
+
+    it('is active, not cancelled, when a grant or another subscription also gives Pro', () => {
+      const cancelling = stripeRow({ cancel_at_period_end: true, current_period_end: FUTURE })
+      expect(proState([cancelling, manualRow({ expires_at: FUTURE })])).to.equal('active')
+      expect(proState([cancelling, stripeRow({ current_period_end: FUTURE })])).to.equal('active')
+    })
+
+    it('ends a cancellation at the period end (or cancel_at) with no grace, then is lapsed', () => {
+      expect(proState([stripeRow({ cancel_at_period_end: true, current_period_end: RECENT() })])).to.equal('lapsed')
+      expect(proState([stripeRow({ cancel_at_period_end: true, current_period_end: NOW })])).to.equal('lapsed')
+      expect(proState([stripeRow({ cancel_at: RECENT(), current_period_end: FUTURE })])).to.equal('lapsed')
+      expect(proState([stripeRow({ cancel_at: NOW, current_period_end: FUTURE })])).to.equal('lapsed')
+    })
+
+    it('is lapsed once Pro has ended', () => {
+      expect(proState([stripeRow({ status: 'past_due', current_period_start: GRACE_EDGE(), current_period_end: FUTURE })])).to.equal('lapsed')
+      expect(proState([stripeRow({ status: 'unpaid', current_period_start: RECENT(), current_period_end: FUTURE })])).to.equal('lapsed')
+      expect(proState([stripeRow({ status: 'canceled', ended_at: PAST })])).to.equal('lapsed')
+      expect(proState([manualRow({ expires_at: PAST })])).to.equal('lapsed')
+      expect(proState([manualRow({ status: 'canceled' })])).to.equal('lapsed')
+      expect(proState([stripeRow({ status: 'incomplete_expired' }), stripeRow({ status: 'canceled', ended_at: PAST })])).to.equal('lapsed')
+    })
+
+    it('is refunded when the most recent subscription that gave Pro was refunded, until the group has Pro again', () => {
+      const at = date => ({ created_at: date })
+      const refunded = stripeRow({ status: 'canceled', ended_at: PAST, refunded_at: PAST, ...at(PAST) })
+      expect(proState([refunded])).to.equal('refunded')
+      // It stays refunded: it never turns into lapsed
+      expect(HyloProSubscription.proState([refunded], new Date('2030-01-01T00:00:00Z'))).to.equal('refunded')
+      // Older lapsed rows and never-paid attempts after it don't change that
+      expect(proState([manualRow({ expires_at: PAST, ...at(new Date('2026-05-01T00:00:00Z')) }), refunded, stripeRow({ status: 'incomplete_expired', ...at(NOW) })])).to.equal('refunded')
+      // A newer subscription or grant that gives Pro wins, and once that one lapses the group is lapsed
+      expect(proState([refunded, stripeRow({ current_period_end: FUTURE, ...at(NOW) })])).to.equal('active')
+      expect(proState([refunded, manualRow({ ...at(NOW) })])).to.equal('active')
+      expect(proState([refunded, stripeRow({ status: 'canceled', ended_at: NOW, ...at(NOW) })])).to.equal('lapsed')
+      // An older refund doesn't make a newer lapse 'refunded'
+      expect(proState([stripeRow({ status: 'canceled', ended_at: PAST, ...at(NOW) }), refunded])).to.equal('lapsed')
+    })
+
+    it('says which states have Pro features and which refresh monthly limits', () => {
+      expect(HyloProSubscription.PRO_STATES).to.deep.equal(['active', 'cancelled', 'grace', 'refunded', 'lapsed', 'none'])
+      expect(HyloProSubscription.PRO_STATES.filter(HyloProSubscription.stateHasPro)).to.deep.equal(['active', 'cancelled', 'grace'])
+      // A cancelled plan (even a yearly one) keeps refreshing monthly limits until it ends
+      expect(HyloProSubscription.PRO_STATES.filter(HyloProSubscription.stateRefreshesLimits)).to.deep.equal(['active', 'cancelled'])
     })
   })
 
@@ -138,7 +246,8 @@ describe('HyloProSubscription', () => {
 
     it('has no Pro without any rows', async () => {
       expect(await group.hasPro()).to.be.false
-      expect(await HyloProSubscription.billingForGroup(group.id)).to.deep.equal({ subscription: null, grant: null, hasPro: false, tier: null, features: noProFeatures() })
+      expect(await group.proState()).to.equal('none')
+      expect(await HyloProSubscription.billingForGroup(group.id)).to.deep.equal({ subscription: null, grant: null, hasPro: false, state: 'none', graceEndsAt: null, tier: null, features: noProFeatures() })
     })
 
     it('has Pro when any row is active, and shows the active Stripe subscription first', async () => {
@@ -151,6 +260,7 @@ describe('HyloProSubscription', () => {
       expect(billing.subscription.id).to.equal(paid.id)
       expect(billing.grant.id).to.equal(grant.id)
       expect(billing.hasPro).to.be.true
+      expect(billing.state).to.equal('active')
     })
 
     it('shows the latest lapsed row when nothing is active', async () => {
@@ -162,6 +272,39 @@ describe('HyloProSubscription', () => {
       expect(billing.subscription.id).to.equal(lapsed.id)
       expect(billing.grant).to.equal(null)
       expect(billing.hasPro).to.be.false
+      expect(billing.state).to.equal('lapsed')
+      expect(await group.proState()).to.equal('lapsed')
+    })
+
+    it('is in grace while a failed renewal is within its grace period, and says when it ends', async () => {
+      const periodStart = new Date(NOW.getTime() - 2 * DAY)
+      const pastDue = await HyloProSubscription.forge({ group_id: group.id, source: 'stripe', status: 'past_due', stripe_subscription_id: 'sub_grace', stripe_customer_id: 'cus_1', current_period_start: periodStart, current_period_end: FUTURE }).save()
+
+      const billing = await HyloProSubscription.billingForGroup(group.id, NOW)
+      expect(billing).to.include({ hasPro: true, state: 'grace' })
+      expect(billing.subscription.id).to.equal(pastDue.id)
+      expect(billing.graceEndsAt.getTime()).to.equal(periodStart.getTime() + 7 * DAY)
+      expect(await HyloProSubscription.groupProState(group.id, NOW)).to.equal('grace')
+      expect(await HyloProSubscription.groupHasPro(group.id, NOW)).to.be.true
+
+      // A week after the failed payment it has lapsed
+      const later = new Date(periodStart.getTime() + 7 * DAY)
+      expect(await HyloProSubscription.groupProState(group.id, later)).to.equal('lapsed')
+      expect(await HyloProSubscription.groupHasPro(group.id, later)).to.be.false
+      expect((await HyloProSubscription.billingForGroup(group.id, later)).graceEndsAt).to.equal(null)
+    })
+
+    it('is cancelled until a cancelling subscription ends, and lapsed after with no grace', async () => {
+      const periodEnd = new Date(NOW.getTime() + 2 * DAY)
+      await HyloProSubscription.forge({ group_id: group.id, source: 'stripe', status: 'active', stripe_subscription_id: 'sub_cancelling', stripe_customer_id: 'cus_1', cancel_at_period_end: true, cancel_at: periodEnd, current_period_start: PAST, current_period_end: periodEnd }).save()
+
+      const billing = await HyloProSubscription.billingForGroup(group.id, NOW)
+      expect(billing).to.include({ hasPro: true, state: 'cancelled', graceEndsAt: null })
+      expect(await HyloProSubscription.groupProState(group.id, NOW)).to.equal('cancelled')
+      expect(await HyloProSubscription.groupHasPro(group.id, NOW)).to.be.true
+
+      expect(await HyloProSubscription.groupProState(group.id, periodEnd)).to.equal('lapsed')
+      expect(await HyloProSubscription.groupHasPro(group.id, periodEnd)).to.be.false
     })
 
     it('still shows a past_due subscription while a manual grant gives Pro, so it can be managed', async () => {
@@ -172,6 +315,8 @@ describe('HyloProSubscription', () => {
 
       const billing = await HyloProSubscription.billingForGroup(group.id, NOW)
       expect(billing.hasPro).to.be.true
+      // The grant pays for Pro, so the group isn't in grace
+      expect(billing.state).to.equal('active')
       expect(billing.grant.id).to.equal(grant.id)
       expect(billing.subscription.id).to.equal(pastDue.id)
     })
@@ -201,6 +346,12 @@ describe('HyloProSubscription', () => {
         stripeRow({ cancel_at: PAST }),
         stripeRow({ cancel_at: FUTURE }),
         stripeRow({ cancel_at: FUTURE, current_period_end: FUTURE }),
+        stripeRow({ cancel_at: FUTURE, current_period_end: RECENT() }),
+        stripeRow({ cancel_at: RECENT(), current_period_end: FUTURE }),
+        stripeRow({ cancel_at_period_end: true, cancel_at: FUTURE, current_period_end: FUTURE }),
+        stripeRow({ status: 'past_due', cancel_at_period_end: true, current_period_start: RECENT(), current_period_end: FUTURE }),
+        stripeRow({ status: 'past_due', cancel_at_period_end: true, current_period_start: GRACE_EDGE(), current_period_end: FUTURE }),
+        stripeRow({ status: 'past_due', cancel_at: FUTURE, current_period_start: RECENT(), current_period_end: FUTURE }),
         stripeRow({ current_period_end: PAST }),
         stripeRow({ ended_at: PAST }),
         stripeRow({ ended_at: FUTURE }),
@@ -208,14 +359,35 @@ describe('HyloProSubscription', () => {
         manualRow({}),
         manualRow({ expires_at: FUTURE }),
         manualRow({ expires_at: PAST }),
-        manualRow({ status: 'canceled' })
+        manualRow({ status: 'canceled' }),
+        stripeRow({ current_period_end: FUTURE, refunded_at: PAST }),
+        stripeRow({ status: 'canceled', ended_at: PAST, refunded_at: PAST }),
+        manualRow({ refunded_at: PAST })
       ]
       for (const [i, attrs] of cases.entries()) {
         const caseGroup = await factories.group().save()
         await HyloProSubscription.forge({ group_id: caseGroup.id, stripe_subscription_id: attrs.source === 'stripe' ? `sub_case_${i}` : null, ...attrs }).save()
         expect(await HyloProSubscription.groupHasPro(caseGroup.id, NOW), JSON.stringify(attrs))
           .to.equal(HyloProSubscription.isActive(attrs, NOW))
+        // hasPro and the Pro state always agree
+        expect(HyloProSubscription.stateHasPro(await HyloProSubscription.groupProState(caseGroup.id, NOW)), JSON.stringify(attrs))
+          .to.equal(HyloProSubscription.isActive(attrs, NOW))
       }
+    })
+
+    it('is refunded after a full refund, in SQL and on the Billing tab, until the group subscribes again', async () => {
+      const refunded = await HyloProSubscription.forge({ group_id: group.id, source: 'stripe', status: 'canceled', stripe_subscription_id: 'sub_refunded', stripe_customer_id: 'cus_1', current_period_end: FAR_FUTURE, ended_at: PAST, refunded_at: PAST, created_at: PAST }).save()
+
+      expect(await group.hasPro()).to.be.false
+      expect(await HyloProSubscription.groupHasPro(group.id, NOW)).to.be.false
+      expect(await HyloProSubscription.groupProState(group.id, NOW)).to.equal('refunded')
+      const billing = await HyloProSubscription.billingForGroup(group.id, NOW)
+      expect(billing).to.include({ hasPro: false, state: 'refunded', graceEndsAt: null })
+      expect(billing.subscription.id).to.equal(refunded.id)
+
+      await HyloProSubscription.forge({ group_id: group.id, source: 'stripe', status: 'active', stripe_subscription_id: 'sub_again', stripe_customer_id: 'cus_1', current_period_end: FAR_FUTURE, created_at: NOW }).save()
+      expect(await HyloProSubscription.groupProState(group.id, NOW)).to.equal('active')
+      expect(await HyloProSubscription.groupHasPro(group.id, NOW)).to.be.true
     })
 
     it('reports when access ends', async () => {
@@ -313,6 +485,22 @@ describe('HyloProSubscription', () => {
       expect(on(later)).to.deep.equal([])
       // Overrides stored as JSON text (a raw insert) read the same as objects
       expect(HyloProSubscription.featureOverrides({ features: '{"recording":true,"retired":true,"groupThemes":"yes"}' })).to.deep.equal({ recording: true })
+    })
+
+    it('follows the Pro state: features work in grace and are all off once Pro has lapsed', async () => {
+      const periodStart = new Date(NOW.getTime() - 2 * DAY)
+      await HyloProSubscription.forge({ group_id: group.id, source: 'stripe', status: 'past_due', tier: 'pro', stripe_subscription_id: 'sub_grace', current_period_start: periodStart, current_period_end: FUTURE }).save()
+
+      expect(await HyloProSubscription.groupProState(group.id, NOW)).to.equal('grace')
+      expect((await HyloProSubscription.featuresForGroup(group.id, NOW)).designedViews).to.be.true
+      expect((await HyloProSubscription.billingForGroup(group.id, NOW)).features.designedViews).to.be.true
+
+      const lapsedAt = new Date(periodStart.getTime() + 7 * DAY)
+      expect(await HyloProSubscription.groupProState(group.id, lapsedAt)).to.equal('lapsed')
+      expect(on(await HyloProSubscription.featuresForGroup(group.id, lapsedAt))).to.deep.equal([])
+      const lapsedBilling = await HyloProSubscription.billingForGroup(group.id, lapsedAt)
+      expect(lapsedBilling).to.include({ state: 'lapsed', tier: null })
+      expect(on(lapsedBilling.features)).to.deep.equal([])
     })
 
     it('fails loudly on an unregistered feature key, so a typo in a gate is not a silent lockout', async () => {

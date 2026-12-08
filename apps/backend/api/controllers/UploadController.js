@@ -1,6 +1,6 @@
 import Busboy from 'busboy'
 import { MAX_UPLOAD_LIMIT_BYTES } from '@hylo/shared'
-import { upload } from '../../lib/uploader'
+import { upload, REMOTE_DOWNLOAD_FAILED } from '../../lib/uploader'
 import { uploadLimitForRequest } from '../../lib/uploader/limits'
 import { getMediaTypeFromMimetype } from '../models/media/util'
 
@@ -52,6 +52,10 @@ const doUpload = (res, args, resolve) =>
     .catch(err => {
       if (err.message.startsWith('Validation error')) {
         return resolve(res.status(422).send({ error: err.message }))
+      }
+
+      if (err.code === REMOTE_DOWNLOAD_FAILED) {
+        return resolve(res.status(422).send({ error: err.message, code: err.code }))
       }
 
       if (err.message.includes('unsupported image format')) {
