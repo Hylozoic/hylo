@@ -42,7 +42,7 @@ const COMMON_VIEW_TYPES = [
   'requests-and-offers',
   'resources',
   'proposals',
-  'projects'
+  'tasks'
 ]
 
 /** User-created view types. Always offered; can add more than one of each. */
@@ -118,9 +118,11 @@ export default function AddGroupViewDialog ({ group, groupViews, acceptedPostTyp
     return SINGLETON_VIEW_TYPES.has(type) && typesInMenu.has(type)
   }, [typesInMenu])
 
+  // Tasks (the kanban board) is offered even where the group doesn't take tasks yet: adding
+  // the view makes it accept them (createGroupView on the server, CREATE_GROUP_VIEW here)
   const commonViewTypes = useMemo(
     () => COMMON_VIEW_TYPES.filter(type => (
-      viewAcceptedByPostTypes(type, acceptedPostTypes) && !isTypeInMenu(type)
+      (type === 'tasks' || viewAcceptedByPostTypes(type, acceptedPostTypes)) && !isTypeInMenu(type)
     )),
     [acceptedPostTypes, isTypeInMenu]
   )

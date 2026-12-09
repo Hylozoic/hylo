@@ -58,7 +58,9 @@ export default function CreatePostModal () {
     navigate({ pathname, search: `?${params.toString()}` }, { replace: true })
   }, [isLegacyPath, location.pathname, location.search, navigate])
 
-  const closeModal = useCallback(() => {
+  // After a save the page underneath is told so (location.state.postSaved): the task board uses it
+  // to tell a posted task from one whose editor was closed without posting
+  const closeModal = useCallback((saved) => {
     setShowConfirmDialog(false)
     setIsDirty(false)
     const currentUrl = `${location.pathname}${location.search}`
@@ -66,7 +68,7 @@ export default function CreatePostModal () {
     const fallback = isEditing
       ? removeCreateEditModalFromUrl(currentUrl)
       : currentUrl
-    navigate(stripComposeModalQueryParams(closePathFromParam || fallback), { replace: true })
+    navigate(stripComposeModalQueryParams(closePathFromParam || fallback), { replace: true, state: saved === true ? { postSaved: true } : undefined })
   }, [isEditing, location.pathname, location.search, navigate])
 
   const confirmClose = useCallback(() => {
@@ -119,7 +121,7 @@ export default function CreatePostModal () {
           <PostEditor
             context={routeParams.context}
             selectedLocation={mapLocation}
-            afterSave={closeModal}
+            afterSave={() => closeModal(true)}
             onCancel={confirmClose}
             setIsDirty={setIsDirty}
             editing={isEditing}

@@ -11,7 +11,8 @@ export default function PostCompletion ({ type, startTime, endTime, isFulfilled,
     offer: t('Is this offer still available?'),
     resource: t('Is this resource still available?'),
     project: t('Is this project still active?'),
-    proposal: t('Is this proposal still open?')
+    proposal: t('Is this proposal still open?'),
+    task: t('Is this task still open?')
   }
 
   const prompt = promptCompleteOptions[type]

@@ -3,6 +3,7 @@ import {
   ACCEPT_GROUP_RELATIONSHIP_INVITE,
   ACCEPT_JOIN_REQUEST,
   ADD_PROPOSAL_VOTE_PENDING,
+  ASSIGN_TASK,
   CANCEL_GROUP_RELATIONSHIP_INVITE,
   CANCEL_JOIN_REQUEST,
   CLEAR_MODERATION_ACTION_PENDING,
@@ -15,7 +16,6 @@ import {
   CREATE_MODERATION_ACTION,
   CREATE_MODERATION_ACTION_PENDING,
   CREATE_POST_PENDING,
-  CREATE_PROJECT_PENDING,
   CREATE_GROUP_VIEW,
   DECLINE_JOIN_REQUEST,
   DELETE_DRAFT,
@@ -77,7 +77,8 @@ import {
   MARK_VIEW_AS_READ_PENDING,
   MARK_GROUP_AS_READ_PENDING,
   UPDATE_SPACE_PENDING,
-  CONVERT_GROUP_TO_SPACE_PENDING
+  CONVERT_GROUP_TO_SPACE_PENDING,
+  UNASSIGN_TASK
 } from 'store/constants'
 import {
   UPDATE_ALL_MEMBERSHIP_SETTINGS_PENDING,
@@ -116,7 +117,7 @@ import {
 } from 'components/SocketListener/SocketListener.store'
 
 import orm from 'store/models'
-import { DEFAULT_AVATAR } from 'store/models/Group'
+import { DEFAULT_AVATAR, normalizeAcceptedPostTypes } from 'store/models/Group'
 import clearCacheFor from './clearCacheFor'
 import { find, get, values } from 'lodash/fp'
 import extractModelsFromAction from '../ModelExtractor/extractModelsFromAction'
@@ -613,7 +614,6 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       break
     }
 
-    case CREATE_PROJECT_PENDING:
     case CREATE_POST_PENDING: {
       const postType = meta?.type
       if (!postType) break
@@ -687,6 +687,11 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       if (!newView || !meta.groupId) break
       group = Group.withId(meta.groupId)
       appendGroupViewToMenu(group, newView)
+      // A Tasks view makes a group with limited post types accept tasks (as the server does)
+      if (newView.type === 'tasks' && group) {
+        const accepted = normalizeAcceptedPostTypes(group.acceptedPostTypes)
+        if (Array.isArray(accepted) && !accepted.includes('task')) group.update({ acceptedPostTypes: [...accepted, 'task'] })
+      }
       break
     }
 
@@ -1017,6 +1022,14 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
         }
       })
       clearCacheFor(Post, meta.eventId)
+      break
+    }
+
+    // The Assign picker's response replaced the task's members (see taskActions); only the
+    // members join changed, which the post's cached selectors don't notice by themselves
+    case ASSIGN_TASK:
+    case UNASSIGN_TASK: {
+      if (meta?.postId) clearCacheFor(Post, meta.postId)
       break
     }
 

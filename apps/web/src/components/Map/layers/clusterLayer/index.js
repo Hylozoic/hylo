@@ -16,6 +16,23 @@ const iconMapping = Object.keys(mapSpriteData).reduce((result, sprite) => {
   return result
 }, {})
 
+// Post types that share another type's marker: tasks took over projects' orange marker (and
+// legacy project posts keep it), and proposals use the discussion marker
+const SPRITE_TYPE = { proposal: 'discussion', task: 'project' }
+
+// The order the types appear in the atlas's combined cluster sprites
+const CLUSTER_SPRITE_ORDER = ['event', 'member', 'offer', 'request', 'resource', 'project', 'discussion']
+
+/**
+ * The atlas sprite for one feature (e.g. 'project.png'), or for a cluster of features of these
+ * types (e.g. 'events-projects.png').
+ */
+export function markerSprite (types, { cluster = false } = {}) {
+  const spriteTypes = types.map(type => SPRITE_TYPE[type] || type)
+  if (!cluster) return spriteTypes[0] + '.png'
+  return CLUSTER_SPRITE_ORDER.filter(type => spriteTypes.includes(type)).map(type => type + 's').join('-') + '.png'
+}
+
 /**
  * Flattens posts + members into cluster-layer features. Memoize the result on
  * the source arrays: a stable identity here is what lets deck.gl skip the
@@ -151,19 +168,10 @@ class PostClusterLayer extends CompositeLayer {
             const features = this.state.index
               .getLeaves(d.properties.cluster_id, 25)
               .map(f => f.properties)
-
-            const sprite = ['event', 'member', 'offer', 'request', 'resource', 'project', 'discussion'].reduce((result, type) => {
-              return features.find(feature => feature.type === type || (type === 'discussion' && feature.type === 'proposal')) ? result.concat(type + 's') : result
-            }, [])
-
-            if (sprite.length === 1) {
-              return sprite + '.png'
-            } else {
-              return sprite.join('-') + '.png'
-            }
+            return markerSprite(features.map(feature => feature.type), { cluster: true })
           }
 
-          return d.properties.type + '.png'
+          return markerSprite([d.properties.type])
         },
         getSize: d => d.properties.cluster ? 34 : 15,
         sizeUnits: 'pixels',
