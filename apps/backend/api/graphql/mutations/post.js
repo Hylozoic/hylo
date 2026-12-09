@@ -14,6 +14,7 @@ import {
 } from '../../models/post/postEditPermissions'
 import { deleteDraftAfterCreate, deletePostDraftForCreate } from './draft'
 import { pushTaskUpdated } from '../../models/task/liveUpdates'
+import { assertTaskPlacements } from '../../models/task/placement'
 import { setTaskDone } from './task'
 
 export async function completePost (userId, postId, completionResponse) {
@@ -48,6 +49,11 @@ export function createPost (userId, data) {
   return convertGraphqlPostData(data)
     .tap(convertedData => validatePostData(userId, convertedData))
     .tap(convertedData => convertedData.groupAdminsCanEdit && assertCanAllowGroupAdminEdits(userId, convertedData.group_ids))
+    .tap(convertedData => assertTaskPlacements(userId, {
+      groupIds: convertedData.group_ids,
+      placements: convertedData.taskPlacements,
+      type: convertedData.type
+    }))
     .then(async validatedData => {
       const createdPost = await underlyingCreatePost(userId, validatedData)
       if (createdPost.get('type') === Post.Type.TASK) await pushTaskUpdated(createdPost.id, userId)

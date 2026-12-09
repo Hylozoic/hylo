@@ -90,7 +90,7 @@ export async function logTaskEdit ({ post, fields, actorId, transacting }) {
 
 /** Runs once after a task post is created: puts it on its boards, assigns people, logs it. */
 export async function setupNewTask (post, userId, opts, transacting) {
-  await placeTaskOnBoards(post, { statusId: opts.taskStatusId, transacting })
+  await placeTaskOnBoards(post, { choices: opts.taskPlacements, statusId: opts.taskStatusId, transacting })
   const groupIds = await groupIdsFor(post, transacting)
   await TaskEvent.log({ postId: post.id, groupIds, actorId: userId, type: TaskEvent.Type.CREATED }, { transacting })
   if (opts.memberIds && opts.memberIds.length > 0) {

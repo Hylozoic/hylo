@@ -25,6 +25,15 @@ export function addPostSearch (q, search) {
   })
 }
 
+/**
+ * Keeps the posts with a due date (end time) when hasDueDate is true, or those without one when
+ * it is false. Undefined or null keeps both.
+ */
+export function addDueDateFilter (q, hasDueDate) {
+  if (hasDueDate === true) q.whereNotNull('posts.end_time')
+  else if (hasDueDate === false) q.whereNull('posts.end_time')
+}
+
 export const filterAndSortPosts = curry((opts, q) => {
   const {
     activePostsOnly = false,
@@ -34,6 +43,7 @@ export const filterAndSortPosts = curry((opts, q) => {
     collectionToFilterOut,
     cursor,
     forCollection,
+    hasDueDate,
     isAnnouncement,
     isFulfilled,
     order,
@@ -91,6 +101,8 @@ export const filterAndSortPosts = curry((opts, q) => {
           .orWhere('posts.end_time', '>=', DateTime.now().toISODate())
       })
   }
+
+  addDueDateFilter(q, hasDueDate)
 
   if (activePostsOnly) {
     q.whereNull('posts.fulfilled_at')
