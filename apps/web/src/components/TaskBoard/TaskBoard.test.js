@@ -104,7 +104,7 @@ describe('TaskBoard', () => {
     // Someone else changes the board; the reload is held back while this user renames a column
     act(() => socketHandlers[TASK_BOARD_UPDATED]({ groupId: '5', postId: '100' }))
     await waitFor(() => expect(release).toBeDefined())
-    await userEvent.dblClick(screen.getAllByText('To do')[0])
+    await userEvent.click(screen.getAllByText('To do')[0])
     const input = await screen.findByTestId('task-column-name-input')
     await userEvent.clear(input)
     await userEvent.type(input, 'Doing now{Enter}')
@@ -126,6 +126,55 @@ describe('TaskBoard', () => {
     expect(input).toHaveValue('New column')
     expect(input).toHaveFocus()
     expect(screen.getAllByTestId('task-column')).toHaveLength(4)
+  })
+
+  describe('renaming a column', () => {
+    let renames
+
+    beforeEach(() => {
+      renames = []
+      mockGraphqlServer.use(
+        graphql.mutation('UpdateTaskStatus', ({ variables }) => {
+          renames.push(variables)
+          columns = columns.map(c => c.id === variables.id ? { ...c, name: variables.name } : c)
+          return HttpResponse.json({ data: { updateTaskStatus: { id: variables.id, name: variables.name, category: 'active', order: 2 } } })
+        })
+      )
+    })
+
+    it('renames a new column after leaving its name, by clicking the name', async () => {
+      renderBoard()
+      await screen.findAllByTestId('task-column')
+      await userEvent.click(screen.getByTestId('task-board-add-column'))
+      await screen.findByTestId('task-column-name-input')
+      // Leave the name as it is, then come back to it
+      await userEvent.click(document.body)
+      await waitFor(() => expect(screen.queryByTestId('task-column-name-input')).not.toBeInTheDocument())
+
+      await userEvent.click(screen.getByText('New column'))
+      const input = await screen.findByTestId('task-column-name-input')
+      expect(input).toHaveFocus()
+      await userEvent.clear(input)
+      await userEvent.type(input, 'Blocked{Enter}')
+      await waitFor(() => expect(renames).toEqual([{ id: '13', name: 'Blocked' }]))
+      expect(screen.getAllByTestId('task-column')[2]).toHaveAttribute('data-column-name', 'Blocked')
+    })
+
+    it('keeps the name field open when Rename is chosen from the column menu', async () => {
+      renderBoard()
+      await screen.findAllByTestId('task-column')
+      await userEvent.click(screen.getAllByTestId('task-column-menu')[0])
+      await userEvent.click(await screen.findByTestId('task-column-rename'))
+
+      // The closing menu hands focus back to its button; the field must stay open and focused
+      const input = await screen.findByTestId('task-column-name-input')
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(screen.getByTestId('task-column-name-input')).toBe(input)
+      expect(input).toHaveFocus()
+      await userEvent.clear(input)
+      await userEvent.type(input, 'Someday{Enter}')
+      await waitFor(() => expect(renames).toEqual([{ id: '10', name: 'Someday' }]))
+    })
   })
 
   it('offers a drag handle on each column only to people who manage the board', async () => {

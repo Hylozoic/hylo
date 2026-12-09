@@ -74,8 +74,8 @@ function ColumnTitle ({ column, editing, setEditing, canManage, onRename }) {
   return (
     <span
       data-testid='task-column-name'
-      onDoubleClick={canManage ? () => setEditing(true) : undefined}
-      title={canManage ? t('Double-click to rename') : undefined}
+      onClick={canManage ? () => setEditing(true) : undefined}
+      title={canManage ? t('Click to rename') : undefined}
       className={cn('text-sm font-bold text-foreground truncate', canManage && 'cursor-text')}
     >
       {column.name}
@@ -158,6 +158,9 @@ export default function TaskColumn ({
 }) {
   const { t } = useTranslation()
   const [editing, setEditing] = useState(false)
+  // Rename in the column menu opens the name field once the menu has closed: the menu hands focus
+  // back to its button as it closes, which would take it straight off the field again
+  const renameFromMenu = useRef(false)
   const { setNodeRef, isOver } = useDroppable({ id: COLUMN_DROP_PREFIX + column.id })
   // The column itself can be dragged to a new place by its handle (people who manage the board)
   const {
@@ -235,8 +238,16 @@ export default function TaskColumn ({
                 <MoreHorizontal className='w-4 h-4' />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align='end'>
-              <DropdownMenuItem data-testid='task-column-rename' onSelect={() => setTimeout(() => setEditing(true), 0)}>{t('Rename')}</DropdownMenuItem>
+            <DropdownMenuContent
+              align='end'
+              onCloseAutoFocus={e => {
+                if (!renameFromMenu.current) return
+                renameFromMenu.current = false
+                e.preventDefault()
+                setEditing(true)
+              }}
+            >
+              <DropdownMenuItem data-testid='task-column-rename' onSelect={() => { renameFromMenu.current = true }}>{t('Rename')}</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel className='text-xs text-foreground/60'>{t('Tasks in this column are')}</DropdownMenuLabel>
               {CATEGORY_OPTIONS.map(([category, label]) => (
