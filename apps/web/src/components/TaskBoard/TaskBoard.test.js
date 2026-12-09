@@ -3,7 +3,7 @@ import { graphql, HttpResponse } from 'msw'
 import userEvent from '@testing-library/user-event'
 import { getSocket, setSocket } from 'client/websockets'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
-import { act, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
+import { act, render, screen, waitFor, within } from 'util/testing/reactTestingLibraryExtended'
 import { toast } from 'sonner'
 import TaskBoard, { TASK_BOARD_UPDATED } from './TaskBoard'
 
@@ -314,5 +314,97 @@ describe('TaskBoard', () => {
     renderBoard({ canManageColumns: false })
     await screen.findAllByTestId('task-column')
     expect(screen.queryByTestId('task-column-drag-handle')).not.toBeInTheDocument()
+  })
+
+  describe("a column's New", () => {
+    let navigate, routerLocation
+
+    beforeEach(() => {
+      navigate = jest.fn()
+      routerLocation = { pathname: '/groups/garden/tasks', search: '?v=kanban' }
+      const router = require('react-router-dom')
+      jest.spyOn(router, 'useNavigate').mockReturnValue(navigate)
+      router.useLocation.mockImplementation(() => routerLocation)
+    })
+
+    afterEach(() => {
+      jest.restoreAllMocks()
+      require('react-router-dom').useLocation.mockImplementation(() => ({ pathname: '', search: '' }))
+    })
+
+    const secondColumn = async () => (await screen.findAllByTestId('task-column'))[1]
+    const openedUrl = () => {
+      const [url] = navigate.mock.calls[0]
+      return new URL(url, 'http://localhost')
+    }
+
+    it('opens the post editor for a new task in that column, taking the typed text and clearing it', async () => {
+      const user = userEvent.setup()
+      renderBoard()
+      const column = await secondColumn()
+      await user.click(within(column).getByTestId('task-column-add'))
+      await user.type(within(column).getByTestId('task-column-add-input'), 'Water the roses')
+      await user.click(within(column).getByLabelText('New task in this column'))
+
+      expect(navigate).toHaveBeenCalledTimes(1)
+      const url = openedUrl()
+      expect(url.searchParams.get('create')).toBe('post')
+      expect(url.searchParams.get('newPostType')).toBe('task')
+      expect(url.searchParams.get('newTaskStatusId')).toBe('11')
+      // The board's own settings stay in the URL, so closing the editor comes back to the same board
+      expect(url.searchParams.get('v')).toBe('kanban')
+      expect(navigate.mock.calls[0][1]).toEqual({ state: { newPostTitle: 'Water the roses' } })
+      // Cleared, so the task can't be added twice
+      expect(within(column).queryByTestId('task-column-add-input')).not.toBeInTheDocument()
+      expect(within(column).getByTestId('task-column-add')).toBeInTheDocument()
+    })
+
+    it('opens an empty editor when nothing was typed', async () => {
+      const user = userEvent.setup()
+      renderBoard()
+      const column = await secondColumn()
+      await user.click(within(column).getByTestId('task-column-new'))
+      expect(openedUrl().searchParams.get('newTaskStatusId')).toBe('11')
+      expect(navigate.mock.calls[0][1]).toEqual({ state: undefined })
+    })
+
+    it('is offered to whoever can add tasks', async () => {
+      renderBoard({ canManageColumns: false })
+      expect(await screen.findAllByTestId('task-column-new')).toHaveLength(3)
+    })
+
+    it('is not offered to someone not logged in', async () => {
+      renderBoard({ currentUser: null })
+      await screen.findAllByTestId('task-column')
+      expect(screen.queryByTestId('task-column-new')).not.toBeInTheDocument()
+    })
+
+    const openAndClose = async (closedState) => {
+      const user = userEvent.setup()
+      const view = renderBoard()
+      const column = await secondColumn()
+      await user.click(within(column).getByTestId('task-column-add'))
+      await user.type(within(column).getByTestId('task-column-add-input'), 'Water the roses')
+      await user.click(within(column).getByTestId('task-column-new'))
+      // The editor opens over the board, then closes again
+      routerLocation = { pathname: '/groups/garden/tasks', search: '?v=kanban&create=post&newPostType=task&newTaskStatusId=11' }
+      view.rerender(<TaskBoard group={group} routeParams={{ groupSlug: 'garden' }} currentUser={me} canManageColumns />)
+      routerLocation = { pathname: '/groups/garden/tasks', search: '?v=kanban', state: closedState }
+      const requestsBefore = boardRequests.length
+      view.rerender(<TaskBoard group={group} routeParams={{ groupSlug: 'garden' }} currentUser={me} canManageColumns />)
+      // The board reloads when the editor closes
+      await waitFor(() => expect(boardRequests.length).toBeGreaterThan(requestsBefore))
+      return column
+    }
+
+    it('puts the text back in the column when the editor is closed without posting', async () => {
+      const column = await openAndClose(undefined)
+      expect(await within(column).findByTestId('task-column-add-input')).toHaveValue('Water the roses')
+    })
+
+    it('leaves the column empty once the task is posted', async () => {
+      const column = await openAndClose({ postSaved: true })
+      expect(within(column).queryByTestId('task-column-add-input')).not.toBeInTheDocument()
+    })
   })
 })

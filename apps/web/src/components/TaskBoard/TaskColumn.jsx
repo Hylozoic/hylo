@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Check, GripHorizontal, MoreHorizontal, Plus } from 'lucide-react'
+import { Check, GripHorizontal, MoreHorizontal, Plus, SquarePen } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,6 +12,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from 'components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from 'components/ui/tooltip'
+import useTouchLongPress from 'hooks/useTouchLongPress'
 import { cn } from 'util/index'
 import TaskCard from './TaskCard'
 
@@ -83,8 +85,56 @@ function ColumnTitle ({ column, editing, setEditing, canManage, onRename }) {
   )
 }
 
-/** "Add task" at the foot of a column: a title and Enter is all it takes. */
-function AddTaskInline ({ onAdd }) {
+/** How long the "New task in this column" label stays up after a long press on a touch screen. */
+const NEW_TASK_TIP_MS = 1500
+
+/**
+ * The small pen beside a column's "Add task": opens the full post editor for a new task in this
+ * column. Its label shows on hover, and on a touch screen on a long press (which doesn't open it).
+ */
+function NewTaskInEditorButton ({ disabled, onClick }) {
+  const { t } = useTranslation()
+  const [tipOpen, setTipOpen] = useState(false)
+  const hideTimer = useRef(null)
+  useEffect(() => () => clearTimeout(hideTimer.current), [])
+
+  const { handlers, consumeLongPress } = useTouchLongPress(() => {
+    setTipOpen(true)
+    clearTimeout(hideTimer.current)
+    hideTimer.current = setTimeout(() => setTipOpen(false), NEW_TASK_TIP_MS)
+  })
+
+  return (
+    <Tooltip open={tipOpen} onOpenChange={setTipOpen}>
+      <TooltipTrigger asChild>
+        <button
+          type='button'
+          data-testid='task-column-new'
+          aria-label={t('New task in this column')}
+          disabled={disabled}
+          // Keeps the focus (and so the typed text) in the "Add task" field until the click lands
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => {
+            if (consumeLongPress()) return
+            onClick()
+          }}
+          {...handlers}
+          className='w-8 h-8 shrink-0 grid place-items-center rounded-md border-none bg-transparent p-0 text-foreground/60 hover:text-foreground hover:bg-foreground/10 cursor-pointer disabled:opacity-50'
+        >
+          <SquarePen className='w-4 h-4' />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side='top'>{t('New task in this column')}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * "Add task" at the foot of a column: a title and Enter is all it takes. Beside it, the pen opens the
+ * full post editor for a task in this column, taking along whatever has been typed here.
+ * `restoreTitle` ({ title }) puts text back in the field, when the editor was closed without posting.
+ */
+function AddTaskInline ({ onAdd, onOpenEditor, restoreTitle, onRestored }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState('')
@@ -92,6 +142,14 @@ function AddTaskInline ({ onAdd }) {
   const inputRef = useRef(null)
 
   useEffect(() => { if (open) inputRef.current?.focus() }, [open])
+
+  useEffect(() => {
+    if (!restoreTitle) return
+    setTitle(restoreTitle.title)
+    setOpen(true)
+    inputRef.current?.focus()
+    onRestored?.()
+  }, [restoreTitle])
 
   const submit = async () => {
     const value = title.trim()
@@ -106,8 +164,31 @@ function AddTaskInline ({ onAdd }) {
     }
   }
 
-  if (!open) {
-    return (
+  // The text goes to the editor, so it is cleared here: the task can't then be added twice
+  const openEditor = () => {
+    onOpenEditor(title.trim())
+    setTitle('')
+    setOpen(false)
+  }
+
+  const field = open
+    ? (
+      <input
+        ref={inputRef}
+        data-testid='task-column-add-input'
+        value={title}
+        disabled={saving}
+        placeholder={t('What needs doing?')}
+        onChange={e => setTitle(e.target.value)}
+        onBlur={() => { if (!title.trim()) setOpen(false) }}
+        onKeyDown={e => {
+          if (e.key === 'Enter') submit()
+          if (e.key === 'Escape') { setTitle(''); setOpen(false) }
+        }}
+        className='w-full h-9 px-2 rounded-md border border-selected bg-background text-sm text-foreground outline-none placeholder:text-foreground/40'
+      />
+      )
+    : (
       <button
         type='button'
         data-testid='task-column-add'
@@ -116,24 +197,15 @@ function AddTaskInline ({ onAdd }) {
       >
         <Plus className='w-3.5 h-3.5' />{t('Add task')}
       </button>
-    )
-  }
+      )
+
+  if (!onOpenEditor) return field
 
   return (
-    <input
-      ref={inputRef}
-      data-testid='task-column-add-input'
-      value={title}
-      disabled={saving}
-      placeholder={t('What needs doing?')}
-      onChange={e => setTitle(e.target.value)}
-      onBlur={() => { if (!title.trim()) setOpen(false) }}
-      onKeyDown={e => {
-        if (e.key === 'Enter') submit()
-        if (e.key === 'Escape') { setTitle(''); setOpen(false) }
-      }}
-      className='w-full h-9 px-2 rounded-md border border-selected bg-background text-sm text-foreground outline-none placeholder:text-foreground/40'
-    />
+    <div className='flex items-center gap-1'>
+      <div className='flex-1 min-w-0'>{field}</div>
+      <NewTaskInEditorButton disabled={saving} onClick={openEditor} />
+    </div>
   )
 }
 
@@ -151,6 +223,9 @@ export default function TaskColumn ({
   onSetCategory,
   onDelete,
   onAddTask,
+  onNewTask,
+  restoreTitle,
+  onRestored,
   onLoadMore,
   onOpenTask,
   onTakeTask,
@@ -306,7 +381,7 @@ export default function TaskColumn ({
             </button>
           </div>
         )}
-        {canAdd && <AddTaskInline onAdd={onAddTask} />}
+        {canAdd && <AddTaskInline onAdd={onAddTask} onOpenEditor={onNewTask} restoreTitle={restoreTitle} onRestored={onRestored} />}
       </div>
     </div>
   )

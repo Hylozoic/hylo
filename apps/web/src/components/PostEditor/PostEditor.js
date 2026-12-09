@@ -278,6 +278,8 @@ function PostEditorInner ({
   const postType = getQuerystringParam('newPostType', urlLocation)
   // A new task's column, when the editor was opened from a board column (newTaskStatusId in the URL)
   const newTaskStatusId = getQuerystringParam('newTaskStatusId', urlLocation)
+  // A new post's title brought along from elsewhere (the text typed in a board column's "Add task")
+  const carriedTitle = !editing && typeof urlLocation?.state?.newPostTitle === 'string' ? urlLocation.state.newPostTitle : ''
   // A new task's starting column on each board: { [groupId]: taskStatusId }, filled in by TaskColumnSelectors
   const [taskColumnChoices, setTaskColumnChoices] = useState({})
   const eventDateParam = getQuerystringParam('eventDate', urlLocation)
@@ -430,6 +432,7 @@ function PostEditorInner ({
       type: createPostType,
       votingMethod: VOTING_METHOD_SINGLE,
       ...(inputPost || {}),
+      ...(!inputPost && carriedTitle ? { title: carriedTitle } : {}),
       // The chat room loads its posts without their groups. A chat only lives in its
       // room's group, which the route gives us, so use that (as the inline chat edit does)
       ...(editing && inputPost?.type === 'chat' && isEmpty(inputPost.groups) && currentGroup ? { groups: [currentGroup] } : {}),
@@ -439,7 +442,7 @@ function PostEditorInner ({
       startTime: typeof inputPost?.startTime === 'string' ? new Date(inputPost.startTime) : (inputPost?.startTime || prefilledEventTimes.startTime),
       endTime: typeof inputPost?.endTime === 'string' ? new Date(inputPost.endTime) : (inputPost?.endTime || prefilledEventTimes.endTime)
     }
-  }, [inputPost?.id, inputPost?.location, inputPost?.locationId, inputPost?.linkPreview?.id, inputPost?.linkPreviewFeatured, createPostType, currentGroup, topic, context, editing, eventDateParam, inputPost?.startTime, inputPost?.endTime, currentTrack?.actionDescriptor, selectedLocation, t])
+  }, [inputPost?.id, inputPost?.location, inputPost?.locationId, inputPost?.linkPreview?.id, inputPost?.linkPreviewFeatured, createPostType, currentGroup, topic, context, editing, eventDateParam, inputPost?.startTime, inputPost?.endTime, currentTrack?.actionDescriptor, selectedLocation, carriedTitle, t])
 
   const [currentPost, setCurrentPostState] = useState(initialPost)
   const [editorInitialContent, setEditorInitialContent] = useState(initialPost.details || '')
@@ -570,6 +573,20 @@ function PostEditorInner ({
       return
     }
 
+    // A carried title comes first: a saved draft of another new post of this type is offered
+    // instead, as when switching type, until a choice is made (which becomes the session draft)
+    if (!editing && carriedTitle && !sessionDraft) {
+      if (serverDraft && hasPostDraftPayloadContent(serverDraft)) {
+        setTypeSwitchDialog(current => current || {
+          targetType: activeType,
+          carriedPost: initialPost,
+          savedPost: mergedServerPost
+        })
+      }
+      applyPostToEditor(initialPost)
+      return
+    }
+
     let mergedPost = mergeDraftIntoPost(initialPost, sessionDraft || serverDraft, groupOptions)
     // Chat edits only restore the body. Type and the other post fields stay as saved.
     if (editing && initialPost.type === 'chat') {
@@ -583,7 +600,7 @@ function PostEditorInner ({
       }
     }
     applyPostToEditor(mergedPost)
-  }, [applyPostToEditor, createPostType, draftContextKey, editing, serverDraftLoaded, groupOptions, initialPost, loadDraftJSON])
+  }, [applyPostToEditor, carriedTitle, createPostType, draftContextKey, editing, serverDraftLoaded, groupOptions, initialPost, loadDraftJSON])
 
   useEffect(() => {
     if (editing || !currentGroup?.id) return

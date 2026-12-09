@@ -167,6 +167,57 @@ describe('PostEditor', () => {
     })
   })
 
+  describe('a new task opened from a board column with text typed in its "Add task"', () => {
+    const fromColumn = state => ({ pathname: '/', search: '?create=post&newPostType=task&newTaskStatusId=21', state })
+
+    afterEach(() => {
+      require('react-router-dom').useLocation.mockReturnValue({ pathname: '', search: '' })
+    })
+
+    it('starts with that text as the title', async () => {
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses' }))
+      renderComponent()
+      expect(await screen.findByTestId('post-editor-title')).toHaveValue('Water the roses')
+      expect(screen.queryByText('Load saved draft')).not.toBeInTheDocument()
+    })
+
+    it('starts with an empty title when nothing was typed', async () => {
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn(undefined))
+      renderComponent()
+      expect(await screen.findByTestId('post-editor-title')).toHaveValue('')
+    })
+
+    it('keeps the text over a saved draft, and offers the draft instead', async () => {
+      mockGraphqlServer.use(
+        graphql.query('FetchDraft', ({ variables }) => HttpResponse.json({
+          data: {
+            draft: {
+              id: 'd1',
+              type: 'post',
+              data: JSON.stringify({ title: 'An older task', details: '', type: 'task', groups: [] }),
+              groupId: variables.groupId || null,
+              topicId: null,
+              postId: null,
+              messageThreadId: null,
+              postType: variables.postType,
+              isEdit: false,
+              navigateTo: null,
+              updatedAt: new Date().toISOString(),
+              group: null
+            }
+          }
+        }))
+      )
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses' }))
+      renderComponent()
+      expect(await screen.findByText('Load saved draft')).toBeInTheDocument()
+      expect(screen.getByTestId('post-editor-title')).toHaveValue('Water the roses')
+
+      await userEvent.click(screen.getByText('Load saved draft'))
+      await waitFor(() => expect(screen.getByTestId('post-editor-title')).toHaveValue('An older task'))
+    })
+  })
+
   describe('choosing a new task\'s column on each board', () => {
     const boards = {
       1: [{ id: '10', name: 'To do', category: 'todo', order: 0 }, { id: '11', name: 'Doing', category: 'active', order: 1 }],
