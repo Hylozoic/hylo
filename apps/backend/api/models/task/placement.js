@@ -111,27 +111,63 @@ const landingColumn = (statuses, done) =>
   (done ? TaskStatus.firstOfCategory(statuses, TaskStatus.Category.DONE) : statuses.find(s => !isDone(s))) || statuses[0]
 
 /**
+ * Checks the columns a new task was asked to start in (`taskPlacements` on createPost): at most
+ * one per board, each on a board of one of the task's groups that the person is an active member
+ * of, and each a column of that board. Throws when one isn't.
+ */
+export async function assertTaskPlacements (userId, { groupIds = [], placements = [], type } = {}) {
+  if (!placements || placements.length === 0) return
+  if (type !== Post.Type.TASK) throw new GraphQLError('Only tasks can be placed on a board')
+  const taskGroupIds = groupIds.map(String)
+  const seen = new Set()
+  for (const placement of placements) {
+    const groupId = placement?.groupId ? String(placement.groupId) : null
+    if (!groupId || !placement.taskStatusId || seen.has(groupId) || !taskGroupIds.includes(groupId)) {
+      throw new GraphQLError('A task can only start in one column on each of its own boards')
+    }
+    seen.add(groupId)
+  }
+  const memberOf = await boardGroupIdsForMember(userId, [...seen])
+  for (const placement of placements) {
+    if (!memberOf.has(String(placement.groupId))) throw new GraphQLError('You can only choose columns on boards of groups you are a member of')
+    const status = await TaskStatus.find(placement.taskStatusId)
+    if (!status || String(status.get('group_id')) !== String(placement.groupId)) {
+      throw new GraphQLError('That column is not on this board')
+    }
+  }
+}
+
+/**
  * Gives a task a column on every board it doesn't have one on yet (after create, or when
  * its groups change). It goes to the bottom of the board's first done column if the task is
- * done, otherwise of its first column that isn't done. `statusId`, when given, picks the
- * starting column on that column's own board (and a done column there completes the task).
+ * done, otherwise of its first column that isn't done.
+ * On create, `choices` ([{ groupId, taskStatusId }], checked by assertTaskPlacements) and
+ * `statusId` pick the starting column on a board instead. A brand new task started in a done
+ * column is done, and its other boards then use their own choice only if it is a done column too.
  */
-export async function placeTaskOnBoards (post, { statusId, transacting } = {}) {
+export async function placeTaskOnBoards (post, { choices = [], statusId, transacting } = {}) {
   const placements = await placementsForPost(post.id, { transacting })
-  const requested = statusId ? await TaskStatus.find(statusId, { transacting }) : null
-  const requestedIsOnBoard = requested && placements.some(p => p.groupId === String(requested.get('group_id')))
+  const requested = []
+  for (const { groupId, taskStatusId } of [...(choices || []), ...(statusId ? [{ taskStatusId: statusId }] : [])]) {
+    const status = await TaskStatus.find(taskStatusId, { transacting })
+    if (!status || (groupId && String(status.get('group_id')) !== String(groupId))) continue
+    // Only a column on one of the task's boards, and the first choice for each board
+    const boardId = String(status.get('group_id'))
+    if (!placements.some(p => p.groupId === boardId) || requested.some(s => String(s.get('group_id')) === boardId)) continue
+    requested.push(status)
+  }
   const unplaced = placements.filter(p => !p.taskStatusId)
 
   // A brand new task (no column anywhere yet) started in a done column is done
-  if (requestedIsOnBoard && isDone(requested) && unplaced.length === placements.length && !post.get('fulfilled_at')) {
+  if (requested.some(isDone) && unplaced.length === placements.length && !post.get('fulfilled_at')) {
     await post.save({ fulfilled_at: new Date() }, { patch: true, transacting })
   }
   const done = !!post.get('fulfilled_at')
 
   for (const placement of unplaced) {
     const statuses = await TaskStatus.ensureForGroup(placement.groupId, { transacting })
-    const column = (requestedIsOnBoard && String(requested.get('group_id')) === placement.groupId && isDone(requested) === done && requested) ||
-      landingColumn(statuses, done)
+    const choice = requested.find(s => String(s.get('group_id')) === placement.groupId)
+    const column = (choice && isDone(choice) === done && choice) || landingColumn(statuses, done)
     const position = await positionForIndex(column.id, post.id, null, transacting)
     await knexFor('groups_posts', transacting).where({ id: placement.id }).update({
       task_status_id: column.id,
