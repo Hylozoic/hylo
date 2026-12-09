@@ -1,4 +1,4 @@
-import { Grid2x2, Grid3x3 } from 'lucide-react'
+import { CalendarClock, Grid2x2, Grid3x3 } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
@@ -31,6 +31,13 @@ const POST_TYPE_OPTIONS = [
   { id: 'request', label: 'Requests' },
   { id: 'resource', label: 'Resources' },
   { id: 'task', label: 'Tasks' }
+]
+
+// Each option's full sentence is in the menu and read by screen readers; the pill shows the short label
+const DUE_DATE_OPTIONS = [
+  { id: undefined, label: 'Both', shortLabel: 'Any due date' },
+  { id: 'with', label: 'Show tasks with due dates', shortLabel: 'With due date' },
+  { id: 'without', label: 'Show tasks without due dates', shortLabel: 'No due date' }
 ]
 
 const TIMEFRAME_OPTIONS = [
@@ -86,12 +93,15 @@ const VIEW_MODE_ICONS = {
   calendar: <svg {...ico()}><rect x='3' y='4' width='18' height='17' rx='2' /><path d='M3 9h18M8 2v4M16 2v4' /></svg>
 }
 
+const DUE_DATE_ICON = <CalendarClock size={13} strokeWidth={1.9} />
+
 const SORT_ICON = <svg {...ico({ width: 13, height: 13 })}><path d='M3 6h11M3 12h7M3 18h4' /><path d='M18 8V20M18 20l-3-3M18 20l3-3' /></svg>
 
 const makeFilterDropdown = (selected, options, onChange, t, icon, id) => {
   // Load these strings in the component
   t('Upcoming Events')
   t('Past Events')
+  const current = options.find(o => o.id === selected)
 
   return (
     <Dropdown
@@ -103,7 +113,14 @@ const makeFilterDropdown = (selected, options, onChange, t, icon, id) => {
         // spend width the row does not have
         <span className={PILL_CLASS}>
           {icon && <span className='inline-flex items-center max-sm:hidden'>{icon}</span>}
-          <span className='truncate max-sm:max-w-[88px]'>{t(options.find(o => o.id === selected)?.label)}</span>
+          {current?.shortLabel
+            ? (
+              <>
+                <span className='sr-only'>{t(current.label)}</span>
+                <span aria-hidden='true' className='truncate max-sm:max-w-[88px]'>{t(current.shortLabel)}</span>
+              </>
+              )
+            : <span className='truncate max-sm:max-w-[88px]'>{t(current?.label)}</span>}
           <Icon name='ArrowDown' className='opacity-60 max-sm:hidden' />
         </span>
       }
@@ -126,6 +143,7 @@ const StreamViewControls = ({
   allowKanban,
   changeActivePostsOnly,
   changeChildPostInclusion,
+  changeDueDateFilter,
   changePostTypeFilter,
   changeRsvpFilter,
   changeSearch,
@@ -135,6 +153,8 @@ const StreamViewControls = ({
   childPostInclusion,
   context,
   customViewType,
+  dueDateFilter,
+  hideChildPostToggle,
   postTypeFilter,
   postTypesAvailable,
   rsvpFilter,
@@ -168,7 +188,7 @@ const StreamViewControls = ({
 
   const defaultSortOptions = customViewType === 'collection' ? COLLECTION_SORT_OPTIONS : STREAM_SORT_OPTIONS
   const postHasDates = view !== 'discussions'
-  let filterDropdown, sortDropdown, rsvpDropdown
+  let filterDropdown, sortDropdown, rsvpDropdown, dueDateDropdown
 
   if (!postTypesAvailable || postTypesAvailable.length > 1) {
     const postTypeOptionsForFilter = postTypesAvailable && postTypesAvailable.length > 1
@@ -192,6 +212,18 @@ const StreamViewControls = ({
     rsvpDropdown = makeFilterDropdown(rsvpFilter, RSVP_OPTIONS, changeRsvpFilter, t, null, 'rsvp-filter')
   }
 
+  // Task views (board and list): tasks with a due date, without one, or both
+  if (changeDueDateFilter) {
+    // Load the due date filter strings
+    t('Both')
+    t('Any due date')
+    t('Show tasks with due dates')
+    t('With due date')
+    t('Show tasks without due dates')
+    t('No due date')
+    dueDateDropdown = makeFilterDropdown(dueDateFilter, DUE_DATE_OPTIONS, changeDueDateFilter, t, DUE_DATE_ICON, 'due-date-filter')
+  }
+
   const handleSearchToggle = () => {
     // The live search field opens with the current term, ready to change
     if (liveSearch && !searchActive) setSearchState(searchValue || '')
@@ -207,7 +239,7 @@ const StreamViewControls = ({
     changeChildPostInclusion(updatedValue)
   }, [childPostInclusion, location]) // Location is needed to get the updated passed in changeChildPostInclusion callback
 
-  const showChildPostToggle = ![CONTEXT_MY, 'all', 'public'].includes(context)
+  const showChildPostToggle = ![CONTEXT_MY, 'all', 'public'].includes(context) && !hideChildPostToggle
   // The kanban board shows done tasks in its own done columns, so it has no completed filter
   const showActivePostsToggle = viewMode !== 'kanban'
 
@@ -219,6 +251,7 @@ const StreamViewControls = ({
         {sortDropdown}
         {filterDropdown}
         {rsvpDropdown}
+        {dueDateDropdown}
 
         {/* Phone: the lens group collapses into a dropdown showing the active lens */}
         <div className='sm:hidden'>

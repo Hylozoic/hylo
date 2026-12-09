@@ -51,6 +51,30 @@ export function fetchTaskStatuses (groupId) {
   }
 }
 
+/**
+ * Loads the columns a group's (or space's) board already has, for the post editor's column choice.
+ * A board nobody has used has none, and none are created. Resolves with them on `payload.data.group.taskStatuses`.
+ */
+export function fetchExistingTaskStatuses (groupId) {
+  return {
+    type: FETCH_TASK_STATUSES,
+    graphql: {
+      query: `query FetchExistingTaskStatuses ($id: ID) {
+        group (id: $id) {
+          id
+          taskStatuses (existingOnly: true) {
+            id
+            name
+            category
+            order
+          }
+        }
+      }`,
+      variables: { id: groupId }
+    }
+  }
+}
+
 /** Loads a group's recent task activity for the daily summary card. Resolves with it on `payload.data.group.taskEvents`. */
 export function fetchTaskEvents (groupId, sinceDaysAgo = 1) {
   return {
@@ -258,13 +282,14 @@ export const BOARD_COLUMN_PAGE_SIZE = 100
 
 /**
  * Loads a group's board: its columns, each with its tasks in order. assigneeId limits it to one
- * person's tasks, and search to tasks whose title, details or creator's name contain it.
+ * person's tasks, hasDueDate to tasks with (true) or without (false) a due date, and search to
+ * tasks whose title, details or creator's name contain it.
  */
-export function fetchTaskBoard (groupId, { assigneeId, search } = {}) {
+export function fetchTaskBoard (groupId, { assigneeId, hasDueDate, search } = {}) {
   return {
     type: FETCH_TASK_BOARD,
     graphql: {
-      query: `query FetchTaskBoard ($id: ID, $first: Int, $assigneeId: ID, $search: String) {
+      query: `query FetchTaskBoard ($id: ID, $first: Int, $assigneeId: ID, $hasDueDate: Boolean, $search: String) {
         group (id: $id) {
           id
           taskStatuses {
@@ -272,14 +297,14 @@ export function fetchTaskBoard (groupId, { assigneeId, search } = {}) {
             name
             category
             order
-            tasksTotal (assigneeId: $assigneeId, search: $search)
-            tasks (first: $first, assigneeId: $assigneeId, search: $search) {
+            tasksTotal (assigneeId: $assigneeId, hasDueDate: $hasDueDate, search: $search)
+            tasks (first: $first, assigneeId: $assigneeId, hasDueDate: $hasDueDate, search: $search) {
               ${boardCardFields}
             }
           }
         }
       }`,
-      variables: { id: groupId, first: BOARD_COLUMN_PAGE_SIZE, assigneeId: assigneeId || null, search: search || null }
+      variables: { id: groupId, first: BOARD_COLUMN_PAGE_SIZE, assigneeId: assigneeId || null, hasDueDate: hasDueDate ?? null, search: search || null }
     }
   }
 }
@@ -288,23 +313,23 @@ export function fetchTaskBoard (groupId, { assigneeId, search } = {}) {
  * Loads the next page of one column ("Load more"): `first` tasks after the first `offset`.
  * Resolves with the column on `payload.data.group.taskStatus`.
  */
-export function fetchTaskColumnPage ({ groupId, taskStatusId, offset, assigneeId, search }) {
+export function fetchTaskColumnPage ({ groupId, taskStatusId, offset, assigneeId, hasDueDate, search }) {
   return {
     type: FETCH_TASK_COLUMN_PAGE,
     graphql: {
-      query: `query FetchTaskColumnPage ($id: ID, $taskStatusId: ID, $first: Int, $offset: Int, $assigneeId: ID, $search: String) {
+      query: `query FetchTaskColumnPage ($id: ID, $taskStatusId: ID, $first: Int, $offset: Int, $assigneeId: ID, $hasDueDate: Boolean, $search: String) {
         group (id: $id) {
           id
           taskStatus (id: $taskStatusId) {
             id
-            tasksTotal (assigneeId: $assigneeId, search: $search)
-            tasks (first: $first, offset: $offset, assigneeId: $assigneeId, search: $search) {
+            tasksTotal (assigneeId: $assigneeId, hasDueDate: $hasDueDate, search: $search)
+            tasks (first: $first, offset: $offset, assigneeId: $assigneeId, hasDueDate: $hasDueDate, search: $search) {
               ${boardCardFields}
             }
           }
         }
       }`,
-      variables: { id: groupId, taskStatusId, first: BOARD_COLUMN_PAGE_SIZE, offset, assigneeId: assigneeId || null, search: search || null }
+      variables: { id: groupId, taskStatusId, first: BOARD_COLUMN_PAGE_SIZE, offset, assigneeId: assigneeId || null, hasDueDate: hasDueDate ?? null, search: search || null }
     }
   }
 }

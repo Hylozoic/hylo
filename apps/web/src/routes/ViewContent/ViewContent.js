@@ -84,7 +84,7 @@ import { createGroupModalUrl, createPostUrl, groupUrl, publicGroupsUrl, spaceUrl
 import { getLocaleFromLocalStorage } from 'util/locale'
 import { STREAM_MAIN_COLUMN_CLASS } from 'util/mainContentColumn'
 import { StreamSkeleton } from 'components/PostCard/PostCardSkeleton'
-import { shouldInheritUserStreamFilters } from './viewStreamFilters'
+import { shouldInheritUserStreamFilters, taskViewFilters } from './viewStreamFilters'
 
 const viewComponent = {
   cards: PostCard,
@@ -239,7 +239,7 @@ export default function ViewContent (props) {
   const defaultActivePostsOnly = systemView?.defaultActivePostsOnly || get('settings.activePostsOnly', currentUser) || false
   const defaultChildPostInclusion = get('settings.streamChildPosts', currentUser) || systemView?.defaultChildPostInclusion || 'yes'
 
-  const querystringParams = getQuerystringParam(['s', 't', 'v', 'c', 'search', 'timeframe', 'activeOnly', 'rsvpFilter', 'calendarMode', 'calendarDate'], location)
+  const querystringParams = getQuerystringParam(['s', 't', 'v', 'c', 'search', 'timeframe', 'activeOnly', 'rsvpFilter', 'calendarMode', 'calendarDate', 'dueDate'], location)
 
   const search = querystringParams.search || (streamViewConfig?.type === 'stream' ? streamViewConfig.searchText : undefined)
   // A typed view's own default (set in its view settings) comes before the system default
@@ -287,6 +287,11 @@ export default function ViewContent (props) {
 
   const topics = topic ? [topic.id] : streamViewConfig?.type === 'stream' ? streamViewConfig.topics : []
 
+  // Task views offer the due date filter (dueDate in the URL) and, in a space, no child groups toggle
+  const { showsOnlyTasks, dueDateFilter, hasDueDate, hideChildPostToggle } = taskViewFilters({
+    view, postTypeFilter, postTypesAvailable, groupType: group?.type, dueDate: querystringParams.dueDate
+  })
+
   const calendarModes = ['day', 'week', 'month']
   const calendarMode = calendarModes.includes(querystringParams.calendarMode)
     ? querystringParams.calendarMode
@@ -322,6 +327,7 @@ export default function ViewContent (props) {
         first: 0,
         forCollection: null,
         groupId: group?.id,
+        hasDueDate,
         search,
         slug: groupSlug,
         sortBy,
@@ -344,6 +350,7 @@ export default function ViewContent (props) {
       first: numPostsToLoad,
       forCollection: streamViewConfig?.type === 'collection' ? streamViewConfig.collectionId : null,
       groupId: group?.id,
+      hasDueDate,
       search,
       slug: groupSlug,
       sortBy,
@@ -390,7 +397,7 @@ export default function ViewContent (props) {
       }
     }
     return params
-  }, [activePostsOnly, calendarFetchMonthKey, isCalendarViewMode, childPostInclusion, context, streamViewConfig, group?.id, groupSlug, postTypeFilter, rsvpFilter, search, showChatActivity, sortBy, timeframe, topic?.id, topicName, view])
+  }, [activePostsOnly, calendarFetchMonthKey, isCalendarViewMode, childPostInclusion, context, streamViewConfig, group?.id, groupSlug, hasDueDate, postTypeFilter, rsvpFilter, search, showChatActivity, sortBy, timeframe, topic?.id, topicName, view])
 
   let name = presentedGroupView
     ? displayNameForView(presentedGroupView, t)
@@ -629,6 +636,11 @@ export default function ViewContent (props) {
     dispatch(changeQuerystringParam(location, 'rsvpFilter', rsvpValue, 'all'))
   }, [location])
 
+  // 'with', 'without', or undefined for both (which leaves dueDate out of the URL)
+  const changeDueDateFilter = useCallback(value => {
+    dispatch(changeQuerystringParam(location, 'dueDate', value))
+  }, [location])
+
   const updateCalendarQueryParams = useCallback((updates) => {
     const params = {}
     if (updates.mode !== undefined) {
@@ -831,6 +843,8 @@ export default function ViewContent (props) {
                 changeChildPostInclusion={changeChildPostInclusion} childPostInclusion={childPostInclusion}
                 changeTimeframe={changeTimeframe} timeframe={timeframe} activePostsOnly={activePostsOnly} changeActivePostsOnly={changeActivePostsOnly}
                 rsvpFilter={rsvpFilter} changeRsvpFilter={changeRsvpFilter}
+                dueDateFilter={dueDateFilter} changeDueDateFilter={showsOnlyTasks ? changeDueDateFilter : undefined}
+                hideChildPostToggle={hideChildPostToggle}
               />
             </div>
           </div>
@@ -883,6 +897,7 @@ export default function ViewContent (props) {
                   routeParams={routeParams}
                   currentUser={currentUser}
                   canManageColumns={canModerateContent}
+                  hasDueDate={hasDueDate}
                   search={search}
                 />
               )}

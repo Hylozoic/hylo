@@ -435,6 +435,10 @@ export function matchNewPostToPostsQuery (post, params, { viewId } = {}) {
   const wantedTopics = [params.topic, ...(params.topics || [])].filter(Boolean).map(String)
   if (wantedTopics.length && !topics.some(t => wantedTopics.includes(String(t.id)))) return null
 
+  // A task's due date is its end time
+  if (params.hasDueDate === true && !endTime) return null
+  if (params.hasDueDate === false && endTime) return null
+
   if (params.activePostsOnly && (fulfilledAt || (endTime && new Date(endTime) < new Date()))) return null
 
   // Collection views only hold posts created into them (createPost's viewId); they're appended by order
@@ -633,6 +637,7 @@ export const queryParamWhitelist = [
   'groupSlug',
   'groupSlugs',
   'groupType',
+  'hasDueDate',
   'id',
   'interactedWithBy',
   'mentionsOf',

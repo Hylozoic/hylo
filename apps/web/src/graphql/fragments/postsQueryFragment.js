@@ -14,6 +14,7 @@ posts(
   first: $first,
   forCollection: $forCollection,
   groupSlugs: $groupSlugs,
+  hasDueDate: $hasDueDate,
   interactedWithBy: $interactedWithBy,
   mentionsOf: $mentionsOf,
   isFulfilled: $isFulfilled,

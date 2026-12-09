@@ -156,6 +156,13 @@ function handleQuery (operationName, rootField, variables, seed, query) {
     case 'FetchTaskStatuses':
       return { data: { group: presentTaskBoard(seed, variables) } }
 
+    case 'FetchExistingTaskStatuses': {
+      // Only boards that already have columns; none are made for the editor's column choice
+      const group = findGroup(seed, variables)
+      const existing = group && seed.taskStatuses?.[group.id]
+      return { data: { group: group ? { id: group.id, taskStatuses: (existing || []).map(presentTaskStatus) } : null } }
+    }
+
     case 'FetchTaskColumnPage':
       return { data: { group: presentTaskColumnPage(seed, variables) } }
 
@@ -609,6 +616,7 @@ function presentPostQuerySet (seed, variables) {
       (p.details || '').toLowerCase().includes(q)
     )
   }
+  items = items.filter(p => matchesDueDate(p, variables.hasDueDate))
   if (variables.createdBy?.length) {
     const ids = new Set(variables.createdBy.map(String))
     items = items.filter(p => ids.has(String(p.creator?.id)))
@@ -935,7 +943,8 @@ function createPost (seed, input) {
   if (post.type === 'task') {
     // A new task goes to the bottom of the column asked for, or of the board's first column
     const statuses = taskStatusesFor(seed, group.id)
-    const status = statuses.find(s => String(s.id) === String(variables.taskStatusId)) || statuses[0]
+    const chosen = (variables.taskPlacements || []).find(p => String(p.groupId) === String(group.id))?.taskStatusId
+    const status = statuses.find(s => String(s.id) === String(chosen || variables.taskStatusId)) || statuses[0]
     placeTask(seed, post, group.id, status)
     recordTaskEvent(seed, 'created', post, group.id)
   }
@@ -1105,6 +1114,13 @@ function tasksInStatus (seed, groupId, statusId) {
     .sort((a, b) => placementIn(a, groupId).position - placementIn(b, groupId).position)
 }
 
+/** Whether a post passes the due date filter (hasDueDate true: has one, false: has none), as on the server. */
+function matchesDueDate (post, hasDueDate) {
+  if (hasDueDate === true) return !!post.endTime
+  if (hasDueDate === false) return !post.endTime
+  return true
+}
+
 /** Whether a task's title, details or creator's name contain the board's search, as on the server. */
 function matchesTaskSearch (post, search) {
   const term = (search || '').trim().toLowerCase()
@@ -1151,7 +1167,7 @@ function presentTaskBoard (seed, variables, { withTasks } = {}) {
   if (!group) return null
   const taskStatuses = taskStatusesFor(seed, group.id).map(status => {
     if (!withTasks) return presentTaskStatus(status)
-    let tasks = tasksInStatus(seed, group.id, status.id).filter(post => matchesTaskSearch(post, variables.search))
+    let tasks = tasksInStatus(seed, group.id, status.id).filter(post => matchesTaskSearch(post, variables.search) && matchesDueDate(post, variables.hasDueDate))
     if (variables.assigneeId) tasks = tasks.filter(post => isAssignedTo(post, variables.assigneeId))
     return {
       ...presentTaskStatus(status),
@@ -1168,7 +1184,7 @@ function presentTaskColumnPage (seed, variables) {
   if (!group) return null
   const status = taskStatusesFor(seed, group.id).find(s => String(s.id) === String(variables.taskStatusId))
   if (!status) return { id: group.id, taskStatus: null }
-  let tasks = tasksInStatus(seed, group.id, status.id).filter(post => matchesTaskSearch(post, variables.search))
+  let tasks = tasksInStatus(seed, group.id, status.id).filter(post => matchesTaskSearch(post, variables.search) && matchesDueDate(post, variables.hasDueDate))
   if (variables.assigneeId) tasks = tasks.filter(post => isAssignedTo(post, variables.assigneeId))
   const offset = variables.offset || 0
   return {

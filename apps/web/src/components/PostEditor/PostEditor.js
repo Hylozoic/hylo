@@ -102,6 +102,7 @@ import { setQuerystringParam } from '@hylo/navigation'
 import { isMeetingUrl, sanitizeURL } from 'util/url'
 import isPlayableVideoUrl from 'util/isPlayableVideoUrl'
 import ActionsBar from './ActionsBar'
+import TaskColumnSelectors from './TaskColumnSelectors'
 import insertTextAtSelection from 'util/insertTextAtSelection'
 import HyloHTML from 'components/HyloHTML'
 import useDraft, { hasDraftContent, hasPostDraftPayloadContent } from 'hooks/useDraft'
@@ -275,6 +276,10 @@ function PostEditorInner ({
   const viewId = getQuerystringParam('viewId', urlLocation)
 
   const postType = getQuerystringParam('newPostType', urlLocation)
+  // A new task's column, when the editor was opened from a board column (newTaskStatusId in the URL)
+  const newTaskStatusId = getQuerystringParam('newTaskStatusId', urlLocation)
+  // A new task's starting column on each board: { [groupId]: taskStatusId }, filled in by TaskColumnSelectors
+  const [taskColumnChoices, setTaskColumnChoices] = useState({})
   const eventDateParam = getQuerystringParam('eventDate', urlLocation)
   // Prefer explicit newPostType (if still allowed), else top dropdown option (POST_TYPES order)
   const createPostType = (() => {
@@ -1384,6 +1389,11 @@ function PostEditorInner ({
         locationId
       })
       const meetingLinkValue = meetingLinkInputRef.current?.value ?? meetingLink
+      // A new task starts in the column chosen on each of its boards
+      const taskPlacements = type === 'task' && !isEditing
+        ? (groups || []).filter(g => g && taskColumnChoices[String(g.id)])
+            .map(g => ({ groupId: g.id, taskStatusId: taskColumnChoices[String(g.id)] }))
+        : undefined
 
       const postToSave = {
         id,
@@ -1426,6 +1436,7 @@ function PostEditorInner ({
         quorum,
         sendAnnouncement: announcementSelected,
         startTime,
+        taskPlacements,
         timezone,
         title,
         topicNames,
@@ -1473,7 +1484,7 @@ function PostEditorInner ({
       setIsSubmitting(false)
       throw error
     }
-  }, [afterSave, announcementSelected, cancelPendingSave, clearDraft, currentFundingRound?.id, currentPost, currentTrack?.id, currentUser, dispatch, editing, editingPost?.type, editingPost?.creator?.id, fileAttachments, imageAttachments, isEditing, isOtherEditor, onSave, publicBlocker, selectedLocation, setIsDirty, showGroupAdminsCanEdit, syncDetailsToCurrentPost, t, i18n?.language, viewId])
+  }, [afterSave, announcementSelected, cancelPendingSave, clearDraft, currentFundingRound?.id, currentPost, currentTrack?.id, currentUser, dispatch, editing, editingPost?.type, editingPost?.creator?.id, fileAttachments, imageAttachments, isEditing, isOtherEditor, onSave, publicBlocker, selectedLocation, setIsDirty, showGroupAdminsCanEdit, syncDetailsToCurrentPost, t, i18n?.language, taskColumnChoices, viewId])
 
   /** Adds an image or file dropped or pasted onto the description as an attachment */
   const handleDroppedAttachment = useCallback((attachment) => {
@@ -1799,6 +1810,15 @@ function PostEditorInner ({
             />
           </div>
         </div>
+      )}
+      {currentPost.type === 'task' && !editing && (
+        <TaskColumnSelectors
+          groups={currentPost.groups}
+          choices={taskColumnChoices}
+          onChange={setTaskColumnChoices}
+          preselectStatusId={newTaskStatusId}
+          readOnly={loading}
+        />
       )}
       {/* <div className='flex w-full items-center bg-input rounded p-1'>
         <div className='text-sm text-foreground/80 whitespace-nowrap mr-4'>{t('Topics')}</div>
