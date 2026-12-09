@@ -14,7 +14,7 @@ import {
 } from '@dnd-kit/core'
 import { horizontalListSortingStrategy, SortableContext } from '@dnd-kit/sortable'
 import { Loader2, Plus, Users } from 'lucide-react'
-import { CREATE_POST, CREATE_QUERY_PARAM, postUrl } from '@hylo/navigation'
+import { CREATE_POST, CREATE_QUERY_PARAM, createPostUrl, postUrl } from '@hylo/navigation'
 import { getSocket } from 'client/websockets'
 import {
   createTask,
@@ -76,6 +76,11 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
   const [error, setError] = useState(false)
   const [activeTask, setActiveTask] = useState(null)
   const [newColumnId, setNewColumnId] = useState(null)
+  // Text put back in a column's "Add task" field ({ columnId, title }) when the editor opened from
+  // that column's New was closed without posting
+  const [restoredTitle, setRestoredTitle] = useState(null)
+  // The column (and its "Add task" text) the open post editor was opened from, if any
+  const editorFromColumn = useRef(null)
   // A search (or "My tasks") reloading a board that is already on screen shows a small spinner
   const [filtering, setFiltering] = useState(false)
   const dragStart = useRef(null)
@@ -165,7 +170,13 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     new URLSearchParams(location.search).get(CREATE_QUERY_PARAM) === CREATE_POST
   const wasPostOpen = useRef(postOpen)
   useEffect(() => {
-    if (wasPostOpen.current && !postOpen) load()
+    if (wasPostOpen.current && !postOpen) {
+      load()
+      // Closed without posting: the text taken from the column's "Add task" goes back there
+      const from = editorFromColumn.current
+      editorFromColumn.current = null
+      if (from?.title && !location.state?.postSaved) setRestoredTitle(from)
+    }
     wasPostOpen.current = postOpen
   }, [postOpen, load])
 
@@ -351,6 +362,19 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     navigate(postUrl(task.id, routeParams) + location.search)
   }, [navigate, routeParams, location.search])
 
+  /**
+   * A column's New: the full post editor for a new task, starting in this column (newTaskStatusId),
+   * with the text typed in the column's "Add task" as its title
+   */
+  const handleNewTask = useCallback((column, title) => {
+    const params = Object.fromEntries(new URLSearchParams(location.search))
+    editorFromColumn.current = { columnId: column.id, title }
+    navigate(
+      createPostUrl(routeParams, { ...params, newPostType: 'task', newTaskStatusId: column.id }),
+      { state: title ? { newPostTitle: title } : undefined }
+    )
+  }, [navigate, routeParams, location.search])
+
   const handleAddTask = useCallback(async (column, title) => {
     const result = await whileSaving(() => dispatch(createTask({ groupId, title, taskStatusId: column.id })))
     const task = result?.payload?.data?.createPost
@@ -513,6 +537,9 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
                     onSetCategory={category => handleSetCategory(column, category)}
                     onDelete={() => handleDeleteColumn(column)}
                     onAddTask={title => handleAddTask(column, title)}
+                    onNewTask={title => handleNewTask(column, title)}
+                    restoreTitle={restoredTitle?.columnId === column.id ? restoredTitle : null}
+                    onRestored={() => setRestoredTitle(null)}
                     onLoadMore={() => handleLoadMore(column)}
                     onOpenTask={handleOpenTask}
                     onTakeTask={currentUser ? handleTakeTask : undefined}
