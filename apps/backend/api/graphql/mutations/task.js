@@ -3,7 +3,7 @@ import { canEditPost, canManageContentInGroup } from '../../models/post/postEdit
 import { assignTask as assign, isInTaskGroup, unassignTask as unassign } from '../../models/task/assignees'
 import { pushTaskBoardUpdated, pushTaskUpdated } from '../../models/task/liveUpdates'
 import { joinSpace } from './spaces'
-import { moveTask as move, setTaskDone as markDone } from '../../models/task/placement'
+import { moveTask as move, setTaskDone as markDone, undoTaskDone as undoDone } from '../../models/task/placement'
 import {
   createTaskStatus as createStatus,
   deleteTaskStatus as deleteStatus,
@@ -81,6 +81,20 @@ export async function setTaskDone (userId, { postId, done }) {
   Post.afterRelatedMutation(post.id, { changeContext: 'completion' })
   await pushTaskUpdated(post.id, userId)
   return { success: true }
+}
+
+/**
+ * The Undo on the toast shown after completing or reopening a task: reverses the person's own
+ * latest completion or reopening, putting the task back where it was on every board. The board
+ * placements come from the server's record of the change, never from the client. Anyone who can
+ * complete or reopen the task can undo their own change.
+ */
+export async function undoTaskDone (userId, { postId }) {
+  const post = await findTask(userId, postId)
+  await undoDone({ post, actorId: userId })
+  Post.afterRelatedMutation(post.id, { changeContext: 'completion' })
+  await pushTaskUpdated(post.id, userId)
+  return Post.find(post.id)
 }
 
 /**

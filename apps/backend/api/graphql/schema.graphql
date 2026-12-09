@@ -3948,6 +3948,8 @@ type Mutation {
   unlinkAccount(provider: String): GenericResult
   # Unblock a user
   unblockUser(blockedUserId: ID): GenericResult
+  # Undo your own latest completion or reopening of a task, made in the last few minutes
+  undoTaskDone(postId: ID): Post
   # Stop getting notified about new comments on a post
   unfollowPost(postId: ID): Post
   # Mark a post as unfulfilled/uncompleted

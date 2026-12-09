@@ -1,5 +1,5 @@
 import { GraphQLError } from 'graphql'
-import { notifyTaskStatusChanged } from './notifications'
+import { STATUS_CHANGE_COLLAPSE_MINUTES, notifyTaskStatusChanged } from './notifications'
 
 // Where a task sits on each group's board lives on groups_posts (task_status_id, task_position).
 // The only state shared by all of a task's boards is whether it is done, which is the post's
@@ -54,6 +54,17 @@ export async function positionForIndex (statusId, postId, index, transacting) {
     rows = await columnRows(statusId, postId, transacting)
   }
   return (pos(rows[at - 1]) + pos(rows[at])) / 2
+}
+
+/**
+ * The position that puts a task back where it was in a column: the position it had, unless
+ * another card has taken it since, then just above that card.
+ */
+async function positionForRestore (statusId, postId, position, transacting) {
+  if (position == null) return positionForIndex(statusId, postId, null, transacting)
+  const rows = await columnRows(statusId, postId, transacting)
+  if (!rows.some(row => Number(row.task_position) === position)) return position
+  return positionForIndex(statusId, postId, rows.filter(row => Number(row.task_position) < position).length, transacting)
 }
 
 /** The post's board placements: one per group it is posted to. */
@@ -130,6 +141,23 @@ export async function placeTaskOnBoards (post, { statusId, transacting } = {}) {
 }
 
 /**
+ * Moves a task to the column a board gives tasks that are (not) done, if its column there
+ * disagrees: the top of the first done column, or the bottom of the first column that isn't done.
+ */
+async function alignPlacementWithDone (post, placement, done, transacting) {
+  const statuses = await TaskStatus.ensureForGroup(placement.groupId, { transacting })
+  const current = statuses.find(s => String(s.id) === placement.taskStatusId)
+  if (current && isDone(current) === done) return
+  const target = landingColumn(statuses, done)
+  if (!target || isDone(target) !== done) return
+  const position = await positionForIndex(target.id, post.id, done ? 0 : null, transacting)
+  await knexFor('groups_posts', transacting).where({ id: placement.id }).update({
+    task_status_id: target.id,
+    task_position: position
+  })
+}
+
+/**
  * Marks a task done (fulfilled_at set) or not done (cleared), and brings its other boards in
  * line: a board whose column disagrees moves the task to the top of its first done column, or
  * the bottom of its first column that isn't done. Returns whether the task's done state changed.
@@ -143,19 +171,26 @@ export async function syncTaskDone (post, done, { exceptGroupId, transacting } =
   const placements = await placementsForPost(post.id, { transacting })
   for (const placement of placements) {
     if (exceptGroupId && placement.groupId === String(exceptGroupId)) continue
-    const statuses = await TaskStatus.ensureForGroup(placement.groupId, { transacting })
-    const current = statuses.find(s => String(s.id) === placement.taskStatusId)
-    if (current && isDone(current) === done) continue
-    const target = landingColumn(statuses, done)
-    if (!target || isDone(target) !== done) continue
-    const position = await positionForIndex(target.id, post.id, done ? 0 : null, transacting)
-    await knexFor('groups_posts', transacting).where({ id: placement.id }).update({
-      task_status_id: target.id,
-      task_position: position
-    })
+    await alignPlacementWithDone(post, placement, done, transacting)
   }
   return true
 }
+
+const boardSnapshot = placements => placements
+  .filter(p => p.taskStatusId)
+  .map(p => ({ groupId: p.groupId, statusId: p.taskStatusId, position: p.position }))
+
+/**
+ * What a COMPLETED or REOPENED event keeps so it can be undone: when the task was completed
+ * before, and its column and position on every board before and after the change.
+ */
+const undoMeta = ({ fulfilledAt, before, after }) => ({
+  undo: {
+    fulfilledAt: fulfilledAt ? new Date(fulfilledAt).toISOString() : null,
+    before: boardSnapshot(before),
+    after: boardSnapshot(after)
+  }
+})
 
 /**
  * One status-change notification per person: with the column the task is now in on the first
@@ -184,6 +219,8 @@ export async function moveTask ({ post, groupId, statusId, index, actorId }) {
     }
     const placement = await knexFor('groups_posts', transacting).where({ post_id: post.id, group_id: groupId }).first()
     if (!placement) throw new GraphQLError('This task is not posted to that group')
+    const fulfilledAt = post.get('fulfilled_at')
+    const before = await placementsForPost(post.id, { transacting })
 
     const fromStatus = placement.task_status_id ? await TaskStatus.find(placement.task_status_id, { transacting }) : null
     const position = await positionForIndex(status.id, post.id, index, transacting)
@@ -216,7 +253,13 @@ export async function moveTask ({ post, groupId, statusId, index, actorId }) {
     if (changedDone) {
       const type = nowDone ? TaskEvent.Type.COMPLETED : TaskEvent.Type.REOPENED
       const placements = await placementsForPost(post.id, { transacting })
-      await TaskEvent.log({ postId: post.id, groupIds: placements.map(p => p.groupId), actorId, type }, { transacting })
+      await TaskEvent.log({
+        postId: post.id,
+        groupIds: placements.map(p => p.groupId),
+        actorId,
+        type,
+        meta: undoMeta({ fulfilledAt, before, after: placements })
+      }, { transacting })
       // It moved on its other boards too: tell the people who only see those
       await notifyOnBoards({ post, placements, actorId, transacting, skipReaderIds: told })
     }
@@ -234,6 +277,8 @@ export async function setTaskDone ({ post, done, actorId }) {
   if (post.get('type') !== Post.Type.TASK) throw new GraphQLError('This post is not a task')
 
   return bookshelf.knex.transaction(async transacting => {
+    const fulfilledAt = post.get('fulfilled_at')
+    const before = await placementsForPost(post.id, { transacting })
     const changed = await syncTaskDone(post, done, { transacting })
     if (!changed) return false
 
@@ -242,9 +287,79 @@ export async function setTaskDone ({ post, done, actorId }) {
       postId: post.id,
       groupIds: placements.map(p => p.groupId),
       actorId,
-      type: done ? TaskEvent.Type.COMPLETED : TaskEvent.Type.REOPENED
+      type: done ? TaskEvent.Type.COMPLETED : TaskEvent.Type.REOPENED,
+      meta: undoMeta({ fulfilledAt, before, after: placements })
     }, { transacting })
     await notifyOnBoards({ post, placements, actorId, transacting })
     return true
+  })
+}
+
+/**
+ * Undoes the person's own latest completion or reopening of a task (the Undo on the toast that
+ * announces it), within the window in which status notifications collapse into one. The task
+ * goes back to being (not) done, with the completion time it had, and on every board back to
+ * the column and position it had, as recorded in the event. A board where the task has been
+ * moved since keeps the move, as do boards added since; those, and a board whose old column was
+ * deleted or changed kind, are only brought in line with the done state, as completing or
+ * reopening does.
+ * Only the latest completion or reopening can be undone, and an undo can't itself be undone.
+ */
+export async function undoTaskDone ({ post: task, actorId }) {
+  if (task.get('type') !== Post.Type.TASK) throw new GraphQLError('This post is not a task')
+
+  return bookshelf.knex.transaction(async transacting => {
+    // One change to the task's done state at a time
+    await knexFor('posts', transacting).where({ id: task.id }).forUpdate().first('id')
+    const post = await Post.find(task.id, { transacting })
+
+    const event = await knexFor('task_events', transacting)
+      .where({ post_id: post.id })
+      .whereIn('type', [TaskEvent.Type.COMPLETED, TaskEvent.Type.REOPENED])
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc')
+      .first()
+    const undo = event?.meta?.undo
+    const completed = event?.type === TaskEvent.Type.COMPLETED
+    const since = Date.now() - STATUS_CHANGE_COLLAPSE_MINUTES * 60 * 1000
+    if (!undo || String(event.actor_id) !== String(actorId) || new Date(event.created_at).getTime() < since ||
+      completed !== !!post.get('fulfilled_at')) {
+      throw new GraphQLError('This change can no longer be undone')
+    }
+
+    const done = !completed
+    await post.save({ fulfilled_at: done ? new Date(undo.fulfilledAt || Date.now()) : null }, { patch: true, transacting })
+
+    const placements = await placementsForPost(post.id, { transacting })
+    for (const placement of placements) {
+      const before = undo.before.find(p => p.groupId === placement.groupId)
+      const after = undo.after.find(p => p.groupId === placement.groupId)
+      // Still where the change put it (a move since, even within the column, keeps the move)
+      const untouched = before && after && placement.taskStatusId === after.statusId && placement.position === after.position
+      const column = untouched && await TaskStatus.find(before.statusId, { transacting })
+      if (column && String(column.get('group_id')) === placement.groupId && isDone(column) === done) {
+        if (placement.taskStatusId === before.statusId && placement.position === before.position) continue
+        const position = await positionForRestore(column.id, post.id, before.position, transacting)
+        await knexFor('groups_posts', transacting).where({ id: placement.id }).update({
+          task_status_id: column.id,
+          task_position: position
+        })
+      } else {
+        await alignPlacementWithDone(post, placement, done, transacting)
+      }
+    }
+
+    const restored = await placementsForPost(post.id, { transacting })
+    await TaskEvent.log({
+      postId: post.id,
+      groupIds: restored.map(p => p.groupId),
+      actorId,
+      type: done ? TaskEvent.Type.COMPLETED : TaskEvent.Type.REOPENED,
+      meta: { undoneEventId: String(event.id) }
+    }, { transacting })
+    // As completing or reopening does; within the undo window this updates the notification the
+    // change sent rather than adding another
+    await notifyOnBoards({ post, placements: restored, actorId, transacting })
+    return done
   })
 }
