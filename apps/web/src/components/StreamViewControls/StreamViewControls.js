@@ -1,5 +1,5 @@
 import { Grid2x2, Grid3x3 } from 'lucide-react'
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
 import Dropdown from 'components/Dropdown'
@@ -10,6 +10,16 @@ import { COLLECTION_SORT_OPTIONS, STREAM_SORT_OPTIONS } from 'util/constants'
 import { cn } from 'util/index'
 
 import classes from './StreamViewControls.module.scss'
+
+/** The kanban board searches as you type, from this many characters, once typing pauses. */
+export const LIVE_SEARCH_MIN_LENGTH = 3
+export const LIVE_SEARCH_DELAY_MS = 400
+
+/** The term a live search uses: the trimmed text once it is long enough, otherwise none. */
+export const liveSearchTerm = text => {
+  const term = (text || '').trim()
+  return term.length >= LIVE_SEARCH_MIN_LENGTH ? term : ''
+}
 
 const POST_TYPE_OPTIONS = [
   { id: undefined, label: 'All Posts' },
@@ -139,6 +149,23 @@ const StreamViewControls = ({
   const location = useLocation()
   const [searchActive, setSearchActive] = useState(!!searchValue)
   const [searchState, setSearchState] = useState('')
+  // On the kanban board the search runs as you type (see LIVE_SEARCH_MIN_LENGTH), and the field
+  // stays open showing the term instead of collapsing into a chip
+  const liveSearch = viewMode === 'kanban'
+  const liveTimer = useRef(null)
+  useEffect(() => () => clearTimeout(liveTimer.current), [])
+  const applyLiveSearch = useCallback(text => {
+    clearTimeout(liveTimer.current)
+    const term = liveSearchTerm(text)
+    if (term !== (searchValue || '')) changeSearch(term, { replace: true })
+  }, [changeSearch, searchValue])
+  const handleSearchChange = useCallback(e => {
+    const text = e.target.value
+    setSearchState(text)
+    if (!liveSearch) return
+    clearTimeout(liveTimer.current)
+    liveTimer.current = setTimeout(() => applyLiveSearch(text), LIVE_SEARCH_DELAY_MS)
+  }, [liveSearch, applyLiveSearch])
 
   const defaultSortOptions = customViewType === 'collection' ? COLLECTION_SORT_OPTIONS : STREAM_SORT_OPTIONS
   const postHasDates = view !== 'discussions'
@@ -167,6 +194,8 @@ const StreamViewControls = ({
   }
 
   const handleSearchToggle = () => {
+    // The live search field opens with the current term, ready to change
+    if (liveSearch && !searchActive) setSearchState(searchValue || '')
     setSearchActive(!searchActive)
   }
 
@@ -275,20 +304,23 @@ const StreamViewControls = ({
             autoFocus
             className='bg-input text-foreground px-4 py-2 rounded flex items-center text-foreground w-full mt-2'
             type='text'
-            onChange={e => setSearchState(e.target.value)}
+            data-testid='stream-search-input'
+            onChange={handleSearchChange}
             onKeyUp={e => {
-              if (e.keyCode === 13) {
+              if (e.keyCode === 13 && liveSearch) {
+                applyLiveSearch(e.target.value)
+              } else if (e.keyCode === 13) {
                 setSearchState('')
                 setSearchActive(false)
                 changeSearch(e.target.value)
                 e.target.blur()
               }
             }}
-            placeholder={t('Search posts')}
+            placeholder={liveSearch ? t('Search tasks (3 or more characters)') : t('Search posts')}
             value={searchState}
           />
         </div>}
-      {searchValue &&
+      {searchValue && !(liveSearch && searchActive) &&
         <div
           className={classes.searchValue}
           onClick={() => changeSearch('')}

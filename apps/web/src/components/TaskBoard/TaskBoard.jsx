@@ -13,7 +13,7 @@ import {
   useSensors
 } from '@dnd-kit/core'
 import { horizontalListSortingStrategy, SortableContext } from '@dnd-kit/sortable'
-import { Plus, Users } from 'lucide-react'
+import { Loader2, Plus, Users } from 'lucide-react'
 import { CREATE_POST, CREATE_QUERY_PARAM, postUrl } from '@hylo/navigation'
 import { getSocket } from 'client/websockets'
 import {
@@ -31,6 +31,7 @@ import { appendColumnPage, assignOnBoard, boardProgress, columnOfTask, columnPag
 import TaskBoardSkeleton from './TaskBoardSkeleton'
 import TaskColumn, { COLUMN_DROP_PREFIX, COLUMN_SORT_PREFIX } from './TaskColumn'
 import { TaskCardFace } from './TaskCard'
+import { showTaskDoneToast } from './taskDoneToast'
 
 const MOUSE_ACTIVATION = { distance: 5 }
 const TOUCH_ACTIVATION = { delay: 180, tolerance: 8 }
@@ -75,6 +76,8 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
   const [error, setError] = useState(false)
   const [activeTask, setActiveTask] = useState(null)
   const [newColumnId, setNewColumnId] = useState(null)
+  // A search (or "My tasks") reloading a board that is already on screen shows a small spinner
+  const [filtering, setFiltering] = useState(false)
   const dragStart = useRef(null)
   const loadSeq = useRef(0)
   const searchTerm = (search || '').trim()
@@ -95,11 +98,19 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     } catch (e) {
       if (seq === loadSeq.current) setError(true)
     } finally {
-      if (seq === loadSeq.current) loading.current = false
+      if (seq === loadSeq.current) {
+        loading.current = false
+        setFiltering(false)
+      }
     }
   }, [dispatch, groupId, mineOnly, currentUser?.id, searchTerm])
 
-  useEffect(() => { load() }, [load])
+  const shown = useRef(false)
+  shown.current = !!columns
+  useEffect(() => {
+    if (shown.current) setFiltering(true)
+    load()
+  }, [load])
 
   // Live updates: another person's change to this board reloads it. A reload waits until no card
   // or column is being dragged and none of this board's own changes is still being saved, so it
@@ -188,6 +199,22 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     }
   }), [dispatch, load, whileSaving])
 
+  /**
+   * After a task is completed or reopened on the board, says so with an Undo that puts the card
+   * back where it was (column and place), which also reverses the completion.
+   */
+  const announceDone = useCallback((task, done, from) => {
+    showTaskDoneToast({
+      t,
+      task,
+      done,
+      onUndo: () => {
+        setColumns(current => moveTaskOnBoard(current, task.id, from.columnId, from.index))
+        saveMove(task.id, from.columnId, from.index)
+      }
+    })
+  }, [saveMove, t])
+
   const columnIdFromDrop = useCallback((over, current) => {
     if (!over) return null
     const id = String(over.id)
@@ -265,7 +292,14 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
       return
     }
     saveMove(taskId, end.columnId, end.index)
-  }, [columns, columnIdFromDrop, saveMove, saveColumnOrder, reloadWhenIdle])
+
+    // Moving a card into or out of a done column completes or reopens the task
+    const isDoneColumn = id => start.columns.find(column => column.id === id)?.category === 'done'
+    if (start.location && isDoneColumn(start.location.columnId) !== isDoneColumn(end.columnId)) {
+      const task = columnOfTask(next, taskId)?.tasks.find(card => card.id === taskId)
+      announceDone(task || { id: taskId }, isDoneColumn(end.columnId), start.location)
+    }
+  }, [columns, columnIdFromDrop, saveMove, saveColumnOrder, reloadWhenIdle, announceDone])
 
   const handleDragCancel = useCallback(() => {
     if (dragStart.current) setColumns(dragStart.current.columns)
@@ -279,9 +313,11 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     if (!target) return
     // Completed tasks go to the top of the done column; reopened ones to the bottom of the first
     const index = target.category === 'done' ? 0 : target.tasks.length
+    const from = locateTask(columns, task.id)
     setColumns(moveTaskOnBoard(columns, task.id, target.id, index))
     saveMove(task.id, target.id, index)
-  }, [columns, saveMove])
+    if (from) announceDone(task, target.category === 'done', from)
+  }, [columns, saveMove, announceDone])
 
   /** The plus on an unassigned card: puts the current user on the task straight away. */
   const handleTakeTask = useCallback(async (task) => {
@@ -403,6 +439,12 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
             {t('{{done}} of {{total}} done', { done: progress.done, total: progress.total })}
           </span>
         </div>
+        {filtering && (
+          <span data-testid='task-board-searching' className='flex items-center gap-1 text-xs font-bold text-foreground/60'>
+            <Loader2 className='w-3.5 h-3.5 animate-spin' />
+            {t('Searching...')}
+          </span>
+        )}
         {membersUrl && (
           <Link
             to={membersUrl}

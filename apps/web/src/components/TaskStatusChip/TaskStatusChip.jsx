@@ -10,6 +10,7 @@ import {
 } from 'components/ui/dropdown-menu'
 import { fetchTaskStatuses, moveTask } from 'store/actions/taskActions'
 import { cn } from 'util/index'
+import { restoreTaskPlacements, showTaskDoneToast } from 'components/TaskBoard/taskDoneToast'
 
 /** Dot colour for each status category (literal class names so Tailwind's scanner picks them up). */
 const CATEGORY_DOT = {
@@ -43,13 +44,25 @@ export default function TaskStatusChip ({ post, groupId, canEdit, className }) {
 
   const handleSelect = useCallback(async (status) => {
     if (!placement || String(status.id) === String(placement.taskStatusId)) return
+    const placementsBefore = post.taskPlacements
+    const wasDone = placement.statusCategory === 'done'
+    const nowDone = status.category === 'done'
     setSaving(true)
     try {
-      await dispatch(moveTask({ postId: post.id, groupId: placement.groupId, taskStatusId: status.id }))
+      const result = await dispatch(moveTask({ postId: post.id, groupId: placement.groupId, taskStatusId: status.id }))
+      // Moving into or out of a done column completes or reopens the task
+      if (!result?.error && wasDone !== nowDone) {
+        showTaskDoneToast({
+          t,
+          task: post,
+          done: nowDone,
+          onUndo: () => restoreTaskPlacements(dispatch, post.id, placementsBefore)
+        })
+      }
     } finally {
       setSaving(false)
     }
-  }, [dispatch, placement, post?.id])
+  }, [dispatch, placement, post, t])
 
   if (!placement) return null
 

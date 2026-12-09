@@ -4,6 +4,27 @@ import { DateTime } from 'luxon'
 import addTermToQueryBuilder from './addTermToQueryBuilder'
 import prefixTsQuery from './prefixTsQuery'
 
+/**
+ * Keeps the posts whose title, details or creator's name contain the search term, matched
+ * anywhere and case-insensitively (% and _ taken literally), as the stream's search does.
+ * Substring ILIKE rather than full-text search, because FTS prefix matching only hits word starts.
+ * The creator is a left join on the post's own user_id, so Postgres checks the name only for the
+ * posts the rest of the query keeps: an `IN (users whose name matches)` subquery made it scan
+ * every post's text first (see TaskStatus.tasksQuery). A blank term adds no filter.
+ */
+export function addPostSearch (q, search) {
+  const text = isEmpty(search) ? '' : String(search).trim()
+  if (!text) return
+  // Alias avoids conflicting with callers that already join `users` (e.g. forPosts)
+  const term = `%${text.replace(/[%_\\]/g, '\\$&')}%`
+  q.leftJoin('users as post_creators', 'posts.user_id', '=', 'post_creators.id')
+  q.where(function () {
+    this.whereRaw('posts.name ilike ?', [term])
+      .orWhereRaw('posts.description ilike ?', [term])
+      .orWhereRaw('post_creators.name ilike ?', [term])
+  })
+}
+
 export const filterAndSortPosts = curry((opts, q) => {
   const {
     activePostsOnly = false,
@@ -157,18 +178,7 @@ export const filterAndSortPosts = curry((opts, q) => {
     q.where({ 'posts.type': type })
   }
 
-  if (!isEmpty(search)) {
-    // Alias avoids conflicting with callers that already join `users` (e.g. forPosts)
-    // Substring ILIKE so terms match anywhere in the title/description/creator name
-    // (FTS prefix matching only hits word starts).
-    const term = `%${String(search).replace(/[%_\\]/g, '\\$&')}%`
-    q.leftJoin('users as post_creators', 'posts.user_id', '=', 'post_creators.id')
-    q.where(function () {
-      this.whereRaw('posts.name ilike ?', [term])
-        .orWhereRaw('posts.description ilike ?', [term])
-        .orWhereRaw('post_creators.name ilike ?', [term])
-    })
-  }
+  addPostSearch(q, search)
 
   if (topic) {
     topics = topics.concat(topic)

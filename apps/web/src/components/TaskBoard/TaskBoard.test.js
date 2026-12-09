@@ -4,7 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { getSocket, setSocket } from 'client/websockets'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
 import { act, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
+import { toast } from 'sonner'
 import TaskBoard, { TASK_BOARD_UPDATED } from './TaskBoard'
+
+jest.mock('sonner', () => ({
+  ...jest.requireActual('sonner'),
+  toast: Object.assign(jest.fn(), { error: jest.fn() })
+}))
 
 const group = { id: '5', type: 'group', name: 'Garden' }
 const me = { id: '1', name: 'Me', avatarUrl: '' }
@@ -44,6 +50,7 @@ describe('TaskBoard', () => {
   })
 
   afterEach(() => {
+    toast.mockClear()
     setSocket(realSocket)
     jest.useRealTimers()
   })
@@ -104,7 +111,7 @@ describe('TaskBoard', () => {
     // Someone else changes the board; the reload is held back while this user renames a column
     act(() => socketHandlers[TASK_BOARD_UPDATED]({ groupId: '5', postId: '100' }))
     await waitFor(() => expect(release).toBeDefined())
-    await userEvent.dblClick(screen.getAllByText('To do')[0])
+    await userEvent.click(screen.getAllByText('To do')[0])
     const input = await screen.findByTestId('task-column-name-input')
     await userEvent.clear(input)
     await userEvent.type(input, 'Doing now{Enter}')
@@ -126,6 +133,134 @@ describe('TaskBoard', () => {
     expect(input).toHaveValue('New column')
     expect(input).toHaveFocus()
     expect(screen.getAllByTestId('task-column')).toHaveLength(4)
+  })
+
+  describe('renaming a column', () => {
+    let renames
+
+    beforeEach(() => {
+      renames = []
+      mockGraphqlServer.use(
+        graphql.mutation('UpdateTaskStatus', ({ variables }) => {
+          renames.push(variables)
+          columns = columns.map(c => c.id === variables.id ? { ...c, name: variables.name } : c)
+          return HttpResponse.json({ data: { updateTaskStatus: { id: variables.id, name: variables.name, category: 'active', order: 2 } } })
+        })
+      )
+    })
+
+    it('renames a new column after leaving its name, by clicking the name', async () => {
+      renderBoard()
+      await screen.findAllByTestId('task-column')
+      await userEvent.click(screen.getByTestId('task-board-add-column'))
+      await screen.findByTestId('task-column-name-input')
+      // Leave the name as it is, then come back to it
+      await userEvent.click(document.body)
+      await waitFor(() => expect(screen.queryByTestId('task-column-name-input')).not.toBeInTheDocument())
+
+      await userEvent.click(screen.getByText('New column'))
+      const input = await screen.findByTestId('task-column-name-input')
+      expect(input).toHaveFocus()
+      await userEvent.clear(input)
+      await userEvent.type(input, 'Blocked{Enter}')
+      await waitFor(() => expect(renames).toEqual([{ id: '13', name: 'Blocked' }]))
+      expect(screen.getAllByTestId('task-column')[2]).toHaveAttribute('data-column-name', 'Blocked')
+    })
+
+    it('keeps the name field open when Rename is chosen from the column menu', async () => {
+      renderBoard()
+      await screen.findAllByTestId('task-column')
+      await userEvent.click(screen.getAllByTestId('task-column-menu')[0])
+      await userEvent.click(await screen.findByTestId('task-column-rename'))
+
+      // The closing menu hands focus back to its button; the field must stay open and focused
+      const input = await screen.findByTestId('task-column-name-input')
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(screen.getByTestId('task-column-name-input')).toBe(input)
+      expect(input).toHaveFocus()
+      await userEvent.clear(input)
+      await userEvent.type(input, 'Someday{Enter}')
+      await waitFor(() => expect(renames).toEqual([{ id: '10', name: 'Someday' }]))
+    })
+  })
+
+  describe('completing a task', () => {
+    let moves
+
+    beforeEach(() => {
+      moves = []
+      mockGraphqlServer.use(
+        graphql.mutation('MoveTask', ({ variables }) => {
+          moves.push(variables)
+          return HttpResponse.json({ data: { moveTask: { id: variables.postId, fulfilledAt: null, taskPlacements: [] } } })
+        })
+      )
+    })
+
+    it('says so with an Undo that puts the card back where it was', async () => {
+      columns = [
+        column('10', 'To do', 'todo', 0, [card('99', 'Water'), card('100', 'Weed the beds')]),
+        column('11', 'In progress', 'active', 1),
+        column('12', 'Complete', 'done', 2, [card('101', 'Mulch')])
+      ]
+      renderBoard()
+      await screen.findAllByTestId('task-column')
+      await userEvent.click(screen.getAllByTestId('task-card-done-toggle')[1])
+
+      await waitFor(() => expect(moves).toEqual([{ postId: '100', groupId: '5', taskStatusId: '12', index: 0 }]))
+      expect(toast).toHaveBeenCalledWith('Marked "Weed the beds" as done', expect.objectContaining({
+        id: 'task-done-100',
+        action: expect.objectContaining({ label: 'Undo' })
+      }))
+      expect(screen.getAllByTestId('task-column')[2]).toHaveTextContent('Weed the beds')
+
+      const [, { action: undo }] = toast.mock.calls[0]
+      act(() => undo.onClick())
+      await waitFor(() => expect(moves[1]).toEqual({ postId: '100', groupId: '5', taskStatusId: '10', index: 1 }))
+      const todo = screen.getAllByTestId('task-column')[0]
+      expect(todo).toHaveTextContent('Weed the beds')
+      expect(screen.getAllByTestId('task-column')[2]).not.toHaveTextContent('Weed the beds')
+    })
+
+    it('says a reopened task is not done, and Undo completes it again', async () => {
+      columns = [
+        column('10', 'To do', 'todo', 0),
+        column('11', 'In progress', 'active', 1),
+        column('12', 'Complete', 'done', 2, [card('101', 'Mulch'), card('100', 'Weed the beds')])
+      ]
+      renderBoard()
+      await screen.findAllByTestId('task-column')
+      await userEvent.click(screen.getAllByTestId('task-card-done-toggle')[1])
+
+      await waitFor(() => expect(moves[0]).toMatchObject({ postId: '100', taskStatusId: '10' }))
+      expect(toast).toHaveBeenCalledWith('Marked "Weed the beds" as not done', expect.anything())
+      const [, { action: undo }] = toast.mock.calls[0]
+      act(() => undo.onClick())
+      await waitFor(() => expect(moves[1]).toEqual({ postId: '100', groupId: '5', taskStatusId: '12', index: 1 }))
+    })
+  })
+
+  it('shows that a search is running while the board reloads for it', async () => {
+    let release
+    const { rerender } = renderBoard()
+    await screen.findAllByTestId('task-column')
+    expect(screen.queryByTestId('task-board-searching')).not.toBeInTheDocument()
+
+    mockGraphqlServer.use(
+      graphql.query('FetchTaskBoard', async ({ variables }) => {
+        boardRequests.push(variables)
+        await new Promise(resolve => { release = resolve })
+        return HttpResponse.json({ data: { group: { id: group.id, taskStatuses: columns } } })
+      })
+    )
+    rerender(<TaskBoard group={group} routeParams={{ groupSlug: 'garden' }} currentUser={me} canManageColumns search='weed' />)
+    expect(await screen.findByTestId('task-board-searching')).toHaveTextContent('Searching...')
+    // The board stays on screen meanwhile
+    expect(screen.getAllByTestId('task-column')).toHaveLength(3)
+    await waitFor(() => expect(release).toBeDefined())
+    release()
+    await waitFor(() => expect(screen.queryByTestId('task-board-searching')).not.toBeInTheDocument())
+    expect(boardRequests[boardRequests.length - 1]).toMatchObject({ search: 'weed' })
   })
 
   it('offers a drag handle on each column only to people who manage the board', async () => {

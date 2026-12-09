@@ -54,6 +54,14 @@ describe('fetchPostsforMap', () => {
     })).toMatchSnapshot()
   })
 
+  it('asks for every post type the map draws, tasks included', () => {
+    // Without types the backend returns only the stream's default types, which leave out tasks
+    const { types } = fetchPostsForMap({ context: 'groups', slug: 'foo' }).graphql.variables
+    expect(types).toEqual(expect.arrayContaining(['task', 'project', 'event', 'discussion', 'proposal']))
+    expect(types).not.toContain('member')
+    expect(types).not.toContain('group')
+  })
+
   it('stores query results under the same key the map selectors use', () => {
     const { buildKey } = require('store/reducers/queryResults')
     const action = fetchPostsForMap({

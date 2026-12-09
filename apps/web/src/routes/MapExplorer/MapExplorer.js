@@ -804,7 +804,7 @@ function MapExplorer (props) {
       }
 
       return (
-        <div className={cn(classes.postTip, classes[type])} style={{ left: pointerCoords[0] + 15, top: pointerCoords[1] }}>
+        <div data-testid='map-hover-tip' className={cn(classes.postTip, classes[type])} style={{ left: pointerCoords[0] + 15, top: pointerCoords[1] }}>
           {message}
         </div>
       )

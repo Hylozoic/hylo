@@ -41,6 +41,11 @@ export const FEATURE_TYPES = {
   }
 }
 
+// The post types drawn on the map. The pin query names them: with no types the backend returns
+// only the stream's default types, which leave out tasks
+export const MAP_POST_TYPES = Object.keys(FEATURE_TYPES)
+  .filter(type => FEATURE_TYPES[type].map && !['group', 'member'].includes(type))
+
 export function formatBoundingBox (bbox) {
   return bbox ? [{ lng: bbox[0], lat: bbox[1] }, { lng: bbox[2], lat: bbox[3] }] : bbox
 }
@@ -342,7 +347,8 @@ export function fetchPostsForMap ({ activePostsOnly, childPostInclusion = 'yes',
         sortBy,
         search,
         topic: null,
-        topics
+        topics,
+        types: MAP_POST_TYPES
       }
     },
     meta: {

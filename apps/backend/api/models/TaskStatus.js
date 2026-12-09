@@ -1,3 +1,5 @@
+import { addPostSearch } from '../services/Search/util'
+
 /**
  * A column on a group's (or space's) Tasks board. The name is free text; the category
  * (todo / active / done) says whether a task in it is complete: moving a task into a done
@@ -64,7 +66,7 @@ module.exports = bookshelf.Model.extend({
   /**
    * Narrows a posts query to the active tasks in one column, in board order.
    * Uses subqueries rather than joins so it composes with the post visibility filter.
-   * search keeps the tasks whose title, details or creator's name contain it, as the stream's search does.
+   * search keeps the tasks whose title, details or creator's name contain it, with the stream's search.
    */
   tasksQuery: function (q, statusId, { assigneeId, ordered = true, search } = {}) {
     q.where('posts.active', true)
@@ -75,15 +77,10 @@ module.exports = bookshelf.Model.extend({
         .whereNotNull('project_role_id')
         .select('post_id'))
     }
-    const term = search && String(search).trim()
-    if (term) {
-      const pattern = `%${term.replace(/[%_\\]/g, '\\$&')}%`
-      q.where(function () {
-        this.where('posts.name', 'ilike', pattern)
-          .orWhere('posts.description', 'ilike', pattern)
-          .orWhereIn('posts.user_id', bookshelf.knex('users').where('name', 'ilike', pattern).select('id'))
-      })
-    }
+    // The stream's own search. It used to match the creator with `posts.user_id IN (users whose
+    // name matches)`, which made Postgres run the text match over every post in the database
+    // before narrowing to this column (about 4.5 s a query with 600,000 posts)
+    addPostSearch(q, search)
     if (ordered) {
       q.orderByRaw('(select gp.task_position from groups_posts gp where gp.post_id = posts.id and gp.task_status_id = ?) asc nulls last', [statusId])
       q.orderBy('posts.id', 'asc')
