@@ -6,6 +6,8 @@
   "({{count}} more...)": "({{count}} weitere...)",
   "Assign": "Zuweisen",
   "Drag to move column": "Ziehen, um die Spalte zu verschieben",
+  "Marked \"{{title}}\" as done": "„{{title}}“ als erledigt markiert",
+  "Marked \"{{title}}\" as not done": "„{{title}}“ als nicht erledigt markiert",
   "Me": "Ich",
   "No one found": "Niemand gefunden",
   "Open any task and choose “Assign” to put yourself on it.": "Öffne eine Aufgabe und wähle „Zuweisen“, um dich selbst einzutragen.",

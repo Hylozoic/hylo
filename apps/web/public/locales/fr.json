@@ -6,6 +6,8 @@
   "({{count}} more...)": "({{count}} de plus...)",
   "Assign": "Assigner",
   "Drag to move column": "Faites glisser pour déplacer la colonne",
+  "Marked \"{{title}}\" as done": "« {{title}} » marquée comme terminée",
+  "Marked \"{{title}}\" as not done": "« {{title}} » marquée comme non terminée",
   "Me": "Moi",
   "No one found": "Aucune personne trouvée",
   "Open any task and choose “Assign” to put yourself on it.": "Ouvrez une tâche et choisissez « Assigner » pour vous y ajouter.",

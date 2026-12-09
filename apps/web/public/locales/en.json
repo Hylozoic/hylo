@@ -6,6 +6,8 @@
   "({{count}} more...)": "({{count}} more...)",
   "Assign": "Assign",
   "Drag to move column": "Drag to move column",
+  "Marked \"{{title}}\" as done": "Marked \"{{title}}\" as done",
+  "Marked \"{{title}}\" as not done": "Marked \"{{title}}\" as not done",
   "Me": "Me",
   "No one found": "No one found",
   "Open any task and choose “Assign” to put yourself on it.": "Open any task and choose “Assign” to put yourself on it.",

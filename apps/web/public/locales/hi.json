@@ -6,6 +6,8 @@
   "({{count}} more...)": "({{count}} और...)",
   "Assign": "असाइन करें",
   "Drag to move column": "कॉलम खिसकाने के लिए खींचें",
+  "Marked \"{{title}}\" as done": "\"{{title}}\" को पूरा चिह्नित किया गया",
+  "Marked \"{{title}}\" as not done": "\"{{title}}\" को अधूरा चिह्नित किया गया",
   "Me": "मैं",
   "No one found": "कोई नहीं मिला",
   "Open any task and choose “Assign” to put yourself on it.": "किसी भी कार्य को खोलें और खुद को उस पर जोड़ने के लिए “असाइन करें” चुनें।",

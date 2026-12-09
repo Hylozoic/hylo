@@ -31,6 +31,7 @@ import { appendColumnPage, assignOnBoard, boardProgress, columnOfTask, columnPag
 import TaskBoardSkeleton from './TaskBoardSkeleton'
 import TaskColumn, { COLUMN_DROP_PREFIX, COLUMN_SORT_PREFIX } from './TaskColumn'
 import { TaskCardFace } from './TaskCard'
+import { showTaskDoneToast } from './taskDoneToast'
 
 const MOUSE_ACTIVATION = { distance: 5 }
 const TOUCH_ACTIVATION = { delay: 180, tolerance: 8 }
@@ -188,6 +189,22 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     }
   }), [dispatch, load, whileSaving])
 
+  /**
+   * After a task is completed or reopened on the board, says so with an Undo that puts the card
+   * back where it was (column and place), which also reverses the completion.
+   */
+  const announceDone = useCallback((task, done, from) => {
+    showTaskDoneToast({
+      t,
+      task,
+      done,
+      onUndo: () => {
+        setColumns(current => moveTaskOnBoard(current, task.id, from.columnId, from.index))
+        saveMove(task.id, from.columnId, from.index)
+      }
+    })
+  }, [saveMove, t])
+
   const columnIdFromDrop = useCallback((over, current) => {
     if (!over) return null
     const id = String(over.id)
@@ -265,7 +282,14 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
       return
     }
     saveMove(taskId, end.columnId, end.index)
-  }, [columns, columnIdFromDrop, saveMove, saveColumnOrder, reloadWhenIdle])
+
+    // Moving a card into or out of a done column completes or reopens the task
+    const isDoneColumn = id => start.columns.find(column => column.id === id)?.category === 'done'
+    if (start.location && isDoneColumn(start.location.columnId) !== isDoneColumn(end.columnId)) {
+      const task = columnOfTask(next, taskId)?.tasks.find(card => card.id === taskId)
+      announceDone(task || { id: taskId }, isDoneColumn(end.columnId), start.location)
+    }
+  }, [columns, columnIdFromDrop, saveMove, saveColumnOrder, reloadWhenIdle, announceDone])
 
   const handleDragCancel = useCallback(() => {
     if (dragStart.current) setColumns(dragStart.current.columns)
@@ -279,9 +303,11 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     if (!target) return
     // Completed tasks go to the top of the done column; reopened ones to the bottom of the first
     const index = target.category === 'done' ? 0 : target.tasks.length
+    const from = locateTask(columns, task.id)
     setColumns(moveTaskOnBoard(columns, task.id, target.id, index))
     saveMove(task.id, target.id, index)
-  }, [columns, saveMove])
+    if (from) announceDone(task, target.category === 'done', from)
+  }, [columns, saveMove, announceDone])
 
   /** The plus on an unassigned card: puts the current user on the task straight away. */
   const handleTakeTask = useCallback(async (task) => {
