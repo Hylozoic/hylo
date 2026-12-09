@@ -440,6 +440,8 @@ type Query {
     forCollection: ID,
     # Only return posts from this set of groups by group URL slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # true = Only return posts that have been marked fulfilled/complete, false = only return posts not marked fulfilled/complete
     isFulfilled: Boolean,
     # Return posts that these users have reacted to or commented on
@@ -1281,6 +1283,8 @@ type Group {
     forCollection: ID,
     # Load only posts from this set of groups by group slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # Only return posts that are marked as an announcement
     isAnnouncement: Boolean,
     # Only return posts that are either completed/fulfilled (true) or not (false)
@@ -1320,6 +1324,15 @@ type Group {
 
   # Skills suggested to new users joining this group to see if they want to add to their profile
   suggestedSkills: SkillQuerySet
+
+  # Recent activity on this Group's or Space's tasks, oldest first, for the daily summary. Members only.
+  # sinceDaysAgo: how many days back to look (default 1, at most 14)
+  taskEvents(sinceDaysAgo: Int): [TaskEvent]
+  # One column of this Group's or Space's Tasks board, for loading more of its tasks. Null when the column is on another board
+  taskStatus(id: ID): TaskStatus
+  # The columns of this Group's or Space's Tasks board, in board order. The default columns are created the first time a member asks for them
+  # existingOnly: only the columns the board already has, so a board nobody has used stays empty (no default columns are created)
+  taskStatuses(existingOnly: Boolean): [TaskStatus]
 
   tracks(
     # Only return tracks whose name starts with the autocomplete string
@@ -1376,6 +1389,8 @@ type Group {
     forCollection: ID,
     # Load only posts from this set of groups by group slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # Only return posts that are either completed/fulfilled (true) or not (false)
     isFulfilled: Boolean,
     # Start loading posts at this index
@@ -2421,6 +2436,8 @@ type Person {
     forCollection: ID,
     # Load only posts from this set of groups by group slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # Only return posts that are either completed/fulfilled (true) or not (false)
     isFulfilled: Boolean,
     # Return posts that these users have reacted to or commented on
@@ -2594,6 +2611,8 @@ type Post {
   savedAt: Date
   # When this post "starts". Used for events, resources, projects, requests and offers right now
   startTime: Date
+  # Tasks only: the column and position of this task on the board of each group it is posted to that the viewer is a member of
+  taskPlacements: [TaskPlacement]
   # The timezone of the post
   timezone: String
   # The title text for the post
@@ -2842,6 +2861,52 @@ type SkillQuerySet {
   total: Int
   hasMore: Boolean
   items: [Skill]
+}
+
+# Something that happened to a task on a group's board: 'created', 'moved', 'completed',
+# 'reopened', 'assigned', 'unassigned' or 'edited'
+type TaskEvent {
+  id: ID
+  # Who did it
+  actor: Person
+  createdAt: Date
+  # Details of the event, e.g. { toStatusName, toCategory } for 'moved' or { userId, userName } for 'assigned'
+  meta: JSON
+  # The task it happened to
+  post: Post
+  type: String
+}
+
+# Where a task sits on one group's Tasks board
+type TaskPlacement {
+  id: ID
+  groupId: ID
+  # Sort key within the column, ascending. Only meaningful relative to other tasks in the same column
+  position: Float
+  # The column's category ('todo', 'active' or 'done'), so a task's status can be shown without loading the board
+  statusCategory: String
+  # The column's name
+  statusName: String
+  taskStatusId: ID
+}
+
+# A column on a Group's or Space's Tasks board
+type TaskStatus {
+  id: ID
+  # 'todo' (not started), 'active' (in progress) or 'done'. Tasks in a 'done' column are completed (their fulfilledAt is set).
+  # todo and active only place a task on this board; whether a task is done is shared by every board it is on
+  category: String
+  # The Group or Space whose board this column is on
+  group: Group
+  name: String
+  # Position of the column on the board, starting at 0
+  order: Int
+  # The tasks in this column that the viewer can see, in board order (top first). Empty unless the viewer is a member of the board's group.
+  # assigneeId limits them to tasks that person is on; hasDueDate to tasks with (true) or without (false) a due date;
+  # search to tasks whose title, details or creator's name contain it
+  tasks(assigneeId: ID, first: Int, hasDueDate: Boolean, offset: Int, search: String): [Post]
+  # How many tasks are in this column (that the viewer can see), with the same assigneeId, hasDueDate and search as tasks. 0 unless the viewer is a member of the board's group
+  tasksTotal(assigneeId: ID, hasDueDate: Boolean, search: String): Int
 }
 
 # A Topic object represnts a tag on a post
@@ -3469,6 +3534,8 @@ type Mutation {
   allocateTokensToSubmission(postId: ID, tokens: Int): Post
   # NOT USED RIGHT NOW. Toggle whether a Group allows non-hosts to invite new people to the Group. Only a group steward can call this.
   allowGroupInvites(groupId: ID, data: Boolean): Group
+  # Add someone to a task (yourself when userId is omitted). They must belong to one of the task's groups
+  assignTask(postId: ID, userId: ID): Post
   # For logged in user to block a user, meaning they will no longer see the user's posts and that user can no longer see theirs or message them.
   blockUser(blockedUserId: ID): GenericResult
   # Cancel a pending change of your login email. The verification code and link sent to the new address stop working
@@ -3599,7 +3666,9 @@ type Mutation {
     # draft or published. Drafts are always created off-menu.
     status: GroupStatus,
     # When true, current parent-group members are added in the background (except people who previously left)
-    autoAddMembers: Boolean
+    autoAddMembers: Boolean,
+    # Starting columns for the space's task board, in order. Omit to get the default columns.
+    taskStatuses: [TaskStatusInput]
   ): Group
   # Update a Space's settings
   updateSpace(
@@ -3634,6 +3703,10 @@ type Mutation {
   convertSpaceToChildGroup(id: ID!): Group
   # Convert a child Group into a Space of its single parent
   convertGroupToSpace(id: ID!, parentGroupId: ID!): Group
+  # Turn a legacy project post into a project Space under one of its groups (groupId, or the first group
+  # the post is in). Only the post's creator, and only where they can create Spaces. The post's text
+  # becomes the Space's description and the post stays behind as a discussion
+  convertProjectToSpace(postId: ID!, groupId: ID): Group
   # Turn a chat-only space into one discussion post. Chat messages become comments. The room is removed. No notifications are sent.
   convertChatSpaceToDiscussion(
     spaceId: ID!
@@ -3669,12 +3742,15 @@ type Mutation {
   createModerationAction(data: ModerationActionInput): ModerationAction
   # Create a new Post
   createPost(data: PostInput): Post
-  # Create a new 'project' type Post NOT USED RIGHT NOW, use createPost instead
+  # Deprecated: projects can no longer be created, so this always returns an error. Kept so older clients get a clear message
   createProject(data: PostInput): Post
   # NOT USED RIGHT NOW
   createProjectRole(projectId: ID, roleName: String): GenericResult
   # Create a new Saved Search for the map
   createSavedSearch(data: SavedSearchInput): SavedSearch
+  # Add a column to a group's Tasks board. Defaults to an 'active' column placed before the first 'done' column.
+  # Needs Manage Content or Administration in the group
+  createTaskStatus(groupId: ID, name: String, category: String): TaskStatus
   # Create a new topic within a Group
   createTopic(topicName: String, groupId: ID, isDefault: Boolean, isSubscribing: Boolean): Topic
   # Create a new track
@@ -3719,6 +3795,8 @@ type Mutation {
   deleteReaction(entityId: ID, data: ReactionInput): Post
   # Delete a SavedSearch you created
   deleteSavedSearch(id: ID): ID
+  # Delete a column. Its tasks move to the board's first remaining column. A board keeps at least one 'done' column
+  deleteTaskStatus(id: ID): GenericResult
   # Delete a Zapier trigger (called by Zapier)
   deleteZapierTrigger(id: ID): Boolean
   # Perform a phase transition for a funding round
@@ -3792,6 +3870,10 @@ type Mutation {
   markThreadUnread(messageThreadId: ID): MessageThread,
   # Send a message to all the stewards of a Group
   messageGroupStewards(groupId: ID): ID
+  # Move a task to a column on one group's board. index is its place among the column's other tasks (0 = top, omitted = bottom).
+  # Moving into or out of a 'done' column completes or reopens the task (fulfilledAt), and moves it into or out of done on its other boards
+  # Needs membership of that board's group
+  moveTask(postId: ID, groupId: ID, taskStatusId: ID, index: Int): Post
   # Pin a post to a View. Only a group moderator can call this. Toggles if already pinned. Max 3 per view.
   pinPost(postId: ID, viewId: ID): GenericResult
   # Called when typing in front end, matches with peopleTyping subscription
@@ -3870,10 +3952,14 @@ type Mutation {
   subscribe(groupId: ID, topicId: ID, isSubscribing: Boolean): GenericResult
   # Swap votes on a proposal
   swapProposalVote(postId: ID, addOptionId: ID, removeOptionId: ID): GenericResult
+  # Remove someone from a task (yourself when userId is omitted)
+  unassignTask(postId: ID, userId: ID): Post
   # Unlink profile from previously linked social platform. Provider can be 'facebook', 'twitter', or 'linkedin'
   unlinkAccount(provider: String): GenericResult
   # Unblock a user
   unblockUser(blockedUserId: ID): GenericResult
+  # Undo your own latest completion or reopening of a task, made in the last few minutes
+  undoTaskDone(postId: ID): Post
   # Stop getting notified about new comments on a post
   unfollowPost(postId: ID): Post
   # Mark a post as unfulfilled/uncompleted
@@ -3935,6 +4021,8 @@ type Mutation {
   updateProposalOutcome(postId: ID, proposalOutcome: String): GenericResult
   # NOT USED RIGHT NOW
   updateStripeAccount(accountId: String): GenericResult
+  # Rename, re-categorise or move (order = new index) a column on a Tasks board
+  updateTaskStatus(id: ID, name: String, category: String, order: Int): TaskStatus
   # Update settings related to a Person following a Topic in a Group
   updateTopicFollow(id: ID, data: TopicFollowInput): TopicFollow
   # Update a track
@@ -4735,6 +4823,13 @@ input PostInput {
   quorum: Int
   # When this post "starts". Used for events, resources, projects, requests and offers right now
   startTime: Date
+  # Tasks only, on create: the column to start in on each board, one per group (of the post's groups the creator is a member of).
+  # A 'done' column completes the task, and its other boards then use a 'done' column. Boards without a choice (or whose choice
+  # isn't 'done' when another is) get their first column that isn't 'done', or their first 'done' column when the task is done
+  taskPlacements: [TaskPlacementInput]
+  # Tasks only, on create: the column to start in, on that column's own board. On the task's other boards it goes to
+  # the first 'done' column when this column is a 'done' one, otherwise to the first column that isn't 'done'
+  taskStatusId: ID
   # The timezone of the post
   timezone: String
   # The title text for the post
@@ -4812,6 +4907,19 @@ input SavedSearchInput {
   topicIds: [ID]
   # The user creating the search
   userId: ID
+}
+
+# The column a new task starts in on one group's board
+input TaskPlacementInput {
+  groupId: ID
+  taskStatusId: ID
+}
+
+# A column for a new task board
+input TaskStatusInput {
+  # todo, active or done. Defaults to active.
+  category: String
+  name: String!
 }
 
 input TrackInput {
