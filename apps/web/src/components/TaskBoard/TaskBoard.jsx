@@ -13,7 +13,7 @@ import {
   useSensors
 } from '@dnd-kit/core'
 import { horizontalListSortingStrategy, SortableContext } from '@dnd-kit/sortable'
-import { Plus, Users } from 'lucide-react'
+import { Loader2, Plus, Users } from 'lucide-react'
 import { CREATE_POST, CREATE_QUERY_PARAM, postUrl } from '@hylo/navigation'
 import { getSocket } from 'client/websockets'
 import {
@@ -76,6 +76,8 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
   const [error, setError] = useState(false)
   const [activeTask, setActiveTask] = useState(null)
   const [newColumnId, setNewColumnId] = useState(null)
+  // A search (or "My tasks") reloading a board that is already on screen shows a small spinner
+  const [filtering, setFiltering] = useState(false)
   const dragStart = useRef(null)
   const loadSeq = useRef(0)
   const searchTerm = (search || '').trim()
@@ -96,11 +98,19 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     } catch (e) {
       if (seq === loadSeq.current) setError(true)
     } finally {
-      if (seq === loadSeq.current) loading.current = false
+      if (seq === loadSeq.current) {
+        loading.current = false
+        setFiltering(false)
+      }
     }
   }, [dispatch, groupId, mineOnly, currentUser?.id, searchTerm])
 
-  useEffect(() => { load() }, [load])
+  const shown = useRef(false)
+  shown.current = !!columns
+  useEffect(() => {
+    if (shown.current) setFiltering(true)
+    load()
+  }, [load])
 
   // Live updates: another person's change to this board reloads it. A reload waits until no card
   // or column is being dragged and none of this board's own changes is still being saved, so it
@@ -429,6 +439,12 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
             {t('{{done}} of {{total}} done', { done: progress.done, total: progress.total })}
           </span>
         </div>
+        {filtering && (
+          <span data-testid='task-board-searching' className='flex items-center gap-1 text-xs font-bold text-foreground/60'>
+            <Loader2 className='w-3.5 h-3.5 animate-spin' />
+            {t('Searching...')}
+          </span>
+        )}
         {membersUrl && (
           <Link
             to={membersUrl}

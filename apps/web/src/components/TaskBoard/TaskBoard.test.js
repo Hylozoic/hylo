@@ -240,6 +240,29 @@ describe('TaskBoard', () => {
     })
   })
 
+  it('shows that a search is running while the board reloads for it', async () => {
+    let release
+    const { rerender } = renderBoard()
+    await screen.findAllByTestId('task-column')
+    expect(screen.queryByTestId('task-board-searching')).not.toBeInTheDocument()
+
+    mockGraphqlServer.use(
+      graphql.query('FetchTaskBoard', async ({ variables }) => {
+        boardRequests.push(variables)
+        await new Promise(resolve => { release = resolve })
+        return HttpResponse.json({ data: { group: { id: group.id, taskStatuses: columns } } })
+      })
+    )
+    rerender(<TaskBoard group={group} routeParams={{ groupSlug: 'garden' }} currentUser={me} canManageColumns search='weed' />)
+    expect(await screen.findByTestId('task-board-searching')).toHaveTextContent('Searching...')
+    // The board stays on screen meanwhile
+    expect(screen.getAllByTestId('task-column')).toHaveLength(3)
+    await waitFor(() => expect(release).toBeDefined())
+    release()
+    await waitFor(() => expect(screen.queryByTestId('task-board-searching')).not.toBeInTheDocument())
+    expect(boardRequests[boardRequests.length - 1]).toMatchObject({ search: 'weed' })
+  })
+
   it('offers a drag handle on each column only to people who manage the board', async () => {
     const { unmount } = renderBoard()
     expect(await screen.findAllByTestId('task-column-drag-handle')).toHaveLength(3)

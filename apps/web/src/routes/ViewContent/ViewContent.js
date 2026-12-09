@@ -616,8 +616,9 @@ export default function ViewContent (props) {
     dispatch(changeQuerystringParam(location, 'c', childPostsBool, 'yes'))
   }, [location])
 
-  const changeSearch = useCallback(search => {
-    dispatch(changeQuerystringParam(location, 'search', search, 'all'))
+  // The board's search-as-you-type replaces the history entry rather than adding one per search
+  const changeSearch = useCallback((search, { replace } = {}) => {
+    dispatch(changeQuerystringParam(location, 'search', search, 'all', replace))
   }, [location])
 
   const changeTimeframe = useCallback(timeframe => {
