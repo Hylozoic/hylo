@@ -547,6 +547,16 @@ Object {
       "sortBy": undefined,
       "topic": null,
       "topics": undefined,
+      "types": Array [
+        "discussion",
+        "event",
+        "offer",
+        "request",
+        "resource",
+        "task",
+        "proposal",
+        "project",
+      ],
     },
   },
   "meta": Object {
@@ -661,6 +671,16 @@ Object {
       "sortBy": undefined,
       "topic": null,
       "topics": undefined,
+      "types": Array [
+        "discussion",
+        "event",
+        "offer",
+        "request",
+        "resource",
+        "task",
+        "proposal",
+        "project",
+      ],
     },
   },
   "meta": Object {
