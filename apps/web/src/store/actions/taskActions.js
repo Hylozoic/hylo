@@ -13,6 +13,7 @@ import {
   JOIN_PROJECT,
   MOVE_TASK,
   UNASSIGN_TASK,
+  UNDO_TASK_DONE,
   UPDATE_TASK_STATUS
 } from 'store/constants'
 
@@ -113,6 +114,29 @@ export function moveTask ({ postId, groupId, taskStatusId, index }) {
         }
       }`,
       variables: { postId, groupId, taskStatusId, index }
+    },
+    meta: {
+      postId,
+      extractModel: 'Post'
+    }
+  }
+}
+
+/**
+ * Undoes the current user's latest completion or reopening of a task (the Undo on the toast that
+ * announces it). The server puts the task back as it was before, on every board it is on, from
+ * its own record of the change.
+ */
+export function undoTaskDone (postId) {
+  return {
+    type: UNDO_TASK_DONE,
+    graphql: {
+      query: `mutation UndoTaskDone ($postId: ID) {
+        undoTaskDone (postId: $postId) {
+          ${taskStatusFields}
+        }
+      }`,
+      variables: { postId }
     },
     meta: {
       postId,

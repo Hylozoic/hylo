@@ -37,7 +37,7 @@ import { displayNameForView } from '@hylo/presenters/GroupViewPresenter'
 import { useEffectiveGroupSlug, useGroupRouteOpts } from 'contexts/SpaceGroupContext'
 import pinPostAction from 'store/actions/pinPost'
 import { fetchTaskPlacements } from 'store/actions/taskActions'
-import { restoreTaskPlacements, showTaskDoneToast } from 'components/TaskBoard/taskDoneToast'
+import { showTaskDoneToast, undoTaskDoneChange } from 'components/TaskBoard/taskDoneToast'
 import { followPost as followPostAction, unfollowPost as unfollowPostAction } from 'store/actions/followPost'
 import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
 import { cn } from 'util/index'
@@ -247,20 +247,17 @@ function PostHeader (props) {
     if (isTask) dispatch(fetchTaskPlacements(id))
   }, [isTask, id, dispatch])
 
-  // Completing or reopening a task says so, with an Undo that puts it back in the columns it
-  // was in (which reverses the completion too)
-  const announceTaskDone = useCallback((done, placementsBefore) => {
+  // Completing or reopening a task says so, with an Undo that reverses it and puts the task back
+  // in the column and place it had on each of its boards
+  const announceTaskDone = useCallback((done) => {
     if (!isTask) return
     showTaskDoneToast({
       t,
       task: post,
       done,
       onUndo: async () => {
-        const restored = await restoreTaskPlacements(dispatch, id, placementsBefore)
-        if (!restored) {
-          await dispatch(done ? unfulfillPostAction(id) : fulfillPostAction(id))
-          refreshTask()
-        }
+        await undoTaskDoneChange({ dispatch, t, postId: id })
+        refreshTask()
       }
     })
   }, [isTask, post, id, dispatch, refreshTask, t])
@@ -270,24 +267,22 @@ function PostHeader (props) {
     if (fulfillPostProp) {
       fulfillPostProp(id)
     } else {
-      const placementsBefore = post.taskPlacements
       await dispatch(fulfillPostAction(id))
       refreshTask()
-      announceTaskDone(true, placementsBefore)
+      announceTaskDone(true)
     }
-  }, [canFulfill, fulfillPostProp, id, dispatch, refreshTask, post.taskPlacements, announceTaskDone])
+  }, [canFulfill, fulfillPostProp, id, dispatch, refreshTask, announceTaskDone])
 
   const unfulfillPost = useCallback(async () => {
     if (!canFulfill) return
     if (unfulfillPostProp) {
       unfulfillPostProp(id)
     } else {
-      const placementsBefore = post.taskPlacements
       await dispatch(unfulfillPostAction(id))
       refreshTask()
-      announceTaskDone(false, placementsBefore)
+      announceTaskDone(false)
     }
-  }, [canFulfill, unfulfillPostProp, id, dispatch, refreshTask, post.taskPlacements, announceTaskDone])
+  }, [canFulfill, unfulfillPostProp, id, dispatch, refreshTask, announceTaskDone])
 
   const savePost = useCallback(() => {
     if (savePostProp) {

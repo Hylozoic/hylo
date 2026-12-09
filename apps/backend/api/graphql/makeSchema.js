@@ -187,6 +187,7 @@ import {
   swapProposalVote,
   unassignTask,
   unblockUser,
+  undoTaskDone,
   unfollowPost,
   unfulfillPost,
   unlinkAccount,
@@ -1111,6 +1112,8 @@ export function makeMutations ({ fetchOne }) {
     unassignTask: (root, args, context) => unassignTask(context.currentUserId, args),
 
     unblockUser: (root, { blockedUserId }, context) => unblockUser(context.currentUserId, blockedUserId),
+
+    undoTaskDone: (root, args, context) => undoTaskDone(context.currentUserId, args),
 
     unfollowPost: (root, { postId }, context) => unfollowPost(context.currentUserId, postId),
 

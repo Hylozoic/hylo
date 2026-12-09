@@ -5,7 +5,8 @@ import { AnalyticsEvents } from '@hylo/shared'
 import orm from 'store/models'
 import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
 import { AllTheProviders, render, screen } from 'util/testing/reactTestingLibraryExtended'
-import { fetchTaskPlacements } from 'store/actions/taskActions'
+import { toast } from 'sonner'
+import { fetchTaskPlacements, undoTaskDone } from 'store/actions/taskActions'
 import { fulfillPost, updateProposalOutcome } from './PostHeader.store'
 import PostHeader, { TopicsLine } from './PostHeader'
 
@@ -17,7 +18,13 @@ jest.mock('./PostHeader.store', () => ({
 
 jest.mock('store/actions/taskActions', () => ({
   ...jest.requireActual('store/actions/taskActions'),
-  fetchTaskPlacements: jest.fn(postId => ({ type: 'TEST_FETCH_TASK_PLACEMENTS', meta: { postId } }))
+  fetchTaskPlacements: jest.fn(postId => ({ type: 'TEST_FETCH_TASK_PLACEMENTS', meta: { postId } })),
+  undoTaskDone: jest.fn(postId => ({ type: 'TEST_UNDO_TASK_DONE', meta: { postId } }))
+}))
+
+jest.mock('sonner', () => ({
+  ...jest.requireActual('sonner'),
+  toast: Object.assign(jest.fn(), { error: jest.fn() })
 }))
 
 jest.mock('store/actions/trackAnalyticsEvent', () => jest.fn(() => ({ type: 'TEST_TRACK_ANALYTICS_EVENT' })))
@@ -198,6 +205,8 @@ describe('PostHeader on a task', () => {
   beforeEach(() => {
     fulfillPost.mockClear()
     fetchTaskPlacements.mockClear()
+    undoTaskDone.mockClear()
+    toast.mockClear()
   })
 
   it('lets anyone who can work on the task complete it, then reloads its column', async () => {
@@ -209,6 +218,19 @@ describe('PostHeader on a task', () => {
     await userEvent.click(screen.getByRole('switch'))
     expect(fulfillPost).toHaveBeenCalledWith(1)
     await act(async () => {})
+    expect(fetchTaskPlacements).toHaveBeenCalledWith(1)
+  })
+
+  it('offers Undo after completing it, which asks the server to undo it and reloads its columns', async () => {
+    render(<PostHeader {...defaultProps} expanded post={task({ title: 'Weed' })} />, { wrapper: providersWithMemberSignedIn() })
+    await userEvent.click(screen.getByRole('switch'))
+    await act(async () => {})
+    expect(toast).toHaveBeenCalledWith('Marked "Weed" as done', expect.objectContaining({ id: 'task-done-1' }))
+
+    fetchTaskPlacements.mockClear()
+    const [, { action: undo }] = toast.mock.calls[0]
+    await act(async () => { await undo.onClick() })
+    expect(undoTaskDone).toHaveBeenCalledWith(1)
     expect(fetchTaskPlacements).toHaveBeenCalledWith(1)
   })
 
