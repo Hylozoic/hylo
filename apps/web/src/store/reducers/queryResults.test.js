@@ -473,6 +473,17 @@ describe('matchNewPostToPostsQuery', () => {
     expect(matchNewPostToPostsQuery(post, { ...groupStream, filter: 'event' })).toBe(null)
   })
 
+  it('respects the due date filter of task views', () => {
+    const task = { ...post, type: 'task' }
+    const dated = { ...task, endTime: '2030-01-01T00:00:00.000Z' }
+    const tasks = { ...groupStream, types: ['task'] }
+    expect(matchNewPostToPostsQuery(dated, { ...tasks, hasDueDate: true })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(task, { ...tasks, hasDueDate: true })).toBe(null)
+    expect(matchNewPostToPostsQuery(task, { ...tasks, hasDueDate: false })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(dated, { ...tasks, hasDueDate: false })).toBe(null)
+    expect(matchNewPostToPostsQuery(dated, tasks)).toBe('prepend')
+  })
+
   it('respects the topic filter of custom views and topic streams', () => {
     expect(matchNewPostToPostsQuery(post, { ...groupStream, types: ['discussion'], topics: ['123', '456'] })).toBe('prepend')
     expect(matchNewPostToPostsQuery(post, { ...groupStream, types: ['discussion'], topics: ['456'] })).toBe(null)

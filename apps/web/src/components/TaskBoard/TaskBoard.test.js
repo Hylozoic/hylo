@@ -72,6 +72,18 @@ describe('TaskBoard', () => {
     expect(boardRequests[0]).toMatchObject({ id: '5', search: 'weed' })
   })
 
+  it('asks the server for the tasks with or without a due date, and reloads when the filter changes', async () => {
+    const { rerender } = renderBoard({ hasDueDate: true })
+    await screen.findAllByTestId('task-column')
+    expect(boardRequests[0]).toMatchObject({ id: '5', hasDueDate: true })
+    rerender(<TaskBoard group={group} routeParams={{ groupSlug: 'garden' }} currentUser={me} canManageColumns hasDueDate={false} />)
+    await waitFor(() => expect(boardRequests).toHaveLength(2))
+    expect(boardRequests[1]).toMatchObject({ hasDueDate: false })
+    rerender(<TaskBoard group={group} routeParams={{ groupSlug: 'garden' }} currentUser={me} canManageColumns />)
+    await waitFor(() => expect(boardRequests).toHaveLength(3))
+    expect(boardRequests[2].hasDueDate).toBe(null)
+  })
+
   it('reloads when this board changes elsewhere, and ignores other boards', async () => {
     renderBoard()
     await screen.findAllByTestId('task-column')

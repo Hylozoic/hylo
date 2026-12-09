@@ -135,6 +135,130 @@ describe('tasks', () => {
     })
   })
 
+  describe('choosing the starting column on each board (taskPlacements)', () => {
+    let boardA, boardB, boardC, aDoing, aReview, aDone, bLater, bDone, onlyA
+
+    const asUser = async (user, document) => {
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: user.id, destroy: () => {} }
+      req.user = user
+      const { executionResult } = await createRequestHandler().inject({ document, serverContext: { req, res: factories.mock.response() } })
+      return executionResult
+    }
+
+    before(async () => {
+      boardA = await factories.group().save()
+      boardB = await factories.group().save()
+      boardC = await factories.group().save()
+      for (const board of [boardA, boardB, boardC]) await assignAdministrator(steward, board)
+      await TaskStatus.ensureForGroup(boardA.id)
+      await TaskStatus.ensureForGroup(boardB.id)
+      aDoing = await columnNamed(boardA.id, 'In progress')
+      aReview = await createTaskStatus(steward.id, { groupId: boardA.id, name: 'Review' })
+      aDone = await columnNamed(boardA.id, 'Complete')
+      bLater = await createTaskStatus(steward.id, { groupId: boardB.id, name: 'Later' })
+      bDone = await columnNamed(boardB.id, 'Complete')
+      onlyA = await factories.user().save()
+      await onlyA.joinGroup(boardA)
+    })
+
+    it('creates the task in the column chosen on each of two boards, at the bottom', async () => {
+      const earlier = await newTask(steward.id, { title: 'already in review', groupIds: [boardA.id], taskStatusId: aReview.id })
+      const post = await newTask(steward.id, {
+        title: 'placed',
+        groupIds: [boardA.id, boardB.id],
+        taskPlacements: [{ groupId: boardA.id, taskStatusId: aReview.id }, { groupId: boardB.id, taskStatusId: bLater.id }]
+      })
+      expect((await placementIn(post.id, boardA.id)).taskStatusId).to.equal(String(aReview.id))
+      expect((await placementIn(post.id, boardB.id)).taskStatusId).to.equal(String(bLater.id))
+      expect(await columnOrder(aReview.id)).to.deep.equal(['already in review', 'placed'])
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.not.exist
+      expect(earlier.id).to.exist
+    })
+
+    it('puts the task in the first column on a board without a choice', async () => {
+      const post = await newTask(steward.id, {
+        groupIds: [boardA.id, boardB.id],
+        taskPlacements: [{ groupId: boardB.id, taskStatusId: bLater.id }]
+      })
+      expect((await placementIn(post.id, boardA.id)).taskStatusId).to.equal(String((await columns(boardA.id))[0].id))
+      expect((await placementIn(post.id, boardB.id)).taskStatusId).to.equal(String(bLater.id))
+    })
+
+    it('completes the task when a done column is chosen, and uses a done column on its other boards', async () => {
+      const post = await newTask(steward.id, {
+        groupIds: [boardA.id, boardB.id],
+        taskPlacements: [{ groupId: boardA.id, taskStatusId: aDone.id }, { groupId: boardB.id, taskStatusId: bLater.id }]
+      })
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.exist
+      expect((await placementIn(post.id, boardA.id)).taskStatusId).to.equal(String(aDone.id))
+      // Done is shared by every board, so a column that isn't done can't hold it on the other board
+      expect((await placementIn(post.id, boardB.id)).taskStatusId).to.equal(String(bDone.id))
+    })
+
+    it('starts a task in the chosen columns through GraphQL', async () => {
+      const title = `graphql placed ${Math.random()}`
+      const result = await asUser(steward, `mutation {
+        createPost(data: {
+          type: "task", title: "${title}", groupIds: ["${boardA.id}", "${boardB.id}"],
+          taskPlacements: [{ groupId: "${boardA.id}", taskStatusId: "${aDoing.id}" }, { groupId: "${boardB.id}", taskStatusId: "${bLater.id}" }]
+        }) { id taskPlacements { groupId taskStatusId } }
+      }`)
+      expect(result.errors).to.not.exist
+      const placements = result.data.createPost.taskPlacements
+      expect(placements).to.deep.include({ groupId: String(boardA.id), taskStatusId: String(aDoing.id) })
+      expect(placements).to.deep.include({ groupId: String(boardB.id), taskStatusId: String(bLater.id) })
+    })
+
+    it('refuses a column from another board, a board the task is not on, a missing column or two choices for a board, and saves nothing', async () => {
+      const refused = [
+        // a column of board B given for board A
+        [[{ groupId: boardA.id, taskStatusId: bLater.id }], [boardA.id, boardB.id], 'That column is not on this board'],
+        // board B's own column, but the task isn't posted to board B
+        [[{ groupId: boardB.id, taskStatusId: bLater.id }], [boardA.id], 'A task can only start in one column on each of its own boards'],
+        [[{ groupId: boardA.id, taskStatusId: '999999999' }], [boardA.id], 'That column is not on this board'],
+        [[{ groupId: boardA.id, taskStatusId: aDoing.id }, { groupId: boardA.id, taskStatusId: aReview.id }], [boardA.id], 'A task can only start in one column on each of its own boards']
+      ]
+      for (const [taskPlacements, groupIds, message] of refused) {
+        const title = `refused ${Math.random()}`
+        await expect(newTask(steward.id, { title, groupIds, taskPlacements })).to.be.rejectedWith(message)
+        expect(await Post.where({ name: title }).fetch()).to.not.exist
+      }
+    })
+
+    it('refuses columns for a post that is not a task', async () => {
+      const title = `discussion ${Math.random()}`
+      await expect(newTask(steward.id, { type: 'discussion', title, groupIds: [boardA.id], taskPlacements: [{ groupId: boardA.id, taskStatusId: aDoing.id }] }))
+        .to.be.rejectedWith('Only tasks can be placed on a board')
+      expect(await Post.where({ name: title }).fetch()).to.not.exist
+    })
+
+    it('only lets someone choose columns on boards of groups they are a member of', async () => {
+      const title = `not a member ${Math.random()}`
+      // onlyA can't post to board B at all, so they can't choose its column either
+      await expect(newTask(onlyA.id, { title, groupIds: [boardA.id, boardB.id], taskPlacements: [{ groupId: boardB.id, taskStatusId: bLater.id }] }))
+        .to.be.rejected
+      expect(await Post.where({ name: title }).fetch()).to.not.exist
+      // Choosing a column on their own board works
+      const post = await newTask(onlyA.id, { groupIds: [boardA.id], taskPlacements: [{ groupId: boardA.id, taskStatusId: aReview.id }] })
+      expect((await placementIn(post.id, boardA.id)).taskStatusId).to.equal(String(aReview.id))
+    })
+
+    it('lists only a board\'s existing columns with existingOnly, without creating the default ones', async () => {
+      const result = await asUser(steward, `{
+        used: group(id: "${boardA.id}") { taskStatuses(existingOnly: true) { id name } }
+        unused: group(id: "${boardC.id}") { taskStatuses(existingOnly: true) { id } }
+      }`)
+      expect(result.errors).to.not.exist
+      expect(result.data.used.taskStatuses.map(s => s.name)).to.deep.equal(['To do', 'In progress', 'Review', 'Complete'])
+      expect(result.data.unused.taskStatuses).to.deep.equal([])
+      expect(await columns(boardC.id)).to.have.length(0)
+    })
+  })
+
   describe('moveTask', () => {
     it('lets any group member move a task, and completes it in a done column', async () => {
       const post = await newTask(steward.id)
@@ -956,6 +1080,81 @@ describe('tasks', () => {
         expect(text).to.include('left join "users" as "post_creators" on "posts"."user_id" = "post_creators"."id"')
         expect(text).to.not.include('from "users" where "name" ilike')
       })
+    })
+  })
+
+  describe('due date filter', () => {
+    // A task's due date is its end time. hasDueDate true keeps the tasks with one, false those
+    // without, and leaving it out keeps both, on the board and in the posts lists
+    let board, column, viewer
+    const day = 24 * 60 * 60 * 1000
+
+    const asViewer = async document => {
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: viewer.id, destroy: () => {} }
+      req.user = viewer
+      const { executionResult } = await createRequestHandler().inject({ document, serverContext: { req, res: factories.mock.response() } })
+      expect(executionResult.errors).to.not.exist
+      return executionResult.data
+    }
+    const arg = hasDueDate => hasDueDate === undefined ? '' : `hasDueDate: ${hasDueDate}`
+
+    before(async () => {
+      board = await factories.group().save()
+      await assignAdministrator(steward, board)
+      viewer = await factories.user().save()
+      await viewer.joinGroup(board)
+      column = (await TaskStatus.ensureForGroup(board.id))[0]
+      for (const [title, endTime] of [['due soon', Date.now() + day], ['no date', null], ['due later', Date.now() + 3 * day], ['also no date', null]]) {
+        await newTask(steward.id, { title, groupIds: [board.id], endTime })
+      }
+      // Not a task: a task list (types: task) leaves it out whatever the due date filter
+      await createPost(steward.id, { type: 'discussion', title: 'a discussion', groupIds: [board.id] })
+    })
+
+    it('filters a column\'s tasks and their count', async () => {
+      const read = async hasDueDate => {
+        const a = arg(hasDueDate)
+        const data = await asViewer(`{ group(id: "${board.id}") { taskStatus(id: "${column.id}") {
+          tasksTotal${a ? `(${a})` : ''} tasks${a ? `(${a})` : ''} { title }
+          firstPage: tasks(first: 1, offset: 1${a ? `, ${a}` : ''}) { title }
+        } } }`)
+        const { tasksTotal, tasks, firstPage } = data.group.taskStatus
+        return { total: tasksTotal, titles: tasks.map(t => t.title), second: firstPage.map(t => t.title) }
+      }
+      expect(await read(true)).to.deep.equal({ total: 2, titles: ['due soon', 'due later'], second: ['due later'] })
+      expect(await read(false)).to.deep.equal({ total: 2, titles: ['no date', 'also no date'], second: ['also no date'] })
+      expect(await read(undefined)).to.deep.equal({ total: 4, titles: ['due soon', 'no date', 'due later', 'also no date'], second: ['no date'] })
+      expect(await read(null)).to.deep.equal({ total: 4, titles: ['due soon', 'no date', 'due later', 'also no date'], second: ['no date'] })
+    })
+
+    it('filters the posts lists used for task lists, with matching totals', async () => {
+      const titles = items => items.map(p => p.title).sort()
+      for (const [hasDueDate, expected] of [
+        [true, ['due later', 'due soon']],
+        [false, ['also no date', 'no date']],
+        [undefined, ['also no date', 'due later', 'due soon', 'no date']]
+      ]) {
+        const a = arg(hasDueDate)
+        const data = await asViewer(`{
+          group(id: "${board.id}") {
+            posts(types: ["task"], first: 1${a ? `, ${a}` : ''}) { total hasMore items { title } }
+            all: posts(types: ["task"], first: 10${a ? `, ${a}` : ''}) { total items { title } }
+            viewPosts(types: ["task"], first: 10${a ? `, ${a}` : ''}) { total items { title } }
+          }
+          posts(context: "all", groupSlugs: ["${board.get('slug')}"], types: ["task"], first: 10${a ? `, ${a}` : ''}) { total items { title } }
+        }`)
+        expect(data.group.posts.total).to.equal(expected.length)
+        expect(data.group.posts.hasMore).to.equal(expected.length > 1)
+        expect(titles(data.group.all.items)).to.deep.equal(expected)
+        expect(data.group.viewPosts.total).to.equal(expected.length)
+        expect(titles(data.group.viewPosts.items)).to.deep.equal(expected)
+        expect(data.posts.total).to.equal(expected.length)
+        expect(titles(data.posts.items)).to.deep.equal(expected)
+      }
     })
   })
 

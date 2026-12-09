@@ -38,6 +38,66 @@ describe('StreamViewControls', () => {
     expect(screen.getByRole('button', { name: 'Hide complete posts, show only active ones' })).toBeInTheDocument()
   })
 
+  describe('due date filter', () => {
+    it('offers tasks with a due date, without one, or both, on the board and in a list', async () => {
+      for (const viewMode of ['kanban', 'list']) {
+        const changeDueDateFilter = jest.fn()
+        const { unmount } = renderControls({ viewMode, changeDueDateFilter })
+        // Both by default: the pill's short label, with the full choice for screen readers
+        expect(screen.getByText('Any due date')).toBeInTheDocument()
+        expect(screen.getByText('Both')).toHaveClass('sr-only')
+        await userEvent.click(screen.getByText('Any due date'))
+        await userEvent.click(screen.getByText('Show tasks with due dates'))
+        expect(changeDueDateFilter).toHaveBeenLastCalledWith('with')
+        await userEvent.click(screen.getByText('Any due date'))
+        await userEvent.click(screen.getByText('Show tasks without due dates'))
+        expect(changeDueDateFilter).toHaveBeenLastCalledWith('without')
+        unmount()
+      }
+    })
+
+    it('shows the current choice', async () => {
+      const changeDueDateFilter = jest.fn()
+      const { rerender } = renderControls({ viewMode: 'kanban', changeDueDateFilter, dueDateFilter: 'with' })
+      expect(screen.getByText('With due date')).toBeInTheDocument()
+      expect(screen.getByText('Show tasks with due dates')).toHaveClass('sr-only')
+      rerender(
+        <StreamViewControls view='tasks' context='groups' viewMode='kanban' allowKanban changeView={jest.fn()} changeSearch={jest.fn()} changeDueDateFilter={changeDueDateFilter} dueDateFilter='without' />
+      )
+      expect(screen.getByText('No due date')).toBeInTheDocument()
+      await userEvent.click(screen.getByText('No due date'))
+      await userEvent.click(screen.getByText('Both'))
+      expect(changeDueDateFilter).toHaveBeenLastCalledWith(undefined)
+    })
+
+    it('is not offered outside task views', () => {
+      renderControls({ view: 'all', viewMode: 'cards' })
+      expect(screen.queryByText('Any due date')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('child groups toggle', () => {
+    const childToggle = () => screen.queryByRole('button', { name: 'Hide posts from child groups and spaces you are a member of' })
+
+    it('is shown on a group\'s board and in its lists', () => {
+      for (const viewMode of ['kanban', 'list']) {
+        const { unmount } = renderControls({ viewMode, childPostInclusion: 'yes' })
+        expect(childToggle()).toBeInTheDocument()
+        unmount()
+      }
+    })
+
+    it('is hidden when asked, as in a space\'s task views', () => {
+      for (const viewMode of ['kanban', 'list']) {
+        const { unmount } = renderControls({ viewMode, childPostInclusion: 'yes', hideChildPostToggle: true })
+        expect(childToggle()).not.toBeInTheDocument()
+        // The other controls stay
+        expect(screen.getByRole('button', { name: 'Search posts' })).toBeInTheDocument()
+        unmount()
+      }
+    })
+  })
+
   it('hides the completed-posts filter on the kanban board, which has its own done columns', () => {
     renderControls({ viewMode: 'kanban' })
     expect(screen.queryByRole('button', { name: 'Hide complete posts, show only active ones' })).not.toBeInTheDocument()

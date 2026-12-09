@@ -21,6 +21,7 @@ const memberPostsQuery =
   $groupSlugs: [String],
   $id: ID,
   $interactedWithBy: [ID],
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $mentionsOf: [ID],
   $offset: Int,

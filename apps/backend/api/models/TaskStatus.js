@@ -1,4 +1,4 @@
-import { addPostSearch } from '../services/Search/util'
+import { addDueDateFilter, addPostSearch } from '../services/Search/util'
 
 /**
  * A column on a group's (or space's) Tasks board. The name is free text; the category
@@ -67,8 +67,9 @@ module.exports = bookshelf.Model.extend({
    * Narrows a posts query to the active tasks in one column, in board order.
    * Uses subqueries rather than joins so it composes with the post visibility filter.
    * search keeps the tasks whose title, details or creator's name contain it, with the stream's search.
+   * hasDueDate keeps the tasks with (true) or without (false) a due date, as the stream's filter does.
    */
-  tasksQuery: function (q, statusId, { assigneeId, ordered = true, search } = {}) {
+  tasksQuery: function (q, statusId, { assigneeId, hasDueDate, ordered = true, search } = {}) {
     q.where('posts.active', true)
     q.whereIn('posts.id', bookshelf.knex('groups_posts').where('task_status_id', statusId).select('post_id'))
     if (assigneeId) {
@@ -81,6 +82,7 @@ module.exports = bookshelf.Model.extend({
     // name matches)`, which made Postgres run the text match over every post in the database
     // before narrowing to this column (about 4.5 s a query with 600,000 posts)
     addPostSearch(q, search)
+    addDueDateFilter(q, hasDueDate)
     if (ordered) {
       q.orderByRaw('(select gp.task_position from groups_posts gp where gp.post_id = posts.id and gp.task_status_id = ?) asc nulls last', [statusId])
       q.orderBy('posts.id', 'asc')

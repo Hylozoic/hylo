@@ -167,6 +167,76 @@ describe('PostEditor', () => {
     })
   })
 
+  describe('choosing a new task\'s column on each board', () => {
+    const boards = {
+      1: [{ id: '10', name: 'To do', category: 'todo', order: 0 }, { id: '11', name: 'Doing', category: 'active', order: 1 }],
+      2: [{ id: '20', name: 'Backlog', category: 'todo', order: 0 }, { id: '21', name: 'This week', category: 'active', order: 1 }],
+      3: []
+    }
+    const groups = [{ id: '1', name: 'Test Group' }, { id: '2', name: 'Kitchen' }, { id: '3', name: 'No board yet' }]
+
+    beforeEach(() => {
+      mockGraphqlServer.use(
+        graphql.query('FetchExistingTaskStatuses', ({ variables }) =>
+          HttpResponse.json({ data: { group: { id: variables.id, taskStatuses: boards[variables.id] || [] } } }))
+      )
+    })
+
+    afterEach(() => {
+      require('react-router-dom').useLocation.mockReturnValue({ pathname: '', search: '' })
+    })
+
+    it('offers a column for each group whose board has columns, and starts the task there', async () => {
+      const ref = React.createRef()
+      render(
+        <PostEditor {...baseProps} ref={ref} post={{ type: 'task', title: 'Sow seeds', groups }} />,
+        { wrapper: testProviders() }
+      )
+      await waitFor(() => expect(screen.getAllByTestId('task-column-select-row')).toHaveLength(2))
+      expect(screen.queryByText('No board yet', { selector: '[data-testid="task-column-select-row"] *' })).not.toBeInTheDocument()
+
+      createPost.mockClear()
+      await act(async () => { ref.current.submit() })
+      await waitFor(() => expect(createPost).toHaveBeenCalled())
+      expect(createPost.mock.calls[0][0].taskPlacements).toEqual([
+        { groupId: '1', taskStatusId: '10' },
+        { groupId: '2', taskStatusId: '20' }
+      ])
+    })
+
+    it('starts on the column the editor was opened from', async () => {
+      require('react-router-dom').useLocation.mockReturnValue({ pathname: '/', search: '?create=post&newPostType=task&newTaskStatusId=21' })
+      const ref = React.createRef()
+      render(
+        <PostEditor {...baseProps} ref={ref} post={{ type: 'task', title: 'Sow seeds', groups: groups.slice(0, 2) }} />,
+        { wrapper: testProviders() }
+      )
+      await waitFor(() => expect(screen.getAllByTestId('task-column-select-row')).toHaveLength(2))
+      await waitFor(() => expect(screen.getAllByRole('combobox').map(c => c.textContent)).toEqual(expect.arrayContaining(['To do', 'This week'])))
+
+      createPost.mockClear()
+      await act(async () => { ref.current.submit() })
+      await waitFor(() => expect(createPost).toHaveBeenCalled())
+      expect(createPost.mock.calls[0][0].taskPlacements).toEqual([
+        { groupId: '1', taskStatusId: '10' },
+        { groupId: '2', taskStatusId: '21' }
+      ])
+    })
+
+    it('is not offered for other post types', async () => {
+      renderComponent({ post: { type: 'discussion', title: 'Hello', groups } })
+      await screen.findByText('Title')
+      expect(screen.queryByTestId('task-column-select-row')).not.toBeInTheDocument()
+    })
+
+    it('is not offered when editing a task, whose columns the status menu changes', async () => {
+      jest.spyOn(require('react-router-dom'), 'useParams').mockReturnValue({ groupSlug: 'test-group', postId: '1' })
+      render(<PostEditor {...baseProps} editing />, { wrapper: testProviders({ postType: 'task', postAttrs: { groups: ['1'] } }) })
+      await waitFor(() => expect(screen.getByDisplayValue('Test Post')).toBeInTheDocument())
+      expect(screen.queryByTestId('task-column-select-row')).not.toBeInTheDocument()
+    })
+  })
+
   describe('duplicating a post', () => {
     afterEach(() => {
       require('react-router-dom').useLocation.mockReturnValue({ pathname: '', search: '' })

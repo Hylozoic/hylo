@@ -475,6 +475,8 @@ type Query {
     forCollection: ID,
     # Only return posts from this set of groups by group URL slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # true = Only return posts that have been marked fulfilled/complete, false = only return posts not marked fulfilled/complete
     isFulfilled: Boolean,
     # Return posts that these users have reacted to or commented on
@@ -1363,6 +1365,8 @@ type Group {
     forCollection: ID,
     # Load only posts from this set of groups by group slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # Only return posts that are marked as an announcement
     isAnnouncement: Boolean,
     # Only return posts that are either completed/fulfilled (true) or not (false)
@@ -1409,7 +1413,8 @@ type Group {
   # One column of this Group's or Space's Tasks board, for loading more of its tasks. Null when the column is on another board
   taskStatus(id: ID): TaskStatus
   # The columns of this Group's or Space's Tasks board, in board order. The default columns are created the first time a member asks for them
-  taskStatuses: [TaskStatus]
+  # existingOnly: only the columns the board already has, so a board nobody has used stays empty (no default columns are created)
+  taskStatuses(existingOnly: Boolean): [TaskStatus]
 
   tracks(
     # Only return tracks whose name starts with the autocomplete string
@@ -1466,6 +1471,8 @@ type Group {
     forCollection: ID,
     # Load only posts from this set of groups by group slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # Only return posts that are either completed/fulfilled (true) or not (false)
     isFulfilled: Boolean,
     # Start loading posts at this index
@@ -2517,6 +2524,8 @@ type Person {
     forCollection: ID,
     # Load only posts from this set of groups by group slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # Only return posts that are either completed/fulfilled (true) or not (false)
     isFulfilled: Boolean,
     # Return posts that these users have reacted to or commented on
@@ -2986,10 +2995,11 @@ type TaskStatus {
   # Position of the column on the board, starting at 0
   order: Int
   # The tasks in this column that the viewer can see, in board order (top first). Empty unless the viewer is a member of the board's group.
-  # assigneeId limits them to tasks that person is on; search to tasks whose title, details or creator's name contain it
-  tasks(assigneeId: ID, first: Int, offset: Int, search: String): [Post]
-  # How many tasks are in this column (that the viewer can see), with the same assigneeId and search as tasks. 0 unless the viewer is a member of the board's group
-  tasksTotal(assigneeId: ID, search: String): Int
+  # assigneeId limits them to tasks that person is on; hasDueDate to tasks with (true) or without (false) a due date;
+  # search to tasks whose title, details or creator's name contain it
+  tasks(assigneeId: ID, first: Int, hasDueDate: Boolean, offset: Int, search: String): [Post]
+  # How many tasks are in this column (that the viewer can see), with the same assigneeId, hasDueDate and search as tasks. 0 unless the viewer is a member of the board's group
+  tasksTotal(assigneeId: ID, hasDueDate: Boolean, search: String): Int
 }
 
 # A Topic object represnts a tag on a post
@@ -5408,6 +5418,10 @@ input PostInput {
   quorum: Int
   # When this post "starts". Used for events, resources, projects, requests and offers right now
   startTime: Date
+  # Tasks only, on create: the column to start in on each board, one per group (of the post's groups the creator is a member of).
+  # A 'done' column completes the task, and its other boards then use a 'done' column. Boards without a choice (or whose choice
+  # isn't 'done' when another is) get their first column that isn't 'done', or their first 'done' column when the task is done
+  taskPlacements: [TaskPlacementInput]
   # Tasks only, on create: the column to start in, on that column's own board. On the task's other boards it goes to
   # the first 'done' column when this column is a 'done' one, otherwise to the first column that isn't 'done'
   taskStatusId: ID
@@ -5488,6 +5502,12 @@ input SavedSearchInput {
   topicIds: [ID]
   # The user creating the search
   userId: ID
+}
+
+# The column a new task starts in on one group's board
+input TaskPlacementInput {
+  groupId: ID
+  taskStatusId: ID
 }
 
 # A column for a new task board

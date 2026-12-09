@@ -64,7 +64,7 @@ const columnsFromResult = result =>
  * straight away; it reloads from the server after a failed change and whenever a post
  * opened over the board is closed (its status may have been changed there).
  */
-export default function TaskBoard ({ group, routeParams, currentUser, canManageColumns, search }) {
+export default function TaskBoard ({ group, routeParams, currentUser, canManageColumns, hasDueDate, search }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   const navigate = useNavigate()
@@ -81,8 +81,10 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
   const dragStart = useRef(null)
   const loadSeq = useRef(0)
   const searchTerm = (search || '').trim()
-  // With "My tasks" on or a search, the cards shown are only part of each column
-  const filtered = mineOnly || !!searchTerm
+  // true or false: only tasks with or without a due date (the due date filter); undefined: both
+  const dueDateFilter = typeof hasDueDate === 'boolean' ? hasDueDate : undefined
+  // With "My tasks" on, a search or the due date filter, the cards shown are only part of each column
+  const filtered = mineOnly || !!searchTerm || dueDateFilter !== undefined
 
   const loading = useRef(false)
   const load = useCallback(async () => {
@@ -90,7 +92,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     const seq = ++loadSeq.current
     loading.current = true
     try {
-      const result = await dispatch(fetchTaskBoard(groupId, { assigneeId: mineOnly ? currentUser?.id : null, search: searchTerm }))
+      const result = await dispatch(fetchTaskBoard(groupId, { assigneeId: mineOnly ? currentUser?.id : null, hasDueDate: dueDateFilter, search: searchTerm }))
       if (seq !== loadSeq.current) return
       if (result?.error) throw new Error('board failed to load')
       setColumns(columnsFromResult(result))
@@ -103,7 +105,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
         setFiltering(false)
       }
     }
-  }, [dispatch, groupId, mineOnly, currentUser?.id, searchTerm])
+  }, [dispatch, groupId, mineOnly, currentUser?.id, dueDateFilter, searchTerm])
 
   const shown = useRef(false)
   shown.current = !!columns
@@ -182,7 +184,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
         postId: taskId,
         groupId,
         taskStatusId: columnId,
-        // With "My tasks" on or a search, the cards shown are only part of the column, so
+        // With "My tasks" on, a search or the due date filter, the cards shown are only part of the column, so
         // their positions say nothing about the whole column: the task goes to the bottom.
         index: filtered ? undefined : index
       }))
@@ -373,6 +375,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
         taskStatusId: column.id,
         offset: columnPageOffset(column),
         assigneeId: mineOnly ? currentUser?.id : null,
+        hasDueDate: dueDateFilter,
         search: searchTerm
       }))
       const page = result?.payload?.data?.group?.taskStatus
@@ -381,7 +384,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     } catch (e) {
       load()
     }
-  }, [dispatch, groupId, mineOnly, currentUser?.id, searchTerm, load])
+  }, [dispatch, groupId, mineOnly, currentUser?.id, dueDateFilter, searchTerm, load])
 
   const handleRename = useCallback(async (column, name) => {
     setColumns(current => current.map(c => c.id === column.id ? { ...c, name } : c))
