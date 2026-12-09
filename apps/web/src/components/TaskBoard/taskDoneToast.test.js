@@ -1,6 +1,6 @@
 import { toast } from 'sonner'
-import { MOVE_TASK, FETCH_TASK_PLACEMENTS } from 'store/constants'
-import { restoreTaskPlacements, showTaskDoneToast } from './taskDoneToast'
+import { UNDO_TASK_DONE } from 'store/constants'
+import { showTaskDoneToast, undoTaskDoneChange } from './taskDoneToast'
 
 jest.mock('sonner', () => ({
   ...jest.requireActual('sonner'),
@@ -9,9 +9,12 @@ jest.mock('sonner', () => ({
 
 const t = (key, values) => key.replace('{{title}}', values?.title)
 
-describe('showTaskDoneToast', () => {
-  afterEach(() => toast.mockClear())
+afterEach(() => {
+  toast.mockClear()
+  toast.error.mockClear()
+})
 
+describe('showTaskDoneToast', () => {
   it('says the task is done, with Undo, one toast per task', () => {
     const onUndo = jest.fn()
     showTaskDoneToast({ t, task: { id: '7', title: 'Weed' }, done: true, onUndo })
@@ -24,34 +27,21 @@ describe('showTaskDoneToast', () => {
   })
 })
 
-describe('restoreTaskPlacements', () => {
-  it('moves the task back to each column it was in: the top of a done column, the bottom of others', async () => {
-    const actions = []
-    const dispatch = jest.fn(async action => { actions.push(action); return {} })
-    const restored = await restoreTaskPlacements(dispatch, '7', [
-      { groupId: '1', taskStatusId: '10', statusCategory: 'active' },
-      { groupId: '2', taskStatusId: '20', statusCategory: 'done' },
-      { groupId: '3', taskStatusId: null }
-    ])
-    expect(restored).toBe(true)
-    const moves = actions.filter(a => a.type === MOVE_TASK).map(a => a.graphql.variables)
-    expect(moves).toEqual([
-      { postId: '7', groupId: '1', taskStatusId: '10', index: undefined },
-      { postId: '7', groupId: '2', taskStatusId: '20', index: 0 }
-    ])
-    expect(actions[actions.length - 1].type).toBe(FETCH_TASK_PLACEMENTS)
+describe('undoTaskDoneChange', () => {
+  it('asks the server to undo the change, sending only the task', async () => {
+    const dispatch = jest.fn(async () => ({}))
+    expect(await undoTaskDoneChange({ dispatch, t, postId: '7' })).toBe(true)
+    const [[action]] = dispatch.mock.calls
+    expect(action.type).toBe(UNDO_TASK_DONE)
+    expect(action.graphql.variables).toEqual({ postId: '7' })
+    expect(action.meta).toEqual({ postId: '7', extractModel: 'Post' })
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
-  it('carries on past a board that refuses, and says when none took the move', async () => {
-    const dispatch = jest.fn(async action => {
-      if (action.type === MOVE_TASK) throw new Error('not a member')
-      return {}
-    })
-    expect(await restoreTaskPlacements(dispatch, '7', [
-      { groupId: '1', taskStatusId: '10', statusCategory: 'todo' },
-      { groupId: '2', taskStatusId: '20', statusCategory: 'todo' }
-    ])).toBe(false)
-    expect(dispatch.mock.calls.filter(([a]) => a.type === MOVE_TASK)).toHaveLength(2)
-    expect(await restoreTaskPlacements(jest.fn(async () => ({})), '7', [])).toBe(false)
+  it('says so when the server refuses, whether the action rejects or resolves with an error', async () => {
+    expect(await undoTaskDoneChange({ dispatch: jest.fn(async () => { throw new Error('too late') }), t, postId: '7' })).toBe(false)
+    expect(await undoTaskDoneChange({ dispatch: jest.fn(async () => ({ error: true })), t, postId: '7' })).toBe(false)
+    expect(toast.error).toHaveBeenCalledTimes(2)
+    expect(toast.error).toHaveBeenCalledWith('This change can no longer be undone')
   })
 })

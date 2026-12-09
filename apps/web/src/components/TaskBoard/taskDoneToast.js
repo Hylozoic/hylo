@@ -1,5 +1,5 @@
 import { toast } from 'sonner'
-import { fetchTaskPlacements, moveTask } from 'store/actions/taskActions'
+import { undoTaskDone } from 'store/actions/taskActions'
 
 /**
  * The notice shown when a task is completed or reopened, with an Undo button.
@@ -17,27 +17,17 @@ export function showTaskDoneToast ({ t, task, done, onUndo }) {
 }
 
 /**
- * Undo for a change made outside the board (the post's complete switch or its status menu):
- * moves the task back to the columns it was in before, on every board this person can move it
- * on. Moving into a done column completes it again and out of one reopens it; a task going back
- * to a done column goes to its top, as completing does, and otherwise to the bottom.
- * Returns whether any board took the move back.
+ * The toast's Undo: the server reverses the change, putting the task back in the column and
+ * place it had on every board it is on (including boards this person can't see). Says so when
+ * it can't, because the task has changed since or it's too late. Returns whether it was undone.
  */
-export async function restoreTaskPlacements (dispatch, postId, placements) {
-  let restored = false
-  for (const placement of (placements || []).filter(p => p.taskStatusId)) {
-    try {
-      const result = await dispatch(moveTask({
-        postId,
-        groupId: placement.groupId,
-        taskStatusId: placement.taskStatusId,
-        index: placement.statusCategory === 'done' ? 0 : undefined
-      }))
-      if (!result?.error) restored = true
-    } catch (e) {
-      // A board this person can't move the task on keeps the column the server gave it
-    }
+export async function undoTaskDoneChange ({ dispatch, t, postId }) {
+  try {
+    const result = await dispatch(undoTaskDone(postId))
+    if (result?.error) throw new Error('undo failed')
+    return true
+  } catch (e) {
+    toast.error(t('This change can no longer be undone'))
+    return false
   }
-  dispatch(fetchTaskPlacements(postId))
-  return restored
 }

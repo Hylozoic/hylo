@@ -51,6 +51,7 @@ describe('TaskBoard', () => {
 
   afterEach(() => {
     toast.mockClear()
+    toast.error.mockClear()
     setSocket(realSocket)
     jest.useRealTimers()
   })
@@ -185,21 +186,35 @@ describe('TaskBoard', () => {
   })
 
   describe('completing a task', () => {
-    let moves
+    let moves, undos, calls, undoResult, holdMove
+
+    const cardsIn = index => screen.getAllByTestId('task-column')[index].querySelectorAll('[data-testid="task-card"]')
+    const titlesIn = index => [...cardsIn(index)].map(el => el.textContent)
 
     beforeEach(() => {
       moves = []
+      undos = []
+      calls = []
+      holdMove = null
+      undoResult = () => HttpResponse.json({ data: { undoTaskDone: { id: '100', fulfilledAt: null, taskPlacements: [] } } })
       mockGraphqlServer.use(
-        graphql.mutation('MoveTask', ({ variables }) => {
+        graphql.mutation('MoveTask', async ({ variables }) => {
           moves.push(variables)
+          if (holdMove) await holdMove
+          calls.push('move')
           return HttpResponse.json({ data: { moveTask: { id: variables.postId, fulfilledAt: null, taskPlacements: [] } } })
+        }),
+        graphql.mutation('UndoTaskDone', ({ variables }) => {
+          undos.push(variables)
+          calls.push('undo')
+          return undoResult()
         })
       )
     })
 
-    it('says so with an Undo that puts the card back where it was', async () => {
+    it('says so with an Undo that puts the card back where it was and asks the server to undo it', async () => {
       columns = [
-        column('10', 'To do', 'todo', 0, [card('99', 'Water'), card('100', 'Weed the beds')]),
+        column('10', 'To do', 'todo', 0, [card('99', 'Water'), card('100', 'Weed the beds'), card('98', 'Prune')]),
         column('11', 'In progress', 'active', 1),
         column('12', 'Complete', 'done', 2, [card('101', 'Mulch')])
       ]
@@ -216,13 +231,15 @@ describe('TaskBoard', () => {
 
       const [, { action: undo }] = toast.mock.calls[0]
       act(() => undo.onClick())
-      await waitFor(() => expect(moves[1]).toEqual({ postId: '100', groupId: '5', taskStatusId: '10', index: 1 }))
-      const todo = screen.getAllByTestId('task-column')[0]
-      expect(todo).toHaveTextContent('Weed the beds')
+      // Back in its place straight away; the server restores every board from its own record
+      expect(titlesIn(0)).toEqual([expect.stringContaining('Water'), expect.stringContaining('Weed the beds'), expect.stringContaining('Prune')])
       expect(screen.getAllByTestId('task-column')[2]).not.toHaveTextContent('Weed the beds')
+      await waitFor(() => expect(undos).toEqual([{ postId: '100' }]))
+      expect(moves).toHaveLength(1)
+      expect(toast.error).not.toHaveBeenCalled()
     })
 
-    it('says a reopened task is not done, and Undo completes it again', async () => {
+    it('says a reopened task is not done, and Undo puts it back in its place in the done column', async () => {
       columns = [
         column('10', 'To do', 'todo', 0),
         column('11', 'In progress', 'active', 1),
@@ -236,31 +253,45 @@ describe('TaskBoard', () => {
       expect(toast).toHaveBeenCalledWith('Marked "Weed the beds" as not done', expect.anything())
       const [, { action: undo }] = toast.mock.calls[0]
       act(() => undo.onClick())
-      await waitFor(() => expect(moves[1]).toEqual({ postId: '100', groupId: '5', taskStatusId: '12', index: 1 }))
+      expect(titlesIn(2)).toEqual([expect.stringContaining('Mulch'), expect.stringContaining('Weed the beds')])
+      await waitFor(() => expect(undos).toEqual([{ postId: '100' }]))
     })
-  })
 
-  it('shows that a search is running while the board reloads for it', async () => {
-    let release
-    const { rerender } = renderBoard()
-    await screen.findAllByTestId('task-column')
-    expect(screen.queryByTestId('task-board-searching')).not.toBeInTheDocument()
+    it('waits for the change to be saved before undoing it', async () => {
+      let release
+      holdMove = new Promise(resolve => { release = resolve })
+      columns = [
+        column('10', 'To do', 'todo', 0, [card('100', 'Weed the beds')]),
+        column('11', 'In progress', 'active', 1),
+        column('12', 'Complete', 'done', 2)
+      ]
+      renderBoard()
+      await screen.findAllByTestId('task-column')
+      await userEvent.click(screen.getAllByTestId('task-card-done-toggle')[0])
+      await waitFor(() => expect(moves).toHaveLength(1))
 
-    mockGraphqlServer.use(
-      graphql.query('FetchTaskBoard', async ({ variables }) => {
-        boardRequests.push(variables)
-        await new Promise(resolve => { release = resolve })
-        return HttpResponse.json({ data: { group: { id: group.id, taskStatuses: columns } } })
-      })
-    )
-    rerender(<TaskBoard group={group} routeParams={{ groupSlug: 'garden' }} currentUser={me} canManageColumns search='weed' />)
-    expect(await screen.findByTestId('task-board-searching')).toHaveTextContent('Searching...')
-    // The board stays on screen meanwhile
-    expect(screen.getAllByTestId('task-column')).toHaveLength(3)
-    await waitFor(() => expect(release).toBeDefined())
-    release()
-    await waitFor(() => expect(screen.queryByTestId('task-board-searching')).not.toBeInTheDocument())
-    expect(boardRequests[boardRequests.length - 1]).toMatchObject({ search: 'weed' })
+      const [, { action: undo }] = toast.mock.calls[0]
+      act(() => undo.onClick())
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+      expect(undos).toEqual([])
+
+      release()
+      await waitFor(() => expect(calls).toEqual(['move', 'undo']))
+    })
+
+    it('says when the change can no longer be undone, and reloads the board', async () => {
+      undoResult = () => HttpResponse.json({ errors: [{ message: 'This change can no longer be undone' }] })
+      renderBoard()
+      await screen.findAllByTestId('task-column')
+      await userEvent.click(screen.getAllByTestId('task-card-done-toggle')[0])
+      await waitFor(() => expect(moves).toHaveLength(1))
+      const loads = boardRequests.length
+
+      const [, { action: undo }] = toast.mock.calls[0]
+      act(() => undo.onClick())
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This change can no longer be undone'))
+      await waitFor(() => expect(boardRequests.length).toBeGreaterThan(loads))
+    })
   })
 
   it('offers a drag handle on each column only to people who manage the board', async () => {

@@ -31,7 +31,7 @@ import { appendColumnPage, assignOnBoard, boardProgress, columnOfTask, columnPag
 import TaskBoardSkeleton from './TaskBoardSkeleton'
 import TaskColumn, { COLUMN_DROP_PREFIX, COLUMN_SORT_PREFIX } from './TaskColumn'
 import { TaskCardFace } from './TaskCard'
-import { showTaskDoneToast } from './taskDoneToast'
+import { showTaskDoneToast, undoTaskDoneChange } from './taskDoneToast'
 
 const MOUSE_ACTIVATION = { distance: 5 }
 const TOUCH_ACTIVATION = { delay: 180, tolerance: 8 }
@@ -172,7 +172,10 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     useSensor(TouchSensor, { activationConstraint: TOUCH_ACTIVATION })
   )
 
-  /** Saves a move that is already shown on screen; reloads the board if the server refuses it. */
+  /**
+   * Saves a move that is already shown on screen; reloads the board if the server refuses it.
+   * Resolves with whether it was saved.
+   */
   const saveMove = useCallback((taskId, columnId, index) => whileSaving(async () => {
     try {
       const result = await dispatch(moveTask({
@@ -184,8 +187,10 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
         index: filtered ? undefined : index
       }))
       if (result?.error) throw new Error('move failed')
+      return true
     } catch (e) {
       load()
+      return false
     }
   }), [dispatch, groupId, filtered, load, whileSaving])
 
@@ -201,19 +206,25 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
 
   /**
    * After a task is completed or reopened on the board, says so with an Undo that puts the card
-   * back where it was (column and place), which also reverses the completion.
+   * back where it was (column and place) straight away. The server reverses the change once
+   * `saved` (the move's save) is done, on this board and every other one the task is on; the
+   * board reloads if it can't.
    */
-  const announceDone = useCallback((task, done, from) => {
+  const announceDone = useCallback((task, done, from, saved) => {
     showTaskDoneToast({
       t,
       task,
       done,
       onUndo: () => {
         setColumns(current => moveTaskOnBoard(current, task.id, from.columnId, from.index))
-        saveMove(task.id, from.columnId, from.index)
+        whileSaving(async () => {
+          // A move the server refused has nothing to undo (and the board has reloaded)
+          if (!(await saved)) return
+          if (!(await undoTaskDoneChange({ dispatch, t, postId: task.id }))) load()
+        })
       }
     })
-  }, [saveMove, t])
+  }, [dispatch, load, t, whileSaving])
 
   const columnIdFromDrop = useCallback((over, current) => {
     if (!over) return null
@@ -291,13 +302,13 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
       reloadWhenIdle()
       return
     }
-    saveMove(taskId, end.columnId, end.index)
+    const saved = saveMove(taskId, end.columnId, end.index)
 
     // Moving a card into or out of a done column completes or reopens the task
     const isDoneColumn = id => start.columns.find(column => column.id === id)?.category === 'done'
     if (start.location && isDoneColumn(start.location.columnId) !== isDoneColumn(end.columnId)) {
       const task = columnOfTask(next, taskId)?.tasks.find(card => card.id === taskId)
-      announceDone(task || { id: taskId }, isDoneColumn(end.columnId), start.location)
+      announceDone(task || { id: taskId }, isDoneColumn(end.columnId), start.location, saved)
     }
   }, [columns, columnIdFromDrop, saveMove, saveColumnOrder, reloadWhenIdle, announceDone])
 
@@ -315,8 +326,8 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     const index = target.category === 'done' ? 0 : target.tasks.length
     const from = locateTask(columns, task.id)
     setColumns(moveTaskOnBoard(columns, task.id, target.id, index))
-    saveMove(task.id, target.id, index)
-    if (from) announceDone(task, target.category === 'done', from)
+    const saved = saveMove(task.id, target.id, index)
+    if (from) announceDone(task, target.category === 'done', from, saved)
   }, [columns, saveMove, announceDone])
 
   /** The plus on an unassigned card: puts the current user on the task straight away. */
