@@ -149,7 +149,8 @@ test('search on the board shows only the matching tasks', async ({ page }) => {
 
   const board = await openBoard(page)
   await page.getByRole('button', { name: 'Search posts' }).first().click()
-  const input = page.getByPlaceholder('Search posts')
+  // The board searches as you type; Enter searches straight away
+  const input = page.getByTestId('stream-search-input')
   await input.fill(word)
   await input.press('Enter')
   await expect(page).toHaveURL(new RegExp(`search=${word}`), uiTimeout)
