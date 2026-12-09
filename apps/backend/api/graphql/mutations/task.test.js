@@ -771,6 +771,26 @@ describe('tasks', () => {
       expect(await search('100%')).to.deep.equal({ total: 1, titles: ['100% done'] })
       expect((await search('   ')).total).to.equal(4)
       expect(await search('nothing like this')).to.deep.equal({ total: 0, titles: [] })
+      // Surrounding spaces don't count
+      expect(await search('  fence ')).to.deep.equal({ total: 2, titles: ['Paint the fence', 'Water plants'] })
+
+      // It is the stream's search: the creator is joined per post. Matching the creator with
+      // `user_id IN (users whose name matches)` made Postgres scan every post's text first
+      // (about 4.5 s a query with 600,000 posts, against 5 to 50 ms this way)
+      const sql = []
+      const record = q => sql.push(q.sql)
+      bookshelf.knex.on('query', record)
+      try {
+        await search('fence')
+      } finally {
+        bookshelf.knex.removeListener('query', record)
+      }
+      const columnQueries = sql.filter(text => text.includes('"task_status_id" = ?') && text.includes('ilike'))
+      expect(columnQueries).to.have.length(2)
+      columnQueries.forEach(text => {
+        expect(text).to.include('left join "users" as "post_creators" on "posts"."user_id" = "post_creators"."id"')
+        expect(text).to.not.include('from "users" where "name" ilike')
+      })
     })
   })
 
