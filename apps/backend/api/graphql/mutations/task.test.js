@@ -11,6 +11,7 @@ import {
   deleteTaskStatus,
   moveTask,
   unassignTask,
+  undoTaskDone,
   updateTaskStatus
 } from './task'
 import { pushTaskBoardUpdated } from '../../models/task/liveUpdates'
@@ -337,6 +338,170 @@ describe('tasks', () => {
       const post = await newTask(steward.id)
       await expect(fulfillPost(outsider.id, post.id)).to.be.rejectedWith(/permission/)
       expect((await Post.find(post.id)).get('fulfilled_at')).to.not.exist
+    })
+  })
+
+  describe('undoTaskDone', () => {
+    // A task on two boards, in the middle of a column on each, between two other tasks
+    let boardA, boardB, post
+
+    const columnOf = async (groupId, name) => columnNamed(groupId, name)
+    const boardState = async postId => (await placementsForPost(postId))
+      .map(p => ({ groupId: p.groupId, taskStatusId: p.taskStatusId, position: p.position }))
+    const statusChanges = async (postId, readerId) =>
+      (await bookshelf.knex('activities').where({ post_id: postId, reader_id: readerId }).orderBy('id'))
+        .filter(a => a.meta.reasons.includes('taskStatusChanged'))
+
+    before(async () => {
+      boardA = await factories.group().save()
+      boardB = await factories.group().save()
+      await assignAdministrator(steward, boardA)
+      await assignAdministrator(steward, boardB)
+      await member.joinGroup(boardA)
+      await member.joinGroup(boardB)
+    })
+
+    beforeEach(async () => {
+      const groupIds = [boardA.id, boardB.id]
+      const above = await newTask(steward.id, { title: 'above', groupIds })
+      post = await newTask(steward.id, { title: 'middle', groupIds })
+      const below = await newTask(steward.id, { title: 'below', groupIds })
+      // On A: In progress, between "above" and "below". On B: the top of To do
+      const doingA = await columnOf(boardA.id, 'In progress')
+      for (const task of [above, post, below]) {
+        await moveTask(steward.id, { postId: task.id, groupId: boardA.id, taskStatusId: doingA.id })
+      }
+      await moveTask(steward.id, { postId: post.id, groupId: boardA.id, taskStatusId: doingA.id, index: 1 })
+      await moveTask(steward.id, { postId: post.id, groupId: boardB.id, taskStatusId: (await columnOf(boardB.id, 'To do')).id, index: 0 })
+    })
+
+    it('puts a task completed on one board back in its column and place on every board', async () => {
+      const doingA = await columnOf(boardA.id, 'In progress')
+      const todoB = await columnOf(boardB.id, 'To do')
+      const before = await boardState(post.id)
+      const orderA = await columnOrder(doingA.id)
+      const orderB = await columnOrder(todoB.id)
+      expect(orderA.slice(-3)).to.deep.equal(['above', 'middle', 'below'])
+
+      // Dragged to the top of A's done column: it goes to the top of B's done column too
+      await moveTask(steward.id, { postId: post.id, groupId: boardA.id, taskStatusId: (await columnOf(boardA.id, 'Complete')).id, index: 0 })
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.exist
+      expect((await placementIn(post.id, boardB.id)).taskStatusId).to.equal(String((await columnOf(boardB.id, 'Complete')).id))
+
+      const result = await undoTaskDone(steward.id, { postId: post.id })
+      expect(result.get('fulfilled_at')).to.not.exist
+      expect(await boardState(post.id)).to.deep.equal(before)
+      expect(await columnOrder(doingA.id)).to.deep.equal(orderA)
+      expect(await columnOrder(todoB.id)).to.deep.equal(orderB)
+      expect(await eventTypes(post.id, boardB.id)).to.deep.equal(['created', 'completed', 'reopened'])
+
+      // The undo itself can't be undone
+      await expect(undoTaskDone(steward.id, { postId: post.id })).to.be.rejectedWith('This change can no longer be undone')
+    })
+
+    it('puts a task completed or reopened from the post back where it was, with its completion time', async () => {
+      const before = await boardState(post.id)
+      await fulfillPost(member.id, post.id)
+      await undoTaskDone(member.id, { postId: post.id })
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.not.exist
+      expect(await boardState(post.id)).to.deep.equal(before)
+
+      // Completed on A, second in its done column; reopened from the post, then undone
+      const doneA = await columnOf(boardA.id, 'Complete')
+      const doneB = await columnOf(boardB.id, 'Complete')
+      const other = await newTask(steward.id, { title: 'done first', groupIds: [boardA.id, boardB.id] })
+      await moveTask(steward.id, { postId: other.id, groupId: boardA.id, taskStatusId: doneA.id })
+      await moveTask(steward.id, { postId: post.id, groupId: boardA.id, taskStatusId: doneA.id, index: 1 })
+      const completedAt = (await Post.find(post.id)).get('fulfilled_at')
+      const done = await boardState(post.id)
+      const doneOrderB = await columnOrder(doneB.id)
+
+      await unfulfillPost(member.id, post.id)
+      await undoTaskDone(member.id, { postId: post.id })
+      expect((await Post.find(post.id)).get('fulfilled_at').getTime()).to.equal(completedAt.getTime())
+      expect(await boardState(post.id)).to.deep.equal(done)
+      expect(await columnOrder(doneB.id)).to.deep.equal(doneOrderB)
+    })
+
+    it('leaves a board where the task was moved since, bringing it in line with the done state', async () => {
+      const archive = await createTaskStatus(steward.id, { groupId: boardB.id, name: 'Archive', category: 'done' })
+      const before = await placementIn(post.id, boardA.id)
+      await moveTask(steward.id, { postId: post.id, groupId: boardA.id, taskStatusId: (await columnOf(boardA.id, 'Complete')).id })
+      // Someone files it in B's other done column
+      await moveTask(member.id, { postId: post.id, groupId: boardB.id, taskStatusId: archive.id })
+
+      await undoTaskDone(steward.id, { postId: post.id })
+      expect(await placementIn(post.id, boardA.id)).to.deep.equal(before)
+      // Not done any more, so it leaves the done column for the bottom of B's first column
+      const todoB = await columnOf(boardB.id, 'To do')
+      expect((await placementIn(post.id, boardB.id)).taskStatusId).to.equal(String(todoB.id))
+      expect((await columnOrder(todoB.id)).slice(-1)).to.deep.equal(['middle'])
+    })
+
+    it('falls back to the first column of the right kind when its old column was deleted', async () => {
+      const blocked = await createTaskStatus(steward.id, { groupId: boardA.id, name: 'Blocked' })
+      await moveTask(steward.id, { postId: post.id, groupId: boardA.id, taskStatusId: blocked.id })
+      const beforeB = await placementIn(post.id, boardB.id)
+      await fulfillPost(steward.id, post.id)
+      await deleteTaskStatus(steward.id, { id: blocked.id })
+
+      await undoTaskDone(steward.id, { postId: post.id })
+      const todoA = await columnOf(boardA.id, 'To do')
+      expect((await placementIn(post.id, boardA.id)).taskStatusId).to.equal(String(todoA.id))
+      expect((await columnOrder(todoA.id)).slice(-1)).to.deep.equal(['middle'])
+      expect(await placementIn(post.id, boardB.id)).to.deep.equal(beforeB)
+    })
+
+    it('only undoes the person\'s own latest change, within the undo window', async () => {
+      await fulfillPost(member.id, post.id)
+      await expect(undoTaskDone(outsider.id, { postId: post.id })).to.be.rejectedWith(/permission/)
+      await expect(undoTaskDone(steward.id, { postId: post.id })).to.be.rejectedWith('This change can no longer be undone')
+
+      // Eleven minutes later it's too late
+      await bookshelf.knex('task_events').where({ post_id: post.id, type: 'completed' })
+        .update({ created_at: new Date(Date.now() - 11 * 60 * 1000) })
+      await expect(undoTaskDone(member.id, { postId: post.id })).to.be.rejectedWith('This change can no longer be undone')
+      expect((await Post.find(post.id)).get('fulfilled_at')).to.exist
+
+      // Reopened by someone else since: there is nothing of this person's left to undo
+      await bookshelf.knex('task_events').where({ post_id: post.id }).update({ created_at: new Date() })
+      await unfulfillPost(steward.id, post.id)
+      await expect(undoTaskDone(member.id, { postId: post.id })).to.be.rejectedWith('This change can no longer be undone')
+    })
+
+    it('updates the notification the change sent instead of sending another', async () => {
+      const assignee = await factories.user().save()
+      await assignee.joinGroup(boardA)
+      await assignTask(steward.id, { postId: post.id, userId: assignee.id })
+      await moveTask(steward.id, { postId: post.id, groupId: boardA.id, taskStatusId: (await columnOf(boardA.id, 'Complete')).id })
+      const told = await statusChanges(post.id, assignee.id)
+      expect(told.map(a => a.meta.statusName)).to.deep.equal(['Complete'])
+
+      await undoTaskDone(steward.id, { postId: post.id })
+      const after = await statusChanges(post.id, assignee.id)
+      expect(after.map(a => a.id)).to.deep.equal(told.map(a => a.id))
+      expect(after[0].meta.statusName).to.equal('In progress')
+    })
+
+    it('returns the task with only the caller\'s own boards through GraphQL', async () => {
+      const onlyA = await factories.user().save()
+      await onlyA.joinGroup(boardA)
+      await fulfillPost(onlyA.id, post.id)
+
+      const req = factories.mock.request()
+      req.url = '/noo/graphql'
+      req.method = 'POST'
+      req.headers = { 'Content-Type': 'application/json' }
+      req.session = { userId: onlyA.id, destroy: () => {} }
+      req.user = onlyA
+      const { executionResult } = await createRequestHandler().inject({
+        document: `mutation { undoTaskDone(postId: "${post.id}") { id fulfilledAt taskPlacements { groupId taskStatusId } } }`,
+        serverContext: { req, res: factories.mock.response() }
+      })
+      expect(executionResult.errors).to.not.exist
+      const { fulfilledAt, taskPlacements } = executionResult.data.undoTaskDone
+      expect(fulfilledAt).to.equal(null)
+      expect(taskPlacements).to.deep.equal([{ groupId: String(boardA.id), taskStatusId: String((await columnOf(boardA.id, 'In progress')).id) }])
     })
   })
 
@@ -875,7 +1040,7 @@ describe('tasks', () => {
       expect(await pushTaskBoardUpdated({ groupIds: [] })).to.deep.equal([])
     })
 
-    it('tells every board of a task when it is created, moved, assigned, edited, completed or deleted', async () => {
+    it('tells every board of a task when it is created, moved, assigned, edited, completed, undone or deleted', async () => {
       const boards = [`groups/${group.id}`, `groups/${otherGroup.id}`]
       const post = await newTask(steward.id, { groupIds: [group.id, otherGroup.id] })
       expect(pushed).to.have.members(boards)
@@ -887,6 +1052,7 @@ describe('tasks', () => {
         () => unassignTask(member.id, { postId: post.id }),
         () => updatePost(steward.id, { id: post.id, data: { title: 'renamed live', groupIds: [group.id, otherGroup.id] } }),
         () => fulfillPost(member.id, post.id),
+        () => undoTaskDone(member.id, { postId: post.id }),
         () => deletePost(steward.id, post.id)
       ]
       for (const [i, step] of steps.entries()) {

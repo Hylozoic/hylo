@@ -11,7 +11,7 @@ import { placementsForPost } from './placement'
  * Only the first move creates an activity (and so an email); later ones update it, so a person
  * gets at most one status email per task per window.
  */
-const STATUS_CHANGE_COLLAPSE_MINUTES = 10
+export const STATUS_CHANGE_COLLAPSE_MINUTES = 10
 
 /** Due reminders go out from this hour of the day, in the task's time zone. */
 const DUE_REMINDER_HOUR = 8

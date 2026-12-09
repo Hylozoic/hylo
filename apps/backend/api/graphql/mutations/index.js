@@ -134,6 +134,7 @@ export {
   deleteTaskStatus,
   moveTask,
   unassignTask,
+  undoTaskDone,
   updateTaskStatus
 } from './task'
 export { convertProjectToSpace } from './projectSpace'
