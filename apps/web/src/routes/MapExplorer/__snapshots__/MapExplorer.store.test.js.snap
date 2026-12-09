@@ -188,6 +188,7 @@ Object {
   $filter: String,
   $first: Int,
   $forCollection: ID,
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $offset: Int,
   $order: String,
@@ -217,6 +218,7 @@ posts: viewPosts(
   filter: $filter,
   first: $first,
   forCollection: $forCollection,
+  hasDueDate: $hasDueDate,
   isFulfilled: $isFulfilled,
   offset: $offset,
   order: $order,
@@ -460,6 +462,7 @@ Object {
   $filter: String,
   $first: Int,
   $forCollection: ID,
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $offset: Int,
   $order: String,
@@ -487,6 +490,7 @@ Object {
       filter: $filter,
       first: $first,
       forCollection: $forCollection,
+      hasDueDate: $hasDueDate,
       isFulfilled: $isFulfilled,
       offset: $offset,
       order: $order,
@@ -587,6 +591,7 @@ Object {
   $first: Int,
   $forCollection: ID,
   $groupSlugs: [String]
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $interactedWithBy: [ID],
   $mentionsOf: [ID]
@@ -613,6 +618,7 @@ Object {
       first: $first,
       forCollection: $forCollection,
       groupSlugs: $groupSlugs,
+      hasDueDate: $hasDueDate,
       isFulfilled: $isFulfilled,
       interactedWithBy: $interactedWithBy,
       mentionsOf: $mentionsOf
