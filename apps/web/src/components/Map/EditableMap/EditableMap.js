@@ -42,14 +42,15 @@ export default function EditableMap (props) {
         type: 'FeatureCollection',
         features: [parsedPolygon]
       }
-    } else if (parsedPolygon?.type === 'Polygon') {
+    } else if (parsedPolygon?.type === 'Polygon' || parsedPolygon?.type === 'MultiPolygon') {
+      const polygons = parsedPolygon.type === 'Polygon' ? [parsedPolygon.coordinates] : parsedPolygon.coordinates
       return {
         type: 'FeatureCollection',
-        features: [{
-          geometry: parsedPolygon,
+        features: (polygons || []).map(coordinates => ({
+          geometry: { type: 'Polygon', coordinates },
           properties: {},
           type: 'Feature'
-        }]
+        }))
       }
     } else {
       return emptyFeatures
@@ -72,7 +73,7 @@ export default function EditableMap (props) {
 
   useEffect(() => {
     if (lastDrawnRef.current && isEqual(features, lastDrawnRef.current)) return
-    const polygonCenter = !isEqual(features, emptyFeatures) ? centroid(features.features[0]).geometry.coordinates : null
+    const polygonCenter = !isEqual(features, emptyFeatures) ? centroid(features).geometry.coordinates : null
     const viewportLocation = polygonCenter?.length > 0
       ? {
           longitude: polygonCenter[0],

@@ -74,6 +74,32 @@ describe('Group', function () {
     expect(savedGroup.get('geo_shape').coordinates).to.deep.equal(polygon.coordinates)
   })
 
+  it('stores a FeatureCollection of polygons as a MultiPolygon', async function () {
+    const polygon = { type: 'Polygon', coordinates: [[[-72.7, 42.5], [-72.6, 42.5], [-72.6, 42.6], [-72.7, 42.5]]] }
+    const other = { type: 'Polygon', coordinates: [[[-72.9, 42.7], [-72.8, 42.7], [-72.8, 42.8], [-72.9, 42.7]]] }
+    const collection = {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', properties: { TOWN: 'CONWAY' }, geometry: polygon },
+        { type: 'Feature', properties: { TOWN: 'BUCKLAND' }, geometry: other }
+      ]
+    }
+    const user = await new User({ name: 'username', email: 'shaped2@foo.com', active: true }).save()
+    await Group.create(user.id, { name: 'my group', slug: 'shaped2', geo_shape: JSON.stringify(collection) })
+    const savedGroup = await Group.find('shaped2')
+    expect(savedGroup.get('geo_shape').type).to.equal('MultiPolygon')
+    expect(savedGroup.get('geo_shape').coordinates).to.deep.equal([polygon.coordinates, other.coordinates])
+  })
+
+  it('stores a clockwise GIS polygon', async function () {
+    const polygon = { type: 'Polygon', coordinates: [[[-72.7, 42.5], [-72.7, 42.6], [-72.6, 42.6], [-72.6, 42.5], [-72.7, 42.5]]] }
+    const user = await new User({ name: 'username', email: 'shaped3@foo.com', active: true }).save()
+    await Group.create(user.id, { name: 'my group', slug: 'shaped3', geo_shape: JSON.stringify(polygon) })
+    const savedGroup = await Group.find('shaped3')
+    expect(savedGroup.get('geo_shape').type).to.equal('Polygon')
+    expect(savedGroup.get('geo_shape').coordinates).to.deep.equal(polygon.coordinates)
+  })
+
   describe('notifyAboutCreate', function () {
     beforeEach(function () {
       mockify(Email, 'sendRawEmail', () => Promise.resolve(true))
