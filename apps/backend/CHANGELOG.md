@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [7.1.16] - 2026-12-12
+
+### Changed
+- Support larger and more complex GeoJSON for group boundaries.
+- Security fixes
+
 ## [7.1.15] - 2026-12-01
 
 ### Added
