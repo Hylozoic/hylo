@@ -1,6 +1,8 @@
 // Pure helpers for the kanban board's local state: an array of columns
 // ({ id, name, category, order, tasksTotal, tasks: [...] }) in board order.
 
+import { MAX_POST_TITLE_LENGTH } from 'util/constants'
+
 /** The column holding a task, or undefined. */
 export function columnOfTask (columns, taskId) {
   return columns.find(column => column.tasks.some(task => task.id === taskId))
@@ -101,6 +103,24 @@ export function assignOnBoard (columns, taskId, person) {
   })
 }
 
+/** Returns the columns with one task's assignees replaced by `items` (the server's list after a change). */
+export function setAssigneesOnBoard (columns, taskId, items) {
+  return columns.map(column => {
+    if (!column.tasks.some(task => task.id === taskId)) return column
+    return {
+      ...column,
+      tasks: column.tasks.map(task => task.id === taskId ? { ...task, members: { ...task.members, items } } : task)
+    }
+  })
+}
+
+/** Returns the columns with `person` taken off one task's assignees. */
+export function unassignOnBoard (columns, taskId, person) {
+  const task = columnOfTask(columns, taskId)?.tasks.find(card => card.id === taskId)
+  if (!task) return columns
+  return setAssigneesOnBoard(columns, taskId, (task.members?.items || []).filter(member => String(member.id) !== String(person.id)))
+}
+
 /** { done, total } across the board, counting tasks in "done" columns as done. */
 export function boardProgress (columns) {
   let done = 0
@@ -141,4 +161,28 @@ export function dueInfo (endTime, { done = false, now = new Date(), locale } = {
 /** A project space is a space that opens on its task board. */
 export function isProjectSpace (group) {
   return group?.type === 'space' && /(^|\/)tasks$/.test(group.homeRoute || '')
+}
+
+const ELLIPSIS = '...'
+
+/**
+ * Text too long for a post title, made into a new task's title and details: the title is as many
+ * whole words as fit with "..." after them (MAX_POST_TITLE_LENGTH in all), and the details carry on
+ * with "..." and the rest. A first word longer than the title can be is cut mid-word.
+ * Returns { title, details } (details as plain text), or { title } when the text fits.
+ */
+export function splitLongTaskTitle (text, max = MAX_POST_TITLE_LENGTH) {
+  const value = (text || '').trim()
+  if (value.length <= max) return { title: value }
+  const room = max - ELLIPSIS.length
+  let cut = room
+  // Ends on a whole word when the next character starts a new word or a space is found before it
+  if (!/\s/.test(value[room])) {
+    const lastSpace = value.lastIndexOf(' ', room)
+    if (lastSpace > 0) cut = lastSpace
+  }
+  return {
+    title: value.slice(0, cut).trimEnd() + ELLIPSIS,
+    details: ELLIPSIS + value.slice(cut).trimStart()
+  }
 }

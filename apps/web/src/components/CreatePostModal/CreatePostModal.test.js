@@ -6,10 +6,11 @@ import CreatePostModal from './CreatePostModal'
 
 jest.mock('components/PostEditor', () => {
   const React = require('react')
-  return React.forwardRef(function MockPostEditor ({ afterSave, onCancel }) {
+  return React.forwardRef(function MockPostEditor ({ afterSave, onCancel, onCarriedContentDeclined }) {
     return (
       <div>
         Post Editor
+        <button onClick={() => onCarriedContentDeclined()}>mock draft loaded</button>
         <button onClick={() => afterSave({ id: '9' })}>mock save</button>
         <button onClick={onCancel}>mock cancel</button>
       </div>
@@ -60,6 +61,13 @@ describe('closing', () => {
     render(<CreatePostModal />, { wrapper: testProviders() })
     fireEvent.click(screen.getByText('mock save'))
     expect(navigate).toHaveBeenCalledWith('/groups/garden/tasks?v=kanban', { replace: true, state: { postSaved: true } })
+  })
+
+  it('after saving a draft loaded in place of the text the board sent, says the text was not used', () => {
+    render(<CreatePostModal />, { wrapper: testProviders() })
+    fireEvent.click(screen.getByText('mock draft loaded'))
+    fireEvent.click(screen.getByText('mock save'))
+    expect(navigate).toHaveBeenCalledWith('/groups/garden/tasks?v=kanban', { replace: true, state: { postSaved: true, carriedTitleDeclined: true } })
   })
 
   it('when cancelled, goes back to the page under it without saying so', () => {

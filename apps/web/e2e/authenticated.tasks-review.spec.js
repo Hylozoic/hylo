@@ -81,7 +81,7 @@ test('a task made with the New button shows on the board straight away', async (
   await expect(column('To do').locator(`[data-task-title="${title}"]`)).toBeVisible(uiTimeout)
 })
 
-test('the plus on an unassigned card says "Assign to me" and claims the task', async ({ page }) => {
+test('the plus on an unassigned card says "Assign" and opens the Assign list, where Me claims the task', async ({ page }) => {
   const projectName = test.info().project.name
   const isPhone = projectName === 'mobile-chrome'
   const title = `Claim me ${projectName} ${Date.now()}`
@@ -95,26 +95,31 @@ test('the plus on an unassigned card says "Assign to me" and claims the task', a
   await plus.scrollIntoViewIfNeeded()
 
   if (isPhone) {
-    // A long press shows the label and doesn't claim the task
+    // A long press shows the label and doesn't open the list
     const box = await plus.boundingBox()
     const cdp = await page.context().newCDPSession(page)
     const touch = [{ x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), id: 1 }]
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touch })
-    await expect(page.getByRole('tooltip', { name: 'Assign to me' })).toBeVisible(uiTimeout)
+    await expect(page.getByRole('tooltip', { name: 'Assign', exact: true })).toBeVisible(uiTimeout)
     await screenshot(page, 'issue-1770-assign-to-me-mobile')
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    // The label goes away by itself, and the long press didn't claim the task
-    await expect(page.getByRole('tooltip', { name: 'Assign to me' })).toBeHidden(uiTimeout)
+    // The label goes away by itself, and the long press didn't open the list
+    await expect(page.getByRole('tooltip', { name: 'Assign', exact: true })).toBeHidden(uiTimeout)
+    await expect(page.getByTestId('task-assign-picker')).toHaveCount(0)
     await expect(plus).toBeVisible()
   } else {
     await plus.hover()
-    await expect(page.getByRole('tooltip', { name: 'Assign to me' })).toBeVisible(uiTimeout)
+    await expect(page.getByRole('tooltip', { name: 'Assign', exact: true })).toBeVisible(uiTimeout)
     await screenshot(page, 'issue-1770-assign-to-me')
   }
 
-  // A tap claims it: the plus gives way to the claimer's avatar, without opening the task
+  // A tap opens the Assign list, without opening the task; Me claims it, and the plus gives way to an avatar
   await plus.click()
+  const picker = page.getByTestId('task-assign-picker')
+  await expect(picker).toBeVisible(uiTimeout)
+  await picker.getByTestId('task-assign-option').filter({ hasText: /^Me$/ }).click()
   await expect(plus).toHaveCount(0, uiTimeout)
+  await expect(card.getByTestId('task-card-assignees')).toBeVisible(uiTimeout)
   await expect(page).toHaveURL(/\/tasks(\?|$)/)
   await page.reload()
   await waitPastRootSessionLoading(page)

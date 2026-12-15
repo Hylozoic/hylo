@@ -1,4 +1,4 @@
-import { appendColumnPage, assignOnBoard, boardProgress, columnPageOffset, dueInfo, isProjectSpace, locateTask, moveColumnOnBoard, moveTaskOnBoard, toggleDoneTarget } from './boardState'
+import { appendColumnPage, assignOnBoard, boardProgress, columnPageOffset, dueInfo, isProjectSpace, locateTask, moveColumnOnBoard, moveTaskOnBoard, setAssigneesOnBoard, splitLongTaskTitle, toggleDoneTarget, unassignOnBoard } from './boardState'
 
 const task = id => ({ id: String(id), title: `Task ${id}` })
 const board = () => [
@@ -145,5 +145,59 @@ describe('moveColumnOnBoard', () => {
     const columns = board()
     expect(moveColumnOnBoard(columns, 'zz', 1)).toBe(columns)
     expect(moveColumnOnBoard(columns, 'b', 1)).toBe(columns)
+  })
+})
+
+describe('unassignOnBoard and setAssigneesOnBoard', () => {
+  const al = { id: '2', name: 'Al' }
+  const bo = { id: '3', name: 'Bo' }
+  const withPeople = () => board().map(c => c.id === 'doing' ? { ...c, tasks: [{ ...task(4), members: { items: [al, bo] } }] } : c)
+  const people = (columns) => columns.find(c => c.id === 'doing').tasks[0].members.items
+
+  it('takes one person off a task', () => {
+    expect(people(unassignOnBoard(withPeople(), '4', { id: 2 }))).toEqual([bo])
+  })
+
+  it('leaves the board alone for a task not on it', () => {
+    const columns = withPeople()
+    expect(unassignOnBoard(columns, '99', al)).toBe(columns)
+  })
+
+  it('replaces a task\'s assignees', () => {
+    expect(people(setAssigneesOnBoard(withPeople(), '4', [bo]))).toEqual([bo])
+  })
+})
+
+describe('splitLongTaskTitle', () => {
+  it('leaves text that fits as the title', () => {
+    expect(splitLongTaskTitle('  Water the roses  ')).toEqual({ title: 'Water the roses' })
+    expect(splitLongTaskTitle('a'.repeat(144))).toEqual({ title: 'a'.repeat(144) })
+  })
+
+  it('ends the title on a whole word with "...", and carries on in the details with "..."', () => {
+    const text = 'Water the roses and then the tulips'
+    const { title, details } = splitLongTaskTitle(text, 20)
+    expect(title).toBe('Water the roses...')
+    expect(title.length).toBeLessThanOrEqual(20)
+    expect(details).toBe('...and then the tulips')
+  })
+
+  it('keeps a word that ends right at the cut', () => {
+    // 17 characters fit before "...": "Water the roses x" ends on a whole word
+    expect(splitLongTaskTitle('Water the roses x tulips', 20)).toEqual({ title: 'Water the roses x...', details: '...tulips' })
+  })
+
+  it('cuts mid-word when the first word is too long', () => {
+    const { title, details } = splitLongTaskTitle('a'.repeat(150))
+    expect(title).toBe('a'.repeat(141) + '...')
+    expect(title).toHaveLength(144)
+    expect(details).toBe('...' + 'a'.repeat(9))
+  })
+
+  it('is at most 144 characters by default', () => {
+    const text = Array.from({ length: 60 }, (_, i) => `w${i}`).join(' ')
+    const { title, details } = splitLongTaskTitle(text)
+    expect(title.length).toBeLessThanOrEqual(144)
+    expect(title.slice(0, -3) + ' ' + details.slice(3)).toBe(text)
   })
 })

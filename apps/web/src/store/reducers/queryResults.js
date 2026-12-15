@@ -384,8 +384,9 @@ export function matchNewPostIntoQueryResults (state, post, { viewId } = {}) {
 const MATCH_PREPEND = 'prepend'
 const MATCH_REFETCH = 'refetch'
 
-// Mirrors the backend's filterAndSortPosts streamTypes
-const STREAM_POST_TYPES = ['discussion', 'request', 'offer', 'project', 'task', 'proposal', 'event', 'live_room', 'resource']
+// Mirrors the backend's filterAndSortPosts streamTypes. Tasks aren't among them: a stream shows
+// them only in its "Today in Tasks" summary card, unless the view is for tasks (types or filter)
+export const STREAM_POST_TYPES = ['discussion', 'request', 'offer', 'project', 'proposal', 'event', 'live_room', 'resource']
 const NOTICE_POST_TYPES = ['chat_activity']
 // Sorts where a just-created post is first
 const NEWEST_FIRST_SORTS = [undefined, 'created', 'updated', 'id']
@@ -444,9 +445,12 @@ export function matchNewPostToPostsQuery (post, params, { viewId } = {}) {
   // Collection views only hold posts created into them (createPost's viewId); they're appended by order
   if (params.forCollection) return String(params.forCollection) === String(viewId) ? MATCH_REFETCH : null
 
-  // Same window as the backend: end_time >= afterTime and start_time < beforeTime
-  if (params.afterTime && !(endTime && new Date(endTime) >= new Date(params.afterTime))) return null
-  if (params.beforeTime && !(startTime && new Date(startTime) < new Date(params.beforeTime))) return null
+  // Same window as the backend: end_time >= afterTime and start_time < beforeTime, where a post
+  // with only one of the two times (a task's due date) counts it as both
+  const windowStart = startTime || endTime
+  const windowEnd = endTime || startTime
+  if (params.afterTime && !(windowEnd && new Date(windowEnd) >= new Date(params.afterTime))) return null
+  if (params.beforeTime && !(windowStart && new Date(windowStart) < new Date(params.beforeTime))) return null
 
   if (params.rsvpResponse || params.afterTime || params.beforeTime) return MATCH_REFETCH
   if (!NEWEST_FIRST_SORTS.includes(params.sortBy)) return MATCH_REFETCH

@@ -33,6 +33,11 @@ describe('TaskAssignPicker', () => {
     return { onAssign, onUnassign }
   }
 
+  it('is a button with the person-plus icon', () => {
+    renderPicker()
+    expect(screen.getByRole('button', { name: 'Assign' }).querySelector('svg.lucide-user-plus')).toBeInTheDocument()
+  })
+
   it('lists the current user first as "Me", then the task\'s group members', async () => {
     renderPicker()
     await userEvent.click(screen.getByRole('button', { name: 'Assign' }))
