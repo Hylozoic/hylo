@@ -1,4 +1,4 @@
-/* global FundingRound, Group, GroupMembership, GroupRole, Responsibility, Queue, bookshelf, Post, PostUser */
+/* global FundingRound, Group, GroupMembership, GroupRole, Responsibility, bookshelf, Post, PostUser */
 import { omit } from 'lodash'
 import { GraphQLError } from 'graphql'
 import convertGraphqlData from './convertGraphqlData'
@@ -86,7 +86,8 @@ export async function createFundingRound (userId, data) {
 }
 
 export async function updateFundingRound (userId, id, data) {
-  return bookshelf.transaction(async transacting => {
+  const notifications = []
+  const updatedRound = await bookshelf.transaction(async transacting => {
     const round = await FundingRound.where({ id }).fetch({ transacting })
     if (!round) throw new GraphQLError('FundingRound not found')
 
@@ -176,10 +177,12 @@ export async function updateFundingRound (userId, id, data) {
 
     await round.save({ updated_at: new Date(), ...updatedAttrs }, { transacting, patch: true })
 
-    await doPhaseTransition(userId, round, { transacting })
+    await doPhaseTransition(userId, round, { transacting, notifications })
 
     return round
   })
+  await FundingRound.queuePhaseNotifications(notifications)
+  return updatedRound
 }
 
 export async function deleteFundingRound (userId, id) {
@@ -213,19 +216,22 @@ export async function leaveFundingRound (userId, roundId) {
   return FundingRound.find(roundId)
 }
 
-// Perform a phase transition for a funding round
-export async function doPhaseTransition (userId, roundOrId, { transacting } = {}) {
+// Perform a phase transition for a funding round.
+// When the caller passes its own transaction it must also pass a `notifications` array,
+// and queue them with FundingRound.queuePhaseNotifications after that transaction commits.
+export async function doPhaseTransition (userId, roundOrId, { transacting, notifications } = {}) {
   if (!transacting) {
-    return bookshelf.transaction(async trx => {
-      return await doPhaseTransition(userId, roundOrId, { transacting: trx })
-    })
+    const pending = []
+    const round = await bookshelf.transaction(trx => doPhaseTransition(userId, roundOrId, { transacting: trx, notifications: pending }))
+    await FundingRound.queuePhaseNotifications(pending)
+    return round
   }
 
   const round = typeof roundOrId === 'object' ? roundOrId : await FundingRound.find(roundOrId)
   if (!round) throw new GraphQLError('FundingRound not found')
 
   const now = new Date()
-  const currentPhase = await round.spaceStatus({ transacting })
+  const currentPhase = await FundingRound.lockSpaceStatus(round, { transacting })
   const submissionsOpenAt = round.get('submissions_open_at')
   const submissionsCloseAt = round.get('submissions_close_at')
   const votingOpensAt = round.get('voting_opens_at')
@@ -261,7 +267,7 @@ export async function doPhaseTransition (userId, roundOrId, { transacting } = {}
   if (newPhase !== currentPhase) {
     await round.setSpaceStatus(newPhase, { transacting })
     if (newPhase !== FundingRound.PHASES.DRAFT && newPhase !== FundingRound.PHASES.PUBLISHED) {
-      Queue.classMethod('FundingRound', 'sendPhaseTransitionNotifications', { roundId: round.id, phase: newPhase })
+      notifications.push({ roundId: round.id, phase: newPhase })
     }
   }
 
@@ -294,10 +300,6 @@ export async function allocateTokensToSubmission (userId, postId, tokens) {
   const isParticipating = await fundingRound.isParticipating(userId)
   if (!isParticipating) throw new GraphQLError('You must be participating in this round to allocate tokens')
 
-  // Check if user has permission to vote
-  const canVote = await fundingRound.canUserVote(userId)
-  if (!canVote) throw new GraphQLError('You do not have the required role to vote in this funding round')
-
   const savedPost = await bookshelf.transaction(async transacting => {
     // Lock the voter's membership row so their concurrent allocations run one at a time and can't double spend the balance.
     // Leaving the round and turning off self voting take the same lock, so the round is re-read below once we hold it.
@@ -308,6 +310,11 @@ export async function allocateTokensToSubmission (userId, postId, tokens) {
     if (!membership) throw new GraphQLError('User not found in funding round')
 
     const round = await FundingRound.where({ id: fundingRound.id }).fetch({ transacting })
+
+    // Check the voter role under lock so a role removed mid-request can't let one more vote through
+    if (!(await round.canUserVote(userId, { transacting }))) {
+      throw new GraphQLError('You do not have the required role to vote in this funding round')
+    }
 
     // Check if self-voting is allowed
     if (!round.get('allow_self_voting') && parseInt(post.get('user_id')) === parseInt(userId)) {
