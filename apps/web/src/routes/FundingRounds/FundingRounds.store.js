@@ -1,3 +1,4 @@
+import { RECEIVE_FUNDING_ROUND_VOTES } from 'components/SocketListener/SocketListener.store'
 import { CREATE_POST } from 'store/constants'
 import CommentFieldsFragment from '@graphql/fragments/CommentFieldsFragment'
 import { syncFundingRoundEmbeddedData } from 'store/util/groupViewsOrder'
@@ -591,16 +592,30 @@ export function ormSessionReducer (
       return round
     }
 
+    case RECEIVE_FUNDING_ROUND_VOTES: {
+      const { posts, totalTokensAllocated, fundingRoundId, voterUserId } = payload || {}
+      // The card shows (total - my saved vote) + the number in the box. The live total already
+      // includes my new vote, so my saved vote has to move with it or the box is counted twice.
+      const isMyVote = voterUserId != null && String(voterUserId) === String(meta?.currentUserId)
+      ;(posts || []).forEach(({ id, totalTokensAllocated: total, tokensAllocated }) => {
+        const post = Post.safeGet({ id }) || Post.safeGet({ id: String(id) })
+        if (!post) return
+        const update = { totalTokensAllocated: total }
+        if (isMyVote && tokensAllocated != null) update.tokensAllocated = tokensAllocated
+        post.update(update)
+      })
+      const round = FundingRound.safeGet({ id: fundingRoundId }) || FundingRound.safeGet({ id: String(fundingRoundId) })
+      if (round && totalTokensAllocated != null) round.update({ totalTokensAllocated })
+      return
+    }
+
     case ALLOCATE_TOKENS_TO_SUBMISSION_PENDING: {
-      const post = Post.safeGet({ id: meta.postId })
+      const post = Post.safeGet({ id: meta.postId }) || Post.safeGet({ id: String(meta.postId) })
       if (!post) return
-      const round = FundingRound.safeGet({ id: meta.fundingRoundId })
-      if (!round) return
-      // Add back the old allocation, then subtract the new allocation
       const oldAllocation = post.tokensAllocated || 0
-      const newTokensRemaining = round.tokensRemaining + oldAllocation - meta.tokens
       const newTotalAllocated = (post.totalTokensAllocated || 0) - oldAllocation + meta.tokens
-      round.update({ tokensRemaining: newTokensRemaining })
+      const round = FundingRound.safeGet({ id: meta.fundingRoundId }) || FundingRound.safeGet({ id: String(meta.fundingRoundId) })
+      if (round) round.update({ tokensRemaining: (round.tokensRemaining || 0) + oldAllocation - meta.tokens })
       return post.update({ tokensAllocated: meta.tokens, totalTokensAllocated: newTotalAllocated })
     }
 

@@ -2,6 +2,7 @@
 /* global bookshelf, Group, GroupMembership, Post, GroupRole, User, MemberGroupRole, FundingRound, Tag, RichText, Queue */
 import { GraphQLError } from 'graphql'
 import { sendPhaseTransitionNotifications, sendReminderNotifications, notifyStewardsOfSubmission } from './FundingRound/notifications'
+import * as Websockets from '../services/Websockets'
 
 /** Active space membership for a funding-round participant (join space = participate). */
 function participationMembership (round, userId, { transacting, includeInactive } = {}) {
@@ -192,22 +193,22 @@ module.exports = bookshelf.Model.extend({
   },
 
   // Check if a user has any of the required voter roles (roles live on the parent group for spaces)
-  canUserVote: async function (userId) {
+  canUserVote: async function (userId, { transacting } = {}) {
     const rolesData = this.get('voter_roles')
     // If no roles are specified, anyone can vote
     if (!rolesData || rolesData.length === 0) return true
 
-    const group = await this.group().fetch()
+    const group = await this.group().fetch({ transacting })
     if (!group) return false
-    const roleScopeId = await Group.roleScopeId(group)
+    const roleScopeId = await Group.roleScopeId(group, { transacting })
 
     // Check if user has any of the specified roles
     for (const roleInfo of rolesData) {
-      const hasRole = await MemberGroupRole.where({
-        user_id: userId,
-        group_id: roleScopeId,
-        group_role_id: roleInfo.id
-      }).fetch()
+      const hasRole = await MemberGroupRole.query(q => {
+        q.where({ user_id: userId, group_id: roleScopeId, group_role_id: roleInfo.id })
+        // Inside a transaction, share-lock the role so it can't be removed until the transaction ends
+        if (transacting) q.forShare()
+      }).fetch({ transacting })
       if (hasRole) return true
     }
 
@@ -267,69 +268,69 @@ module.exports = bookshelf.Model.extend({
     const now = new Date()
     let transitionCount = 0
 
-    return bookshelf.transaction(async transacting => {
-      const fetch = (statuses, extra) => FundingRound.query(q => {
-        q.join('groups', 'groups.id', 'funding_rounds.group_id')
-        q.where('funding_rounds.deactivated_at', null)
-        q.where('groups.active', true)
-        q.whereIn('groups.status', Array.isArray(statuses) ? statuses : [statuses])
-        extra(q)
-      }).fetchAll({ transacting })
+    const fetch = (statuses, column) => FundingRound.query(q => {
+      q.join('groups', 'groups.id', 'funding_rounds.group_id')
+      q.where('funding_rounds.deactivated_at', null)
+      q.where('groups.active', true)
+      q.whereIn('groups.status', statuses)
+      q.whereNotNull(`funding_rounds.${column}`)
+      q.where(`funding_rounds.${column}`, '<=', now)
+    }).fetchAll()
 
-      // Draft → published is explicit (Publish button), not date-driven.
+    // Draft → published is explicit (Publish button), not date-driven.
+    // Steps run in order so a round whose dates have all passed moves through several in one run.
+    const steps = [
+      { from: [FundingRound.PHASES.PUBLISHED], to: FundingRound.PHASES.SUBMISSIONS, column: 'submissions_open_at' },
+      { from: [FundingRound.PHASES.SUBMISSIONS], to: FundingRound.PHASES.DISCUSSION, column: 'submissions_close_at' },
+      { from: [FundingRound.PHASES.SUBMISSIONS, FundingRound.PHASES.DISCUSSION], to: FundingRound.PHASES.VOTING, column: 'voting_opens_at', distributeTokens: true },
+      { from: [FundingRound.PHASES.VOTING], to: FundingRound.PHASES.COMPLETED, column: 'voting_closes_at' }
+    ]
 
-      const submissionsOpeningRounds = await fetch(FundingRound.PHASES.PUBLISHED, q => {
-        q.whereNotNull('funding_rounds.submissions_open_at')
-        q.where('funding_rounds.submissions_open_at', '<=', now)
-      })
-
-      for (const round of submissionsOpeningRounds.models) {
-        await round.setSpaceStatus(FundingRound.PHASES.SUBMISSIONS, { transacting })
-        Queue.classMethod('FundingRound', 'sendPhaseTransitionNotifications', { roundId: round.id, phase: FundingRound.PHASES.SUBMISSIONS })
-        transitionCount++
-      }
-
-      const submissionsClosingRounds = await fetch(FundingRound.PHASES.SUBMISSIONS, q => {
-        q.whereNotNull('funding_rounds.submissions_close_at')
-        q.where('funding_rounds.submissions_close_at', '<=', now)
-      })
-
-      for (const round of submissionsClosingRounds.models) {
-        await round.setSpaceStatus(FundingRound.PHASES.DISCUSSION, { transacting })
-        Queue.classMethod('FundingRound', 'sendPhaseTransitionNotifications', { roundId: round.id, phase: FundingRound.PHASES.DISCUSSION })
-        transitionCount++
-      }
-
-      const votingOpeningRounds = await fetch([FundingRound.PHASES.SUBMISSIONS, FundingRound.PHASES.DISCUSSION], q => {
-        q.whereNotNull('funding_rounds.voting_opens_at')
-        q.where('funding_rounds.voting_opens_at', '<=', now)
-      })
-
-      for (const round of votingOpeningRounds.models) {
+    for (const step of steps) {
+      const rounds = await fetch(step.from, step.column)
+      for (const round of rounds.models) {
+        // Each round commits on its own so one failure can't undo or block the others,
+        // and its notification is only queued once its new phase is saved
         try {
-          await FundingRound.distributeTokens(round, { transacting })
+          const moved = await bookshelf.transaction(async transacting => {
+            const currentPhase = await FundingRound.lockSpaceStatus(round, { transacting })
+            if (!step.from.includes(currentPhase)) return false
+            if (step.distributeTokens) await FundingRound.distributeTokens(round, { transacting })
+            await round.setSpaceStatus(step.to, { transacting })
+            return true
+          })
+          if (moved) {
+            transitionCount++
+            await FundingRound.queuePhaseNotifications([{ roundId: round.id, phase: step.to }])
+          }
         } catch (error) {
-          console.error('Error distributing tokens for round:', round.id, error)
-          continue
+          console.error(`Error moving funding round ${round.id} to ${step.to}:`, error)
         }
-        await round.setSpaceStatus(FundingRound.PHASES.VOTING, { transacting })
-        Queue.classMethod('FundingRound', 'sendPhaseTransitionNotifications', { roundId: round.id, phase: FundingRound.PHASES.VOTING })
-        transitionCount++
       }
+    }
 
-      const votingClosingRounds = await fetch(FundingRound.PHASES.VOTING, q => {
-        q.whereNotNull('funding_rounds.voting_closes_at')
-        q.where('funding_rounds.voting_closes_at', '<=', now)
-      })
+    return transitionCount
+  },
 
-      for (const round of votingClosingRounds.models) {
-        await round.setSpaceStatus(FundingRound.PHASES.COMPLETED, { transacting })
-        Queue.classMethod('FundingRound', 'sendPhaseTransitionNotifications', { roundId: round.id, phase: FundingRound.PHASES.COMPLETED })
-        transitionCount++
-      }
+  /**
+   * Lock the round's space row and return its current phase, so a manual transition
+   * and the cron can't move the same round at once.
+   */
+  lockSpaceStatus: async function (round, { transacting }) {
+    const row = await bookshelf.knex('groups')
+      .where({ id: round.get('group_id') })
+      .forUpdate()
+      .first('status')
+      .transacting(transacting)
+    const status = row && row.status
+    return Object.values(FundingRound.PHASES).includes(status) ? status : FundingRound.PHASES.DRAFT
+  },
 
-      return transitionCount
-    })
+  /** Queue phase-change emails. Call only after the transaction that changed the phase has committed. */
+  queuePhaseNotifications: function (notifications) {
+    return Promise.all((notifications || []).map(({ roundId, phase }) =>
+      Queue.classMethod('FundingRound', 'sendPhaseTransitionNotifications', { roundId, phase })
+    ))
   },
 
   create: async function (attrs, userId) {
@@ -395,7 +396,7 @@ module.exports = bookshelf.Model.extend({
     // Late joiners only receive tokens when the round is already in voting
     if (canAllocateOnJoin && await round.canUserVote(userId)) {
       membership.addSetting({ tokensRemaining: round.get('total_tokens') })
-      await membership.save({ settings: membership.get('settings') }, { transacting, patch: true })
+      await GroupMembership.mergeSettings(membership.id, { tokensRemaining: round.get('total_tokens') }, { transacting })
     }
 
     return membership
@@ -423,6 +424,59 @@ module.exports = bookshelf.Model.extend({
       await space.removeMembers([userId], { transacting })
       return membership
     })
+  },
+
+  /**
+   * Tell everyone watching this round's group that submission totals changed.
+   * Only while voting, and only when the round is set to show votes as they come in.
+   * The submissions page sits under the parent group, whose socket room those viewers are in.
+   */
+  broadcastVoteTotals: async function (roundOrId, postIds, { voterUserId, tokensAllocated, postId } = {}) {
+    const round = typeof roundOrId === 'object' ? roundOrId : await FundingRound.find(roundOrId)
+    if (!round || !round.get('show_realtime_votes')) return null
+
+    const phase = await round.spaceStatus()
+    if (phase !== FundingRound.PHASES.VOTING) return null
+
+    const ids = [...new Set((postIds || []).map(id => parseInt(id, 10)).filter(Boolean))]
+    if (ids.length === 0) return null
+
+    const spaceId = round.get('group_id')
+    const [postRows, roundRow, space] = await Promise.all([
+      bookshelf.knex('posts_users')
+        .whereIn('post_id', ids)
+        .groupBy('post_id')
+        .select('post_id')
+        .sum('tokens_allocated_to as total'),
+      bookshelf.knex('posts_users')
+        .join('groups_posts', 'posts_users.post_id', 'groups_posts.post_id')
+        .join('posts', 'posts.id', 'groups_posts.post_id')
+        .where('groups_posts.group_id', spaceId)
+        .where('posts.type', Post.Type.SUBMISSION)
+        .sum('posts_users.tokens_allocated_to as total')
+        .first(),
+      round.group().fetch()
+    ])
+
+    const totalsByPost = {}
+    postRows.forEach(row => { totalsByPost[String(row.post_id)] = parseInt(row.total, 10) || 0 })
+    const payload = {
+      groupId: String(spaceId),
+      fundingRoundId: String(round.id),
+      voterUserId: voterUserId ? String(voterUserId) : null,
+      posts: ids.map(id => ({
+        id: String(id),
+        totalTokensAllocated: totalsByPost[String(id)] || 0,
+        ...(voterUserId && String(id) === String(postId) ? { tokensAllocated: tokensAllocated || 0 } : {})
+      })),
+      totalTokensAllocated: parseInt(roundRow?.total, 10) || 0
+    }
+
+    const rooms = [Websockets.groupRoom(spaceId)]
+    const parentId = space && space.get('parent_id')
+    if (parentId) rooms.push(Websockets.groupRoom(parentId))
+    await Promise.all(rooms.map(room => Websockets.pushToSockets(room, 'fundingRoundVotesUpdated', payload)))
+    return { rooms, payload }
   },
 
   // Distribute tokens to all eligible participants via membership settings
@@ -483,8 +537,7 @@ module.exports = bookshelf.Model.extend({
         .map(({ membership }) => membership)
 
       if (eligibleMemberships.length === 0) {
-        console.error('No users with required voter roles in this round')
-        return round
+        throw new GraphQLError('No users with required voter roles in this round')
       }
     }
 
@@ -496,10 +549,7 @@ module.exports = bookshelf.Model.extend({
     }
 
     // Distribute tokens to each eligible participant
-    await Promise.all(eligibleMemberships.map(async (membership) => {
-      membership.addSetting({ tokensRemaining: tokensPerUser })
-      await membership.save({ settings: membership.get('settings') }, { transacting, patch: true })
-    }))
+    await GroupMembership.mergeSettings(eligibleMemberships.map(membership => membership.id), { tokensRemaining: tokensPerUser }, { transacting })
 
     return round
   },
@@ -519,10 +569,7 @@ module.exports = bookshelf.Model.extend({
       q.where({ group_id: spaceId, active: true })
     }).fetchAll({ transacting })
 
-    await Promise.all(memberships.models.map(async (membership) => {
-      membership.addSetting({ tokensRemaining: 0 })
-      await membership.save({ settings: membership.get('settings') }, { transacting, patch: true })
-    }))
+    await GroupMembership.mergeSettings(memberships.pluck('id'), { tokensRemaining: 0 }, { transacting })
 
     // Clear all token allocations on submissions
     const submissions = await round.submissions().fetch({ transacting })

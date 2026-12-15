@@ -12,7 +12,8 @@ import {
   receiveComment,
   receiveNotification,
   receivePost,
-  receiveOpenJoinRequestCount
+  receiveOpenJoinRequestCount,
+  receiveFundingRoundVotes
 } from './SocketListener.store'
 import fetchGroupViews from 'store/actions/fetchGroupViews'
 import getMe from 'store/selectors/getMe'
@@ -60,6 +61,10 @@ const SocketListener = (props) => {
     // Use the post's group from the socket payload — not the currently viewed group.
     // Space posts are also pushed to the parent room so the parent menu can badge
     // without joining every space room.
+    fundingRoundVotesUpdated: data => {
+      if (!data?.posts?.length) return
+      dispatch(receiveFundingRoundVotes(data, currentUser?.id))
+    },
     newPost: data => {
       const postGroupId = data?.groups?.[0]?.id
       if (!postGroupId) return
