@@ -1,6 +1,5 @@
 /* global GroupJoinQuestionAnswer, GroupToGroupJoinQuestion, Location, Slack, FundingRound, HyloProSubscription */
 /* eslint-disable camelcase */
-import knexPostgis from 'knex-postgis'
 import { GraphQLError } from 'graphql'
 import { clone, defaults, difference, escape, flatten, intersection, isEmpty, mapValues, merge, sortBy, pick, omit, omitBy, isUndefined, trim, xor } from 'lodash'
 import { v4 as uuidv4 } from 'uuid'
@@ -107,6 +106,62 @@ function recordLeaves (groupId, userIds) {
 function invitePolicyFromData (policy) {
   if (policy && typeof policy === 'object') return policy.mode
   return policy
+}
+
+/** Repeat the first position when a ring was exported unclosed. */
+function closeRing (ring) {
+  if (!Array.isArray(ring) || ring.length === 0) return ring
+  const first = ring[0]
+  const last = ring[ring.length - 1]
+  if (!Array.isArray(first) || !Array.isArray(last)) return ring
+  const closed = first.length === last.length && first.every((value, index) => value === last[index])
+  if (closed) return ring
+  return ring.concat([first])
+}
+
+/** Collect Polygon coordinate arrays from a GeoJSON geometry, Feature, or FeatureCollection. */
+function collectPolygons (node, polygons) {
+  if (!node || typeof node !== 'object') return
+  if (node.type === 'FeatureCollection') {
+    for (const feature of node.features || []) collectPolygons(feature, polygons)
+    return
+  }
+  if (node.type === 'Feature') {
+    collectPolygons(node.geometry, polygons)
+    return
+  }
+  if (node.type === 'GeometryCollection') {
+    for (const geometry of node.geometries || []) collectPolygons(geometry, polygons)
+    return
+  }
+  if (node.type === 'Polygon' && Array.isArray(node.coordinates)) {
+    polygons.push(node.coordinates.map(closeRing))
+    return
+  }
+  if (node.type === 'MultiPolygon' && Array.isArray(node.coordinates)) {
+    for (const polygon of node.coordinates) polygons.push(polygon.map(closeRing))
+  }
+}
+
+/** Turn pasted GeoJSON into one Polygon, or a MultiPolygon when it contains several. */
+function boundaryGeometry (geoJSON) {
+  let value = geoJSON
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch (e) {
+      throw new GraphQLError('Boundary must be valid GeoJSON')
+    }
+  }
+  const polygons = []
+  collectPolygons(value, polygons)
+  if (polygons.length === 0) {
+    throw new GraphQLError('Boundary must include a polygon')
+  }
+  if (polygons.length === 1) {
+    return { type: 'Polygon', coordinates: polygons[0] }
+  }
+  return { type: 'MultiPolygon', coordinates: polygons }
 }
 
 module.exports = bookshelf.Model.extend(merge({
@@ -1480,10 +1535,10 @@ module.exports = bookshelf.Model.extend(merge({
     Activity.saveForReasons(activities)
   },
 
-  /** Convert a GeoJSON geometry (object or JSON string) into a value for the geo_shape column. */
+  /** Convert GeoJSON (geometry, Feature, or FeatureCollection) into a value for the geo_shape column. */
   geoShapeFromGeoJSON (geoJSON) {
-    const st = knexPostgis(bookshelf.knex)
-    return st.geomFromGeoJSON(geoJSON)
+    // geomFromGeoJSON runs geojsonhint, which rejects clockwise rings. GIS town boundaries are usually clockwise.
+    return bookshelf.knex.raw('ST_GeomFromGeoJSON(?)', [JSON.stringify(boundaryGeometry(geoJSON))])
   },
 
   async create (userId, data) {

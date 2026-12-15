@@ -33,7 +33,7 @@ import { useViewHeader } from 'contexts/ViewHeaderContext'
 import useRouteParams from 'hooks/useRouteParams'
 import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
-import { locationObjectToViewport, shapeCenter } from 'util/geo'
+import { locationObjectToViewport, shapeCenter, shapeIntersectsBox } from 'util/geo'
 import { getBrowserPosition } from 'util/browserPosition'
 import { isMobileDevice } from 'util/mobile'
 import { generateViewParams } from 'util/savedSearch'
@@ -132,14 +132,6 @@ function centerWithinBounds (locationObject, boundingBox) {
   const lng = parseFloat(center.lng)
   const lat = parseFloat(center.lat)
   return lng >= west && lng <= east && lat >= south && lat <= north
-}
-
-/** True when any vertex of a polygon lies inside [west, south, east, north]. */
-function shapeMeetsBox (geoShape, boundingBox) {
-  const ring = geoShape?.coordinates?.[0]
-  if (!Array.isArray(ring) || !boundingBox) return false
-  const [west, south, east, north] = boundingBox
-  return ring.some(coord => Array.isArray(coord) && coord[0] >= west && coord[0] <= east && coord[1] >= south && coord[1] <= north)
 }
 
 function MapExplorer (props) {
@@ -579,7 +571,7 @@ function MapExplorer (props) {
   const viewGroups = useMemo(() => {
     if (!currentBoundingBox) return withCurrentGroup([], group)
     return withCurrentGroup(groups.filter(mapGroup => {
-      if (shapeMeetsBox(mapGroup.geoShape, currentBoundingBox)) return true
+      if (shapeIntersectsBox(mapGroup.geoShape, currentBoundingBox)) return true
       return centerWithinBounds(mapGroup.locationObject, currentBoundingBox)
     }), group)
       .map(mapGroup => {

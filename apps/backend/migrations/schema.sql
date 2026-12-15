@@ -1586,7 +1586,7 @@ CREATE TABLE public.groups (
     slack_team text,
     slack_configure_url text,
     type text,
-    geo_shape public.geometry(Polygon,4326),
+    geo_shape public.geometry(Geometry,4326),
     type_descriptor character varying(255) DEFAULT NULL::character varying,
     type_descriptor_plural character varying(255) DEFAULT NULL::character varying,
     steward_descriptor character varying(255) DEFAULT NULL::character varying,
