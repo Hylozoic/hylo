@@ -395,7 +395,7 @@ module.exports = bookshelf.Model.extend({
     // Late joiners only receive tokens when the round is already in voting
     if (canAllocateOnJoin && await round.canUserVote(userId)) {
       membership.addSetting({ tokensRemaining: round.get('total_tokens') })
-      await membership.save({ settings: membership.get('settings') }, { transacting, patch: true })
+      await GroupMembership.mergeSettings(membership.id, { tokensRemaining: round.get('total_tokens') }, { transacting })
     }
 
     return membership
@@ -496,10 +496,7 @@ module.exports = bookshelf.Model.extend({
     }
 
     // Distribute tokens to each eligible participant
-    await Promise.all(eligibleMemberships.map(async (membership) => {
-      membership.addSetting({ tokensRemaining: tokensPerUser })
-      await membership.save({ settings: membership.get('settings') }, { transacting, patch: true })
-    }))
+    await GroupMembership.mergeSettings(eligibleMemberships.map(membership => membership.id), { tokensRemaining: tokensPerUser }, { transacting })
 
     return round
   },
@@ -519,10 +516,7 @@ module.exports = bookshelf.Model.extend({
       q.where({ group_id: spaceId, active: true })
     }).fetchAll({ transacting })
 
-    await Promise.all(memberships.models.map(async (membership) => {
-      membership.addSetting({ tokensRemaining: 0 })
-      await membership.save({ settings: membership.get('settings') }, { transacting, patch: true })
-    }))
+    await GroupMembership.mergeSettings(memberships.pluck('id'), { tokensRemaining: 0 }, { transacting })
 
     // Clear all token allocations on submissions
     const submissions = await round.submissions().fetch({ transacting })

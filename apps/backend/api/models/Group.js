@@ -939,6 +939,17 @@ module.exports = bookshelf.Model.extend(merge({
     ].filter(Boolean)
     if (participation.length === 0) return
 
+    // Lock the leavers' memberships before touching their votes, the same order allocations lock in,
+    // so an allocation in flight finishes first and a later one finds the membership inactive
+    const lockQuery = bookshelf.knex('group_memberships')
+      .where({ group_id: this.id, active: true })
+      .whereIn('user_id', userIds)
+      .orderBy('id')
+      .forUpdate()
+      .select('id')
+    if (transacting) lockQuery.transacting(transacting)
+    await lockQuery
+
     const memberships = await GroupMembership.forIds(userIds, this.id, { multiple: true }).fetch({ transacting })
     if (memberships.length === 0) return
 
@@ -961,10 +972,11 @@ module.exports = bookshelf.Model.extend(merge({
       }
     }
 
-    await Promise.map(memberships.models, async membership => {
-      participation.forEach(({ setting }) => membership.removeSetting(setting))
-      await membership.save({ settings: membership.get('settings') }, { patch: true, transacting })
-    })
+    const settingsQuery = bookshelf.knex('group_memberships')
+      .whereIn('id', memberships.pluck('id'))
+      .update({ settings: bookshelf.knex.raw(`settings${participation.map(() => ' - ?::text').join('')}`, participation.map(({ setting }) => setting)) })
+    if (transacting) settingsQuery.transacting(transacting)
+    await settingsQuery
 
     await Promise.map(participation, async ({ table, column, id }) => {
       const query = bookshelf.knex(table)
