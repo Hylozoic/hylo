@@ -888,6 +888,43 @@ describe('allocateTokensToSubmission', () => {
     await membership.save({ settings: membership.get('settings') }, { patch: true })
   })
 
+  it('tells viewers the new total when real-time votes are on', async () => {
+    await round.save({ show_realtime_votes: true }, { patch: true })
+    const sent = []
+    const original = FundingRound.broadcastVoteTotals
+    FundingRound.broadcastVoteTotals = async function (...args) {
+      const result = await original.apply(this, args)
+      if (result) sent.push(result)
+      return result
+    }
+    try {
+      await allocateTokensToSubmission(voter.id, submission.id, 50)
+      expect(sent).to.have.length(1)
+      expect(sent[0].rooms.sort()).to.deep.equal([`groups/${parentGroup.id}`, `groups/${space.id}`].sort())
+      expect(sent[0].payload.posts).to.deep.equal([{ id: String(submission.id), totalTokensAllocated: 50 }])
+      expect(sent[0].payload.totalTokensAllocated).to.equal(50)
+      expect(sent[0].payload.fundingRoundId).to.equal(String(round.id))
+    } finally {
+      FundingRound.broadcastVoteTotals = original
+    }
+  })
+
+  it('does not broadcast totals when real-time votes are off', async () => {
+    const sent = []
+    const original = FundingRound.broadcastVoteTotals
+    FundingRound.broadcastVoteTotals = async function (...args) {
+      const result = await original.apply(this, args)
+      if (result) sent.push(result)
+      return result
+    }
+    try {
+      await allocateTokensToSubmission(voter.id, submission.id, 50)
+      expect(sent).to.have.length(0)
+    } finally {
+      FundingRound.broadcastVoteTotals = original
+    }
+  })
+
   it('allows a user to allocate tokens to a submission', async () => {
     const result = await allocateTokensToSubmission(voter.id, submission.id, 50)
 

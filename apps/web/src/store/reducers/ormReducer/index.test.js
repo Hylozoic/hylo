@@ -1,6 +1,6 @@
 import orm from 'store/models' // this initializes redux-orm
 import ormReducer from './index'
-import { RECEIVE_POST } from 'components/SocketListener/SocketListener.store'
+import { RECEIVE_FUNDING_ROUND_VOTES, RECEIVE_POST } from 'components/SocketListener/SocketListener.store'
 import toggleGroupTopicSubscribe from 'store/actions/toggleGroupTopicSubscribe'
 import updatePost from 'store/actions/updatePost'
 import {
@@ -1256,5 +1256,27 @@ describe('on a failed CREATE_POST for a chat', () => {
   it('leaves the store alone for other failed posts', () => {
     const state = sessionWithGroup().state
     expect(ormReducer(state, { type: CREATE_POST, error: true, payload: new Error('offline'), meta: { type: 'discussion' } })).toBe(state)
+  })
+})
+
+describe('on RECEIVE_FUNDING_ROUND_VOTES', () => {
+  it('updates the submission total and the round total', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Post.create({ id: '5', totalTokensAllocated: 10, tokensAllocated: 4 })
+    session.FundingRound.create({ id: '9', totalTokensAllocated: 10 })
+
+    const state = ormReducer(session.state, {
+      type: RECEIVE_FUNDING_ROUND_VOTES,
+      payload: {
+        fundingRoundId: '9',
+        posts: [{ id: '5', totalTokensAllocated: 30 }],
+        totalTokensAllocated: 30
+      }
+    })
+
+    const next = orm.session(state)
+    expect(next.Post.withId('5').totalTokensAllocated).toEqual(30)
+    expect(next.Post.withId('5').tokensAllocated).toEqual(4)
+    expect(next.FundingRound.withId('9').totalTokensAllocated).toEqual(30)
   })
 })

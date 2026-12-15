@@ -298,7 +298,7 @@ export async function allocateTokensToSubmission (userId, postId, tokens) {
   const canVote = await fundingRound.canUserVote(userId)
   if (!canVote) throw new GraphQLError('You do not have the required role to vote in this funding round')
 
-  return bookshelf.transaction(async transacting => {
+  const savedPost = await bookshelf.transaction(async transacting => {
     // Lock the voter's membership row so their concurrent allocations run one at a time and can't double spend the balance.
     // Leaving the round and turning off self voting take the same lock, so the round is re-read below once we hold it.
     const membership = await GroupMembership.query(q => {
@@ -354,4 +354,7 @@ export async function allocateTokensToSubmission (userId, postId, tokens) {
 
     return post
   })
+
+  await FundingRound.broadcastVoteTotals(fundingRound, [postId])
+  return savedPost
 }

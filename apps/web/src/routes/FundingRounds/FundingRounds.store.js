@@ -1,3 +1,4 @@
+import { RECEIVE_FUNDING_ROUND_VOTES } from 'components/SocketListener/SocketListener.store'
 import { CREATE_POST } from 'store/constants'
 import CommentFieldsFragment from '@graphql/fragments/CommentFieldsFragment'
 import { syncFundingRoundEmbeddedData } from 'store/util/groupViewsOrder'
@@ -589,6 +590,17 @@ export function ormSessionReducer (
         votingClosesAt: data.votingClosesAt
       })
       return round
+    }
+
+    case RECEIVE_FUNDING_ROUND_VOTES: {
+      const { posts, totalTokensAllocated, fundingRoundId } = payload || {}
+      ;(posts || []).forEach(({ id, totalTokensAllocated: total }) => {
+        const post = Post.safeGet({ id }) || Post.safeGet({ id: String(id) })
+        if (post) post.update({ totalTokensAllocated: total })
+      })
+      const round = FundingRound.safeGet({ id: fundingRoundId }) || FundingRound.safeGet({ id: String(fundingRoundId) })
+      if (round && totalTokensAllocated != null) round.update({ totalTokensAllocated })
+      return
     }
 
     case ALLOCATE_TOKENS_TO_SUBMISSION_PENDING: {

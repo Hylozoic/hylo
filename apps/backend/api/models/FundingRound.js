@@ -2,6 +2,7 @@
 /* global bookshelf, Group, GroupMembership, Post, GroupRole, User, MemberGroupRole, FundingRound, Tag, RichText, Queue */
 import { GraphQLError } from 'graphql'
 import { sendPhaseTransitionNotifications, sendReminderNotifications, notifyStewardsOfSubmission } from './FundingRound/notifications'
+import * as Websockets from '../services/Websockets'
 
 /** Active space membership for a funding-round participant (join space = participate). */
 function participationMembership (round, userId, { transacting, includeInactive } = {}) {
@@ -423,6 +424,54 @@ module.exports = bookshelf.Model.extend({
       await space.removeMembers([userId], { transacting })
       return membership
     })
+  },
+
+  /**
+   * Tell everyone watching this round's group that submission totals changed.
+   * Only while voting, and only when the round is set to show votes as they come in.
+   * The submissions page sits under the parent group, whose socket room those viewers are in.
+   */
+  broadcastVoteTotals: async function (roundOrId, postIds) {
+    const round = typeof roundOrId === 'object' ? roundOrId : await FundingRound.find(roundOrId)
+    if (!round || !round.get('show_realtime_votes')) return null
+
+    const phase = await round.spaceStatus()
+    if (phase !== FundingRound.PHASES.VOTING) return null
+
+    const ids = [...new Set((postIds || []).map(id => parseInt(id, 10)).filter(Boolean))]
+    if (ids.length === 0) return null
+
+    const spaceId = round.get('group_id')
+    const [postRows, roundRow, space] = await Promise.all([
+      bookshelf.knex('posts_users')
+        .whereIn('post_id', ids)
+        .groupBy('post_id')
+        .select('post_id')
+        .sum('tokens_allocated_to as total'),
+      bookshelf.knex('posts_users')
+        .join('groups_posts', 'posts_users.post_id', 'groups_posts.post_id')
+        .join('posts', 'posts.id', 'groups_posts.post_id')
+        .where('groups_posts.group_id', spaceId)
+        .where('posts.type', Post.Type.SUBMISSION)
+        .sum('posts_users.tokens_allocated_to as total')
+        .first(),
+      round.group().fetch()
+    ])
+
+    const totalsByPost = {}
+    postRows.forEach(row => { totalsByPost[String(row.post_id)] = parseInt(row.total, 10) || 0 })
+    const payload = {
+      groupId: String(spaceId),
+      fundingRoundId: String(round.id),
+      posts: ids.map(id => ({ id: String(id), totalTokensAllocated: totalsByPost[String(id)] || 0 })),
+      totalTokensAllocated: parseInt(roundRow?.total, 10) || 0
+    }
+
+    const rooms = [Websockets.groupRoom(spaceId)]
+    const parentId = space && space.get('parent_id')
+    if (parentId) rooms.push(Websockets.groupRoom(parentId))
+    await Promise.all(rooms.map(room => Websockets.pushToSockets(room, 'fundingRoundVotesUpdated', payload)))
+    return { rooms, payload }
   },
 
   // Distribute tokens to all eligible participants via membership settings
