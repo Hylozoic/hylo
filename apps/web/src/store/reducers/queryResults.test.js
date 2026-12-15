@@ -519,6 +519,27 @@ describe('matchNewPostToPostsQuery', () => {
     expect(matchNewPostToPostsQuery(post, { ...groupStream, sortBy: 'votes' })).toBe('refetch')
   })
 
+  it('keeps a new task out of streams, which show tasks only in their summary card', () => {
+    const task = { ...post, type: 'task' }
+    expect(matchNewPostToPostsQuery(task, groupStream)).toBe(null)
+    expect(matchNewPostToPostsQuery(task, { ...groupStream, filter: 'all' })).toBe(null)
+    expect(matchNewPostToPostsQuery(task, { ...groupStream, filter: 'all+notices' })).toBe(null)
+    expect(matchNewPostToPostsQuery(task, { ...groupStream, filter: 'chat' })).toBe(null)
+    // A view of tasks still gets it
+    expect(matchNewPostToPostsQuery(task, { ...groupStream, types: ['task'] })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(task, { ...groupStream, filter: 'task' })).toBe('prepend')
+  })
+
+  it('puts a post with only one time in a calendar window when that time is inside it', () => {
+    const march = { ...groupStream, types: ['event', 'task'], sortBy: 'start_time', order: 'asc', afterTime: '2031-03-01T00:00:00Z', beforeTime: '2031-04-01T00:00:00Z' }
+    const due = time => ({ ...post, type: 'task', endTime: time })
+    expect(matchNewPostToPostsQuery(due('2031-03-15T09:00:00Z'), march)).toBe('refetch')
+    expect(matchNewPostToPostsQuery(due('2031-02-27T09:00:00Z'), march)).toBe(null)
+    expect(matchNewPostToPostsQuery(due('2031-04-02T09:00:00Z'), march)).toBe(null)
+    expect(matchNewPostToPostsQuery({ ...post, type: 'task', startTime: '2031-03-20T09:00:00Z' }, march)).toBe('refetch')
+    expect(matchNewPostToPostsQuery({ ...post, type: 'task' }, march)).toBe(null)
+  })
+
   it('matches a collection only when the post was created into it', () => {
     const collection = { ...groupStream, forCollection: '42', sortBy: 'order' }
     expect(matchNewPostToPostsQuery(post, collection, { viewId: '42' })).toBe('refetch')

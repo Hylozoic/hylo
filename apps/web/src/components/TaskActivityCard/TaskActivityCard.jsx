@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useDispatch } from 'react-redux'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { SquareKanban } from 'lucide-react'
 import { postUrl } from '@hylo/navigation'
@@ -21,16 +21,21 @@ export default function TaskActivityCard ({ groupId, routeParams }) {
   const dispatch = useDispatch()
   const [events, setEvents] = useState([])
   const [expanded, setExpanded] = useState(false)
+  // A post just saved in the post editor over this stream (location.state.postSaved) may be a new
+  // task: tasks aren't in the stream itself, so the card loads again to show it
+  const location = useLocation()
+  const savedPostKey = location?.state?.postSaved ? location.key : null
+
+  useEffect(() => { setEvents([]) }, [groupId])
 
   useEffect(() => {
     if (!groupId) return
     let cancelled = false
-    setEvents([])
     Promise.resolve(dispatch(fetchTaskEvents(groupId))).then(result => {
       if (!cancelled) setEvents(result?.payload?.data?.group?.taskEvents || [])
     }).catch(() => {})
     return () => { cancelled = true }
-  }, [dispatch, groupId])
+  }, [dispatch, groupId, savedPostKey])
 
   const summary = useMemo(() => summarizeTaskEvents(eventsFromToday(events)), [events])
   if (summary.lines.length === 0) return null
