@@ -210,34 +210,58 @@ describe('PostEditor', () => {
       expect(await screen.findByTestId('post-editor-title')).toHaveValue('')
     })
 
-    it('keeps the text over a saved draft, and offers the draft instead', async () => {
-      mockGraphqlServer.use(
-        graphql.query('FetchDraft', ({ variables }) => HttpResponse.json({
-          data: {
-            draft: {
-              id: 'd1',
-              type: 'post',
-              data: JSON.stringify({ title: 'An older task', details: '', type: 'task', groups: [] }),
-              groupId: variables.groupId || null,
-              topicId: null,
-              postId: null,
-              messageThreadId: null,
-              postType: variables.postType,
-              isEdit: false,
-              navigateTo: null,
-              updatedAt: new Date().toISOString(),
-              group: null
-            }
-          }
-        }))
-      )
-      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses' }))
-      renderComponent()
-      expect(await screen.findByText('Load saved draft')).toBeInTheDocument()
-      expect(screen.getByTestId('post-editor-title')).toHaveValue('Water the roses')
+    const savedDraft = (data) => graphql.query('FetchDraft', ({ variables }) => HttpResponse.json({
+      data: {
+        draft: {
+          id: 'd1',
+          type: 'post',
+          data: JSON.stringify({ details: '', type: 'task', groups: [], ...data }),
+          groupId: variables.groupId || null,
+          topicId: null,
+          postId: null,
+          messageThreadId: null,
+          postType: variables.postType,
+          isEdit: false,
+          navigateTo: null,
+          updatedAt: new Date().toISOString(),
+          group: null
+        }
+      }
+    }))
 
-      await userEvent.click(screen.getByText('Load saved draft'))
+    it('loads a saved draft instead of the text, and says so, so the board can keep the text', async () => {
+      mockGraphqlServer.use(savedDraft({ title: 'An older task' }))
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses' }))
+      const onCarriedContentDeclined = jest.fn()
+      renderComponent({ onCarriedContentDeclined })
       await waitFor(() => expect(screen.getByTestId('post-editor-title')).toHaveValue('An older task'))
+      expect(onCarriedContentDeclined).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Load saved draft')).not.toBeInTheDocument()
+    })
+
+    it('does not mix the text into a saved draft that has no title', async () => {
+      mockGraphqlServer.use(savedDraft({ title: '', details: '<p>Notes from before</p>' }))
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses' }))
+      const onCarriedContentDeclined = jest.fn()
+      renderComponent({ onCarriedContentDeclined })
+      await waitFor(() => expect(onCarriedContentDeclined).toHaveBeenCalled())
+      expect(screen.getByTestId('post-editor-title')).toHaveValue('')
+    })
+
+    it('uses the text, without saying anything, when there is no saved draft', async () => {
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses' }))
+      const onCarriedContentDeclined = jest.fn()
+      renderComponent({ onCarriedContentDeclined })
+      expect(await screen.findByTestId('post-editor-title')).toHaveValue('Water the roses')
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(onCarriedContentDeclined).not.toHaveBeenCalled()
+    })
+
+    it('starts the details with text too long for the title', async () => {
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses...', newPostDetails: '<p>...and the tulips</p>' }))
+      renderComponent()
+      expect(await screen.findByTestId('post-editor-title')).toHaveValue('Water the roses...')
+      expect(await screen.findByText('...and the tulips')).toBeInTheDocument()
     })
   })
 

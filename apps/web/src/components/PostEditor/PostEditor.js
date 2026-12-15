@@ -185,6 +185,8 @@ const getMyAdminGroups = createSelector(
  * @param {Function} props.onCancel - Callback when cancel is clicked
  * @param {Function} props.onSave - Callback when save is clicked
  * @param {Function} props.afterSave - Callback after post is successfully saved
+ * @param {Function} props.onCarriedContentDeclined - Called when a saved draft is loaded in place of
+ *   text brought along in location.state (newPostTitle / newPostDetails)
  * @param {string} props.selectedLocation - Pre-selected location if any
  */
 
@@ -199,6 +201,7 @@ function PostEditorInner ({
   onCancel,
   onSave,
   afterSave,
+  onCarriedContentDeclined,
   selectedLocation,
   draftId
 }, ref) {
@@ -278,8 +281,13 @@ function PostEditorInner ({
   const postType = getQuerystringParam('newPostType', urlLocation)
   // A new task's column, when the editor was opened from a board column (newTaskStatusId in the URL)
   const newTaskStatusId = getQuerystringParam('newTaskStatusId', urlLocation)
-  // A new post's title brought along from elsewhere (the text typed in a board column's "Add task")
+  // A new post's title brought along from elsewhere (the text typed in a board column's "Add task"),
+  // and its details when that text was too long for a title (HTML)
   const carriedTitle = !editing && typeof urlLocation?.state?.newPostTitle === 'string' ? urlLocation.state.newPostTitle : ''
+  const carriedDetails = !editing && typeof urlLocation?.state?.newPostDetails === 'string' ? urlLocation.state.newPostDetails : ''
+  const hasCarriedContent = !!(carriedTitle || carriedDetails)
+  const onCarriedContentDeclinedRef = useRef(onCarriedContentDeclined)
+  onCarriedContentDeclinedRef.current = onCarriedContentDeclined
   // A new task's starting column on each board: { [groupId]: taskStatusId }, filled in by TaskColumnSelectors
   const [taskColumnChoices, setTaskColumnChoices] = useState({})
   const eventDateParam = getQuerystringParam('eventDate', urlLocation)
@@ -433,6 +441,7 @@ function PostEditorInner ({
       votingMethod: VOTING_METHOD_SINGLE,
       ...(inputPost || {}),
       ...(!inputPost && carriedTitle ? { title: carriedTitle } : {}),
+      ...(!inputPost && carriedDetails ? { details: carriedDetails } : {}),
       // The chat room loads its posts without their groups. A chat only lives in its
       // room's group, which the route gives us, so use that (as the inline chat edit does)
       ...(editing && inputPost?.type === 'chat' && isEmpty(inputPost.groups) && currentGroup ? { groups: [currentGroup] } : {}),
@@ -442,7 +451,7 @@ function PostEditorInner ({
       startTime: typeof inputPost?.startTime === 'string' ? new Date(inputPost.startTime) : (inputPost?.startTime || prefilledEventTimes.startTime),
       endTime: typeof inputPost?.endTime === 'string' ? new Date(inputPost.endTime) : (inputPost?.endTime || prefilledEventTimes.endTime)
     }
-  }, [inputPost?.id, inputPost?.location, inputPost?.locationId, inputPost?.linkPreview?.id, inputPost?.linkPreviewFeatured, createPostType, currentGroup, topic, context, editing, eventDateParam, inputPost?.startTime, inputPost?.endTime, currentTrack?.actionDescriptor, selectedLocation, carriedTitle, t])
+  }, [inputPost?.id, inputPost?.location, inputPost?.locationId, inputPost?.linkPreview?.id, inputPost?.linkPreviewFeatured, createPostType, currentGroup, topic, context, editing, eventDateParam, inputPost?.startTime, inputPost?.endTime, currentTrack?.actionDescriptor, selectedLocation, carriedTitle, carriedDetails, t])
 
   const [currentPost, setCurrentPostState] = useState(initialPost)
   const [editorInitialContent, setEditorInitialContent] = useState(initialPost.details || '')
@@ -573,15 +582,14 @@ function PostEditorInner ({
       return
     }
 
-    // A carried title comes first: a saved draft of another new post of this type is offered
-    // instead, as when switching type, until a choice is made (which becomes the session draft)
-    if (!editing && carriedTitle && !sessionDraft) {
+    // Carried text starts the post, unless a draft of a new post of this type was saved: the draft
+    // is loaded instead, and the page the text came from is told (onCarriedContentDeclined), so it
+    // can keep the text (a board column puts it back in its "Add task")
+    if (!editing && hasCarriedContent && !sessionDraft) {
       if (serverDraft && hasPostDraftPayloadContent(serverDraft)) {
-        setTypeSwitchDialog(current => current || {
-          targetType: activeType,
-          carriedPost: initialPost,
-          savedPost: mergedServerPost
-        })
+        onCarriedContentDeclinedRef.current?.()
+        applyPostToEditor(mergeDraftIntoPost({ ...initialPost, title: '', details: '' }, serverDraft, groupOptions))
+        return
       }
       applyPostToEditor(initialPost)
       return
@@ -600,7 +608,7 @@ function PostEditorInner ({
       }
     }
     applyPostToEditor(mergedPost)
-  }, [applyPostToEditor, carriedTitle, createPostType, draftContextKey, editing, serverDraftLoaded, groupOptions, initialPost, loadDraftJSON])
+  }, [applyPostToEditor, hasCarriedContent, createPostType, draftContextKey, editing, serverDraftLoaded, groupOptions, initialPost, loadDraftJSON])
 
   useEffect(() => {
     if (editing || !currentGroup?.id) return
