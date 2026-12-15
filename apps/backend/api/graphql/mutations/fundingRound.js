@@ -355,6 +355,6 @@ export async function allocateTokensToSubmission (userId, postId, tokens) {
     return post
   })
 
-  await FundingRound.broadcastVoteTotals(fundingRound, [postId])
+  await FundingRound.broadcastVoteTotals(fundingRound, [postId], { voterUserId: userId, tokensAllocated: tokens, postId })
   return savedPost
 }

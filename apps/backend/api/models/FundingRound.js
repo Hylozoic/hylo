@@ -431,7 +431,7 @@ module.exports = bookshelf.Model.extend({
    * Only while voting, and only when the round is set to show votes as they come in.
    * The submissions page sits under the parent group, whose socket room those viewers are in.
    */
-  broadcastVoteTotals: async function (roundOrId, postIds) {
+  broadcastVoteTotals: async function (roundOrId, postIds, { voterUserId, tokensAllocated, postId } = {}) {
     const round = typeof roundOrId === 'object' ? roundOrId : await FundingRound.find(roundOrId)
     if (!round || !round.get('show_realtime_votes')) return null
 
@@ -463,7 +463,12 @@ module.exports = bookshelf.Model.extend({
     const payload = {
       groupId: String(spaceId),
       fundingRoundId: String(round.id),
-      posts: ids.map(id => ({ id: String(id), totalTokensAllocated: totalsByPost[String(id)] || 0 })),
+      voterUserId: voterUserId ? String(voterUserId) : null,
+      posts: ids.map(id => ({
+        id: String(id),
+        totalTokensAllocated: totalsByPost[String(id)] || 0,
+        ...(voterUserId && String(id) === String(postId) ? { tokensAllocated: tokensAllocated || 0 } : {})
+      })),
       totalTokensAllocated: parseInt(roundRow?.total, 10) || 0
     }
 

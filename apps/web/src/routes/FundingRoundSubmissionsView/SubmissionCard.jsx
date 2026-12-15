@@ -159,14 +159,14 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     // Only submit if there's no validation error and the value changed
     if (!validationError && valueToSubmit !== (post.tokensAllocated || 0)) {
       try {
-        await dispatch(allocateTokensToSubmission(post.id, valueToSubmit, routeParams.fundingRoundId))
+        await dispatch(allocateTokensToSubmission(post.id, valueToSubmit, round?.id))
       } catch (error) {
         console.error('Failed to allocate tokens:', error)
         // Reset to previous value on error
         setLocalVoteAmount(post.tokensAllocated || 0)
       }
     }
-  }, [validationError, localVoteAmount, post.tokensAllocated, post.id, routeParams.fundingRoundId, dispatch, setLocalVoteAmount])
+  }, [validationError, localVoteAmount, post.tokensAllocated, post.id, round?.id, dispatch, setLocalVoteAmount])
 
   const handleVoteAmountFocus = useCallback((e) => {
     setIsInputFocused(true)

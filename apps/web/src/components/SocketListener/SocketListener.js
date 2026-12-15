@@ -63,7 +63,7 @@ const SocketListener = (props) => {
     // without joining every space room.
     fundingRoundVotesUpdated: data => {
       if (!data?.posts?.length) return
-      dispatch(receiveFundingRoundVotes(data))
+      dispatch(receiveFundingRoundVotes(data, currentUser?.id))
     },
     newPost: data => {
       const postGroupId = data?.groups?.[0]?.id

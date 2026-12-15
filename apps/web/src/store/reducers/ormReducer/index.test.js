@@ -1,6 +1,7 @@
 import orm from 'store/models' // this initializes redux-orm
 import ormReducer from './index'
 import { RECEIVE_FUNDING_ROUND_VOTES, RECEIVE_POST } from 'components/SocketListener/SocketListener.store'
+import { ALLOCATE_TOKENS_TO_SUBMISSION_PENDING } from 'routes/FundingRounds/FundingRounds.store'
 import toggleGroupTopicSubscribe from 'store/actions/toggleGroupTopicSubscribe'
 import updatePost from 'store/actions/updatePost'
 import {
@@ -1278,5 +1279,38 @@ describe('on RECEIVE_FUNDING_ROUND_VOTES', () => {
     expect(next.Post.withId('5').totalTokensAllocated).toEqual(30)
     expect(next.Post.withId('5').tokensAllocated).toEqual(4)
     expect(next.FundingRound.withId('9').totalTokensAllocated).toEqual(30)
+  })
+
+  it('moves the voter\'s own saved amount with the live total', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Post.create({ id: '5', totalTokensAllocated: 10, tokensAllocated: 4 })
+
+    const state = ormReducer(session.state, {
+      type: RECEIVE_FUNDING_ROUND_VOTES,
+      meta: { currentUserId: '7' },
+      payload: {
+        voterUserId: '7',
+        posts: [{ id: '5', totalTokensAllocated: 9, tokensAllocated: 3 }],
+        totalTokensAllocated: 9
+      }
+    })
+
+    const post = orm.session(state).Post.withId('5')
+    expect(post.totalTokensAllocated).toEqual(9)
+    expect(post.tokensAllocated).toEqual(3)
+  })
+
+  it('records my new vote even when the round id is missing', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Post.create({ id: '5', totalTokensAllocated: 10, tokensAllocated: 4 })
+
+    const state = ormReducer(session.state, {
+      type: ALLOCATE_TOKENS_TO_SUBMISSION_PENDING,
+      meta: { postId: '5', tokens: 3 }
+    })
+
+    const post = orm.session(state).Post.withId('5')
+    expect(post.tokensAllocated).toEqual(3)
+    expect(post.totalTokensAllocated).toEqual(9)
   })
 })

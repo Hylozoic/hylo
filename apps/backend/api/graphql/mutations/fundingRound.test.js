@@ -901,7 +901,8 @@ describe('allocateTokensToSubmission', () => {
       await allocateTokensToSubmission(voter.id, submission.id, 50)
       expect(sent).to.have.length(1)
       expect(sent[0].rooms.sort()).to.deep.equal([`groups/${parentGroup.id}`, `groups/${space.id}`].sort())
-      expect(sent[0].payload.posts).to.deep.equal([{ id: String(submission.id), totalTokensAllocated: 50 }])
+      expect(sent[0].payload.posts).to.deep.equal([{ id: String(submission.id), totalTokensAllocated: 50, tokensAllocated: 50 }])
+      expect(sent[0].payload.voterUserId).to.equal(String(voter.id))
       expect(sent[0].payload.totalTokensAllocated).to.equal(50)
       expect(sent[0].payload.fundingRoundId).to.equal(String(round.id))
     } finally {

@@ -101,10 +101,11 @@ export function receiveNotification (notification) {
 }
 
 /** Apply live submission totals from a funding round vote. */
-export function receiveFundingRoundVotes (data) {
+export function receiveFundingRoundVotes (data, currentUserId) {
   return {
     type: RECEIVE_FUNDING_ROUND_VOTES,
-    payload: data
+    payload: data,
+    meta: { currentUserId }
   }
 }
 
