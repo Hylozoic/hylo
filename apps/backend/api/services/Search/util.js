@@ -113,17 +113,15 @@ export const filterAndSortPosts = curry((opts, q) => {
   }
 
   // NB: ongoing posts are returned in both cases
-  // NB: calendarView needs WHERE post.start_time < beforeTime AND post.end_time >= afterTime
+  // NB: calendarView needs WHERE post.start_time < beforeTime AND post.end_time >= afterTime.
+  // A post with only one of the two (a task with just a due date, which is its end time) is
+  // at that one time, so it counts as both its start and its end.
   if (afterTime) {
-    q.where(q2 =>
-      q2.where('posts.end_time', '>=', afterTime)
-    )
+    q.whereRaw('coalesce(posts.end_time, posts.start_time) >= ?', [afterTime])
   }
 
   if (beforeTime) {
-    q.where(q2 =>
-      q2.where('posts.start_time', '<', beforeTime)
-    )
+    q.whereRaw('coalesce(posts.start_time, posts.end_time) < ?', [beforeTime])
   }
 
   if (forCollection) {
