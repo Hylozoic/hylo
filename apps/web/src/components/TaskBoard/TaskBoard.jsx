@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import escape from 'lodash/escape'
 import {
   closestCenter,
   closestCorners,
@@ -17,17 +18,18 @@ import { Loader2, Plus, Users } from 'lucide-react'
 import { CREATE_POST, CREATE_QUERY_PARAM, createPostUrl, postUrl } from '@hylo/navigation'
 import { getSocket } from 'client/websockets'
 import {
+  assignTask,
   createTask,
   createTaskStatus,
   deleteTaskStatus,
   fetchTaskBoard,
   fetchTaskColumnPage,
   moveTask,
-  takeTask,
+  unassignTask,
   updateTaskStatus
 } from 'store/actions/taskActions'
 import { cn } from 'util/index'
-import { appendColumnPage, assignOnBoard, boardProgress, columnOfTask, columnPageOffset, locateTask, moveColumnOnBoard, moveTaskOnBoard, toggleDoneTarget } from './boardState'
+import { appendColumnPage, assignOnBoard, boardProgress, columnOfTask, columnPageOffset, locateTask, moveColumnOnBoard, moveTaskOnBoard, setAssigneesOnBoard, splitLongTaskTitle, toggleDoneTarget, unassignOnBoard } from './boardState'
 import TaskBoardSkeleton from './TaskBoardSkeleton'
 import TaskColumn, { COLUMN_DROP_PREFIX, COLUMN_SORT_PREFIX } from './TaskColumn'
 import { TaskCardFace } from './TaskCard'
@@ -175,7 +177,8 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
       // Closed without posting: the text taken from the column's "Add task" goes back there
       const from = editorFromColumn.current
       editorFromColumn.current = null
-      if (from?.title && !location.state?.postSaved) setRestoredTitle(from)
+      // So does text the editor didn't use, because a saved draft was loaded in its place
+      if (from?.title && (!location.state?.postSaved || location.state?.carriedTitleDeclined)) setRestoredTitle(from)
     }
     wasPostOpen.current = postOpen
   }, [postOpen, load])
@@ -343,20 +346,42 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
     if (from) announceDone(task, target.category === 'done', from, saved)
   }, [columns, saveMove, announceDone])
 
-  /** The plus on an unassigned card: puts the current user on the task straight away. */
-  const handleTakeTask = useCallback(async (task) => {
-    if (!currentUser) return
-    const me = { id: currentUser.id, name: currentUser.name, avatarUrl: currentUser.avatarUrl }
-    setColumns(current => assignOnBoard(current, task.id, me))
+  /**
+   * The Assign list on a card (its person-plus, or the avatars of those on it): shows the change
+   * straight away, then takes the server's list of who is on the task; reloads if it is refused.
+   */
+  const changeAssignees = useCallback(async (task, change, action, resultField) => {
+    setColumns(current => change(current))
     await whileSaving(async () => {
       try {
-        const result = await dispatch(takeTask(task.id))
-        if (result?.error) throw new Error('assign failed')
+        const result = await dispatch(action)
+        const items = result?.payload?.data?.[resultField]?.members?.items
+        if (result?.error || !items) throw new Error('assign failed')
+        setColumns(current => setAssigneesOnBoard(current, task.id, items))
       } catch (e) {
         load()
       }
     })
-  }, [currentUser, dispatch, load, whileSaving])
+  }, [dispatch, load, whileSaving])
+
+  const handleAssign = useCallback((task, person) => changeAssignees(
+    task,
+    current => assignOnBoard(current, task.id, { id: person.id, name: person.name, avatarUrl: person.avatarUrl }),
+    assignTask({ postId: task.id, userId: person.id }),
+    'assignTask'
+  ), [changeAssignees])
+
+  const handleUnassign = useCallback((task, person) => changeAssignees(
+    task,
+    current => unassignOnBoard(current, task.id, person),
+    unassignTask({ postId: task.id, userId: person.id }),
+    'unassignTask'
+  ), [changeAssignees])
+
+  // Everything a card needs for its Assign list; none when no one is signed in
+  const assign = useMemo(() => currentUser
+    ? { currentUser, groupIds: groupId ? [groupId] : [], onAssign: handleAssign, onUnassign: handleUnassign }
+    : undefined, [currentUser, groupId, handleAssign, handleUnassign])
 
   const handleOpenTask = useCallback((task) => {
     navigate(postUrl(task.id, routeParams) + location.search)
@@ -364,14 +389,19 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
 
   /**
    * A column's New: the full post editor for a new task, starting in this column (newTaskStatusId),
-   * with the text typed in the column's "Add task" as its title
+   * with the text typed in the column's "Add task" as its title. Text longer than a title can be
+   * is split: the title ends with "..." and the details carry on from there.
    */
-  const handleNewTask = useCallback((column, title) => {
+  const handleNewTask = useCallback((column, text) => {
     const params = Object.fromEntries(new URLSearchParams(location.search))
-    editorFromColumn.current = { columnId: column.id, title }
+    editorFromColumn.current = { columnId: column.id, title: text }
+    const { title, details } = splitLongTaskTitle(text)
+    const state = title
+      ? { newPostTitle: title, ...(details ? { newPostDetails: `<p>${escape(details)}</p>` } : {}) }
+      : undefined
     navigate(
       createPostUrl(routeParams, { ...params, newPostType: 'task', newTaskStatusId: column.id }),
-      { state: title ? { newPostTitle: title } : undefined }
+      { state }
     )
   }, [navigate, routeParams, location.search])
 
@@ -542,7 +572,7 @@ export default function TaskBoard ({ group, routeParams, currentUser, canManageC
                     onRestored={() => setRestoredTitle(null)}
                     onLoadMore={() => handleLoadMore(column)}
                     onOpenTask={handleOpenTask}
-                    onTakeTask={currentUser ? handleTakeTask : undefined}
+                    assign={assign}
                     onToggleDone={handleToggleDone}
                   />
                 ))}

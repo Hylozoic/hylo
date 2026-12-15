@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
-import { Check } from 'lucide-react'
+import { Check, UserPlus } from 'lucide-react'
 import Button from 'components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from 'components/ui/popover'
 import RoundImage from 'components/RoundImage'
@@ -14,8 +14,11 @@ const SEARCH_DELAY_MS = 250
  * The Assign button on a task's post: opens a list of the people who can be put on the task
  * (members of its groups), with the current user ("Me") at the top. Choosing someone who isn't
  * on the task assigns them; choosing someone who is takes them off.
+ *
+ * `trigger` replaces the Assign button (a board card opens it from its own plus or avatars);
+ * clicks and presses inside the list then stay inside it, so the card behind doesn't open or drag.
  */
-export default function TaskAssignPicker ({ groupIds, members = [], currentUser, onAssign, onUnassign }) {
+export default function TaskAssignPicker ({ groupIds, members = [], currentUser, onAssign, onUnassign, trigger, align = 'end' }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   const [open, setOpen] = useState(false)
@@ -60,9 +63,23 @@ export default function TaskAssignPicker ({ groupIds, members = [], currentUser,
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button data-testid='task-assign-button' variant='outline'>{t('Assign')}</Button>
+        {trigger || (
+          <Button data-testid='task-assign-button' variant='outline'>
+            <UserPlus className='w-4 h-4' />{t('Assign')}
+          </Button>
+        )}
       </PopoverTrigger>
-      <PopoverContent align='end' arrow={false} className='w-72 p-2' data-testid='task-assign-picker'>
+      <PopoverContent
+        align={align}
+        arrow={false}
+        className='w-72 p-2'
+        data-testid='task-assign-picker'
+        // React passes events from this portal up to the card it opened from: keep them here
+        onClick={trigger ? e => e.stopPropagation() : undefined}
+        onMouseDown={trigger ? e => e.stopPropagation() : undefined}
+        onPointerDown={trigger ? e => e.stopPropagation() : undefined}
+        onTouchStart={trigger ? e => e.stopPropagation() : undefined}
+      >
         <input
           autoFocus
           type='text'

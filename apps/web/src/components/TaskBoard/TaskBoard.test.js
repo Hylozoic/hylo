@@ -3,7 +3,7 @@ import { graphql, HttpResponse } from 'msw'
 import userEvent from '@testing-library/user-event'
 import { getSocket, setSocket } from 'client/websockets'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
-import { act, render, screen, waitFor, within } from 'util/testing/reactTestingLibraryExtended'
+import { act, fireEvent, render, screen, waitFor, within } from 'util/testing/reactTestingLibraryExtended'
 import { toast } from 'sonner'
 import TaskBoard, { TASK_BOARD_UPDATED } from './TaskBoard'
 
@@ -306,6 +306,43 @@ describe('TaskBoard', () => {
     })
   })
 
+  describe('assigning from a card', () => {
+    const al = { id: '2', name: 'Al', avatarUrl: '' }
+    let mutations
+
+    beforeEach(() => {
+      mutations = []
+      const members = items => ({ id: '100', members: { total: items.length, hasMore: false, items } })
+      mockGraphqlServer.use(
+        graphql.query('TaskAssignCandidates', () => HttpResponse.json({ data: { people: { items: [me, al] } } })),
+        graphql.mutation('AssignTaskTo', ({ variables }) => {
+          mutations.push(['assign', variables])
+          return HttpResponse.json({ data: { assignTask: members([al]) } })
+        }),
+        graphql.mutation('UnassignTaskFrom', ({ variables }) => {
+          mutations.push(['unassign', variables])
+          return HttpResponse.json({ data: { unassignTask: members([]) } })
+        })
+      )
+    })
+
+    it('opens the Assign list from the plus, puts the person chosen on the task, and takes them off from the avatars', async () => {
+      const user = userEvent.setup()
+      renderBoard()
+      const cardEl = (await screen.findAllByTestId('task-card'))[0]
+      await user.click(within(cardEl).getByTestId('task-card-take'))
+      await user.click(await within(await screen.findByTestId('task-assign-picker')).findByText('Al'))
+      await waitFor(() => expect(mutations).toEqual([['assign', { postId: '100', userId: '2' }]]))
+      await waitFor(() => expect(within(cardEl).getByTestId('task-card-assignees')).toBeInTheDocument())
+
+      await user.click(within(cardEl).getByTestId('task-card-assignees'))
+      const picker = await screen.findByTestId('task-assign-picker')
+      await user.click(await within(picker).findByText('Al'))
+      await waitFor(() => expect(mutations[1]).toEqual(['unassign', { postId: '100', userId: '2' }]))
+      await waitFor(() => expect(within(cardEl).getByTestId('task-card-take')).toBeInTheDocument())
+    })
+  })
+
   it('offers a drag handle on each column only to people who manage the board', async () => {
     const { unmount } = renderBoard()
     expect(await screen.findAllByTestId('task-column-drag-handle')).toHaveLength(3)
@@ -363,14 +400,94 @@ describe('TaskBoard', () => {
       const user = userEvent.setup()
       renderBoard()
       const column = await secondColumn()
+      await user.click(within(column).getByTestId('task-column-add'))
       await user.click(within(column).getByTestId('task-column-new'))
       expect(openedUrl().searchParams.get('newTaskStatusId')).toBe('11')
       expect(navigate.mock.calls[0][1]).toEqual({ state: undefined })
     })
 
-    it('is offered to whoever can add tasks', async () => {
+    it('is a plus at the left of "Add task", shown only once "Add task" is open', async () => {
+      const user = userEvent.setup()
       renderBoard({ canManageColumns: false })
-      expect(await screen.findAllByTestId('task-column-new')).toHaveLength(3)
+      const column = await secondColumn()
+      expect(screen.queryByTestId('task-column-new')).not.toBeInTheDocument()
+      await user.click(within(column).getByTestId('task-column-add'))
+      const field = within(column).getByTestId('task-column-add-field')
+      const plus = within(field).getByTestId('task-column-new')
+      expect(plus.querySelector('svg.lucide-plus')).toBeInTheDocument()
+      // Before the text field
+      expect(field.firstChild).toBe(plus)
+      expect(screen.getAllByTestId('task-column-new')).toHaveLength(1)
+    })
+
+    it('opens the editor from the plus even though the field loses focus on the way', async () => {
+      const user = userEvent.setup()
+      renderBoard()
+      const column = await secondColumn()
+      await user.click(within(column).getByTestId('task-column-add'))
+      const input = within(column).getByTestId('task-column-add-input')
+      expect(input).toHaveFocus()
+      const plus = within(column).getByTestId('task-column-new')
+      // A blur toward the plus (as on a touch screen) leaves the field and its plus in place
+      fireEvent.blur(input, { relatedTarget: plus })
+      expect(within(column).getByTestId('task-column-new')).toBeInTheDocument()
+      await user.click(within(column).getByTestId('task-column-new'))
+      expect(navigate).toHaveBeenCalledTimes(1)
+    })
+
+    it('closes an empty "Add task", and its plus, when it loses focus elsewhere', async () => {
+      const user = userEvent.setup()
+      renderBoard()
+      const column = await secondColumn()
+      await user.click(within(column).getByTestId('task-column-add'))
+      await user.click(document.body)
+      expect(within(column).queryByTestId('task-column-new')).not.toBeInTheDocument()
+      expect(within(column).getByTestId('task-column-add')).toBeInTheDocument()
+    })
+
+    it('opens the editor instead of adding a task too long for a title, splitting the text', async () => {
+      const user = userEvent.setup()
+      let created = 0
+      mockGraphqlServer.use(graphql.mutation('CreateTask', () => { created++ }))
+      renderBoard()
+      const column = await secondColumn()
+      await user.click(within(column).getByTestId('task-column-add'))
+      const words = Array.from({ length: 40 }, (_, i) => `word${i}`).join(' ')
+      const input = within(column).getByTestId('task-column-add-input')
+      await user.click(input)
+      await user.paste(words + ' & <more>')
+      await user.keyboard('{Enter}')
+
+      expect(created).toBe(0)
+      expect(navigate).toHaveBeenCalledTimes(1)
+      expect(openedUrl().searchParams.get('newTaskStatusId')).toBe('11')
+      const { state } = navigate.mock.calls[0][1]
+      expect(state.newPostTitle.length).toBeLessThanOrEqual(144)
+      expect(state.newPostTitle).toMatch(/^word0 word1 .* word\d+\.\.\.$/)
+      // The details carry on from the title's last word, HTML-escaped
+      const rest = words.slice(state.newPostTitle.length - 3).trim()
+      expect(state.newPostDetails).toBe(`<p>...${rest} &amp; &lt;more&gt;</p>`)
+      expect(within(column).queryByTestId('task-column-add-input')).not.toBeInTheDocument()
+    })
+
+    it('keeps a task title on one line: Enter adds it and line breaks become spaces', async () => {
+      const user = userEvent.setup()
+      const titles = []
+      mockGraphqlServer.use(graphql.mutation('CreateTask', ({ variables }) => {
+        titles.push(variables.data.title)
+        return HttpResponse.json({ data: { createPost: card('200', variables.data.title) } })
+      }))
+      renderBoard()
+      const column = await secondColumn()
+      await user.click(within(column).getByTestId('task-column-add'))
+      const input = within(column).getByTestId('task-column-add-input')
+      expect(input.tagName).toBe('TEXTAREA')
+      await user.click(input)
+      await user.paste('Water\nthe roses')
+      expect(input).toHaveValue('Water the roses')
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(titles).toEqual(['Water the roses']))
+      expect(input).toHaveValue('')
     })
 
     it('is not offered to someone not logged in', async () => {
@@ -405,6 +522,11 @@ describe('TaskBoard', () => {
     it('leaves the column empty once the task is posted', async () => {
       const column = await openAndClose({ postSaved: true })
       expect(within(column).queryByTestId('task-column-add-input')).not.toBeInTheDocument()
+    })
+
+    it('puts the text back when the editor loaded a saved draft instead and that was posted', async () => {
+      const column = await openAndClose({ postSaved: true, carriedTitleDeclined: true })
+      expect(await within(column).findByTestId('task-column-add-input')).toHaveValue('Water the roses')
     })
   })
 })

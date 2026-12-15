@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Check, GripHorizontal, MoreHorizontal, Plus, SquarePen } from 'lucide-react'
+import TextareaAutosize from 'react-textarea-autosize'
+import { Check, GripHorizontal, MoreHorizontal, Plus } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,6 +15,7 @@ import {
 } from 'components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from 'components/ui/tooltip'
 import useTouchLongPress from 'hooks/useTouchLongPress'
+import { MAX_POST_TITLE_LENGTH } from 'util/constants'
 import { cn } from 'util/index'
 import TaskCard from './TaskCard'
 
@@ -88,9 +90,13 @@ function ColumnTitle ({ column, editing, setEditing, canManage, onRename }) {
 /** How long the "New task in this column" label stays up after a long press on a touch screen. */
 const NEW_TASK_TIP_MS = 1500
 
+/** The most lines "Add task" grows to as text is typed; past that it scrolls. */
+const ADD_TASK_MAX_ROWS = 4
+
 /**
- * The small pen beside a column's "Add task": opens the full post editor for a new task in this
- * column. Its label shows on hover, and on a touch screen on a long press (which doesn't open it).
+ * The plus at the left of an open "Add task" (placed and styled like the chat composer's): opens
+ * the full post editor for a new task in this column. Its label shows on hover, and on a touch
+ * screen on a long press (which doesn't open it).
  */
 function NewTaskInEditorButton ({ disabled, onClick }) {
   const { t } = useTranslation()
@@ -112,16 +118,16 @@ function NewTaskInEditorButton ({ disabled, onClick }) {
           data-testid='task-column-new'
           aria-label={t('New task in this column')}
           disabled={disabled}
-          // Keeps the focus (and so the typed text) in the "Add task" field until the click lands
+          // Keeps the focus (and so the typed text, and the field itself) in "Add task" until the click lands
           onMouseDown={e => e.preventDefault()}
           onClick={() => {
             if (consumeLongPress()) return
             onClick()
           }}
           {...handlers}
-          className='w-8 h-8 shrink-0 grid place-items-center rounded-md border-none bg-transparent p-0 text-foreground/60 hover:text-foreground hover:bg-foreground/10 cursor-pointer disabled:opacity-50'
+          className='p-1 shrink-0 border-none bg-transparent text-foreground-muted hover:text-foreground transition-colors cursor-pointer disabled:opacity-50'
         >
-          <SquarePen className='w-4 h-4' />
+          <Plus className='w-5 h-5' />
         </button>
       </TooltipTrigger>
       <TooltipContent side='top'>{t('New task in this column')}</TooltipContent>
@@ -129,9 +135,14 @@ function NewTaskInEditorButton ({ disabled, onClick }) {
   )
 }
 
+/** A task title is one paragraph: line breaks (pasted ones too) become spaces. */
+const oneLine = text => text.replace(/\s*[\r\n]+\s*/g, ' ')
+
 /**
- * "Add task" at the foot of a column: a title and Enter is all it takes. Beside it, the pen opens the
- * full post editor for a task in this column, taking along whatever has been typed here.
+ * "Add task" at the foot of a column: a title and Enter is all it takes. Once it is open, the plus
+ * at its left opens the full post editor for a task in this column, taking along whatever has been
+ * typed here; so does Enter on a title longer than a post title can be (onOpenEditor splits it).
+ * The field grows to ADD_TASK_MAX_ROWS lines as text is typed, then scrolls.
  * `restoreTitle` ({ title }) puts text back in the field, when the editor was closed without posting.
  */
 function AddTaskInline ({ onAdd, onOpenEditor, restoreTitle, onRestored }) {
@@ -151,9 +162,20 @@ function AddTaskInline ({ onAdd, onOpenEditor, restoreTitle, onRestored }) {
     onRestored?.()
   }, [restoreTitle])
 
+  // The text goes to the editor, so it is cleared here: the task can't then be added twice
+  const openEditor = () => {
+    onOpenEditor(title.trim())
+    setTitle('')
+    setOpen(false)
+  }
+
   const submit = async () => {
     const value = title.trim()
     if (!value || saving) return
+    if (value.length > MAX_POST_TITLE_LENGTH && onOpenEditor) {
+      openEditor()
+      return
+    }
     setSaving(true)
     try {
       await onAdd(value)
@@ -164,31 +186,8 @@ function AddTaskInline ({ onAdd, onOpenEditor, restoreTitle, onRestored }) {
     }
   }
 
-  // The text goes to the editor, so it is cleared here: the task can't then be added twice
-  const openEditor = () => {
-    onOpenEditor(title.trim())
-    setTitle('')
-    setOpen(false)
-  }
-
-  const field = open
-    ? (
-      <input
-        ref={inputRef}
-        data-testid='task-column-add-input'
-        value={title}
-        disabled={saving}
-        placeholder={t('What needs doing?')}
-        onChange={e => setTitle(e.target.value)}
-        onBlur={() => { if (!title.trim()) setOpen(false) }}
-        onKeyDown={e => {
-          if (e.key === 'Enter') submit()
-          if (e.key === 'Escape') { setTitle(''); setOpen(false) }
-        }}
-        className='w-full h-9 px-2 rounded-md border border-selected bg-background text-sm text-foreground outline-none placeholder:text-foreground/40'
-      />
-      )
-    : (
+  if (!open) {
+    return (
       <button
         type='button'
         data-testid='task-column-add'
@@ -197,14 +196,41 @@ function AddTaskInline ({ onAdd, onOpenEditor, restoreTitle, onRestored }) {
       >
         <Plus className='w-3.5 h-3.5' />{t('Add task')}
       </button>
-      )
-
-  if (!onOpenEditor) return field
+    )
+  }
 
   return (
-    <div className='flex items-center gap-1'>
-      <div className='flex-1 min-w-0'>{field}</div>
-      <NewTaskInEditorButton disabled={saving} onClick={openEditor} />
+    <div
+      data-testid='task-column-add-field'
+      className='flex items-start gap-1 w-full p-1 rounded-md border border-selected bg-background'
+    >
+      {onOpenEditor && <NewTaskInEditorButton disabled={saving} onClick={openEditor} />}
+      <TextareaAutosize
+        ref={inputRef}
+        data-testid='task-column-add-input'
+        value={title}
+        disabled={saving}
+        minRows={1}
+        maxRows={ADD_TASK_MAX_ROWS}
+        placeholder={t('What needs doing?')}
+        onChange={e => setTitle(oneLine(e.target.value))}
+        onBlur={e => {
+          // Moving to the plus doesn't close the field: the plus is how its text gets to the editor
+          if (e.relatedTarget?.dataset?.testid === 'task-column-new') return
+          if (!title.trim()) setOpen(false)
+        }}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.nativeEvent?.isComposing) {
+            e.preventDefault()
+            submit()
+          }
+          if (e.key === 'Escape') { setTitle(''); setOpen(false) }
+        }}
+        className={cn(
+          'flex-1 min-w-0 py-1 px-1 border-none bg-transparent text-sm leading-5 text-foreground outline-none resize-none placeholder:text-foreground/40',
+          !onOpenEditor && 'px-2'
+        )}
+      />
     </div>
   )
 }
@@ -228,7 +254,7 @@ export default function TaskColumn ({
   onRestored,
   onLoadMore,
   onOpenTask,
-  onTakeTask,
+  assign,
   onToggleDone
 }) {
   const { t } = useTranslation()
@@ -362,7 +388,7 @@ export default function TaskColumn ({
               task={task}
               isDone={isDone}
               onOpen={() => onOpenTask(task)}
-              onTake={onTakeTask && (() => onTakeTask(task))}
+              assign={assign}
               onToggleDone={() => onToggleDone(task)}
             />
           ))}

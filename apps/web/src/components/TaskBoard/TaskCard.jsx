@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Calendar, Check, MessageCircle, Plus } from 'lucide-react'
+import { Calendar, Check, MessageCircle, UserPlus } from 'lucide-react'
 import RoundImageRow from 'components/RoundImageRow'
+import TaskAssignPicker from 'components/TaskAssignPicker'
 import { Tooltip, TooltipContent, TooltipTrigger } from 'components/ui/tooltip'
 import useTouchLongPress from 'hooks/useTouchLongPress'
 import { cn } from 'util/index'
@@ -16,14 +17,16 @@ const DUE_TONE = {
   normal: 'bg-foreground/10 text-foreground/70'
 }
 
-/** How long the "Assign to me" label stays up after a long press on a touch screen. */
-const TAKE_TIP_MS = 1500
+/** How long the "Assign" label stays up after a long press on a touch screen. */
+const ASSIGN_TIP_MS = 1500
 
 /**
- * The small plus on a card nobody is on yet: a tap puts the current user on the task. Its label,
- * "Assign to me", shows on hover, and on a touch screen on a long press (which doesn't assign).
+ * Who is on the task, at the foot of a card: the person-plus on a card nobody is on yet, or the
+ * avatars of those on it. Either opens the Assign list (you first, then anyone in the group),
+ * without opening the task. The plus's label, "Assign", shows on hover, and on a touch screen on a
+ * long press (which doesn't open the list); the avatars' tooltip is the names of those on it.
  */
-function TakeTaskButton ({ onTake }) {
+function CardAssignees ({ task, assignees, assign }) {
   const { t } = useTranslation()
   const [tipOpen, setTipOpen] = useState(false)
   const hideTimer = useRef(null)
@@ -32,41 +35,76 @@ function TakeTaskButton ({ onTake }) {
   const { handlers, consumeLongPress } = useTouchLongPress(() => {
     setTipOpen(true)
     clearTimeout(hideTimer.current)
-    hideTimer.current = setTimeout(() => setTipOpen(false), TAKE_TIP_MS)
+    hideTimer.current = setTimeout(() => setTipOpen(false), ASSIGN_TIP_MS)
   })
+
+  const names = assignees.map(a => a.name).join(', ')
+  const pressProps = {
+    type: 'button',
+    onClick: e => {
+      e.stopPropagation()
+      // A long press only shows the label: preventDefault keeps the list closed
+      if (consumeLongPress()) e.preventDefault()
+    },
+    ...handlers
+  }
+
+  const trigger = assignees.length > 0
+    ? (
+      <button
+        {...pressProps}
+        data-testid='task-card-assignees'
+        aria-label={t('Who’s on it')}
+        className='p-0 border-none bg-transparent rounded-full cursor-pointer'
+      >
+        <RoundImageRow imageUrls={assignees.map(a => a.avatarUrl)} cap={3} tiny />
+      </button>
+      )
+    : (
+      <button
+        {...pressProps}
+        data-testid='task-card-take'
+        aria-label={t('Assign')}
+        className='w-5 h-5 shrink-0 rounded-full grid place-items-center p-0 border border-dashed border-foreground/40 bg-transparent text-foreground/60 cursor-pointer hover:border-selected hover:text-selected'
+      >
+        <UserPlus className='w-3 h-3' strokeWidth={2.5} />
+      </button>
+      )
 
   return (
     <Tooltip open={tipOpen} onOpenChange={setTipOpen}>
       <TooltipTrigger asChild>
-        <button
-          type='button'
-          data-testid='task-card-take'
-          aria-label={t('Assign to me')}
-          onClick={e => {
-            e.stopPropagation()
-            if (consumeLongPress()) return
-            onTake()
-          }}
+        <span
+          className='ml-auto inline-flex'
           // Not a drag handle: pressing here never picks the card up
+          onMouseDown={e => e.stopPropagation()}
           onPointerDown={e => e.stopPropagation()}
-          {...handlers}
-          className='ml-auto w-5 h-5 shrink-0 rounded-full grid place-items-center p-0 border border-dashed border-foreground/40 bg-transparent text-foreground/60 cursor-pointer hover:border-selected hover:text-selected'
+          onTouchStart={e => e.stopPropagation()}
         >
-          <Plus className='w-3 h-3' strokeWidth={3} />
-        </button>
+          <TaskAssignPicker
+            groupIds={assign.groupIds}
+            members={assignees}
+            currentUser={assign.currentUser}
+            onAssign={person => assign.onAssign(task, person)}
+            onUnassign={person => assign.onUnassign(task, person)}
+            trigger={trigger}
+          />
+        </span>
       </TooltipTrigger>
-      <TooltipContent side='top'>{t('Assign to me')}</TooltipContent>
+      <TooltipContent side='top'>{assignees.length > 0 ? names : t('Assign')}</TooltipContent>
     </Tooltip>
   )
 }
 
 /** The card's face, shared by the sortable card and the copy shown under the pointer while dragging. */
-export function TaskCardFace ({ task, isDone, onToggleDone, onTake, onOpen, className, dragging }) {
+export function TaskCardFace ({ task, isDone, onToggleDone, assign, onOpen, className, dragging }) {
   const { t, i18n } = useTranslation()
   const due = dueInfo(task.endTime, { done: isDone, locale: i18n?.language })
   const assignees = task.members?.items || []
-  const canTake = !!onTake && assignees.length === 0 && !isDone && !dragging
-  const hasFooter = due || task.commentsTotal > 0 || assignees.length > 0 || canTake
+  // Signed in, the people on a task can be changed from its card; a done task gets no plus
+  const canAssign = !!assign && !dragging
+  const showPlus = canAssign && assignees.length === 0 && !isDone
+  const hasFooter = due || task.commentsTotal > 0 || assignees.length > 0 || showPlus
 
   return (
     <div
@@ -112,12 +150,13 @@ export function TaskCardFace ({ task, isDone, onToggleDone, onTake, onOpen, clas
               <MessageCircle className='w-3 h-3' />{task.commentsTotal}
             </span>
           )}
-          {assignees.length > 0 && (
-            <span className='ml-auto' title={assignees.map(a => a.name).join(', ')}>
-              <RoundImageRow imageUrls={assignees.map(a => a.avatarUrl)} cap={3} tiny />
-            </span>
-          )}
-          {canTake && <TakeTaskButton onTake={onTake} />}
+          {(assignees.length > 0 || showPlus) && (canAssign
+            ? <CardAssignees task={task} assignees={assignees} assign={assign} />
+            : (
+              <span className='ml-auto' title={assignees.map(a => a.name).join(', ')}>
+                <RoundImageRow imageUrls={assignees.map(a => a.avatarUrl)} cap={3} tiny />
+              </span>
+              ))}
         </div>
       )}
     </div>
@@ -125,13 +164,13 @@ export function TaskCardFace ({ task, isDone, onToggleDone, onTake, onOpen, clas
 }
 
 /** A draggable task card in a column. */
-export default function TaskCard ({ task, isDone, onToggleDone, onTake, onOpen, disabled }) {
+export default function TaskCard ({ task, isDone, onToggleDone, assign, onOpen, disabled }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id, disabled })
   const style = { transform: CSS.Transform.toString(transform), transition }
 
   return (
     <div ref={setNodeRef} style={style} {...attributes} {...listeners} className={cn(isDragging && 'opacity-40')}>
-      <TaskCardFace task={task} isDone={isDone} onToggleDone={onToggleDone} onTake={onTake} onOpen={onOpen} />
+      <TaskCardFace task={task} isDone={isDone} onToggleDone={onToggleDone} assign={assign} onOpen={onOpen} />
     </div>
   )
 }
