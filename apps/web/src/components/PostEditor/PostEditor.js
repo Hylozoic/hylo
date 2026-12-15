@@ -96,7 +96,7 @@ import {
   getLinkPreview,
   getPostEditorDestinationGroups
 } from './PostEditor.store'
-import { MAX_POST_TOPICS } from 'util/constants'
+import { MAX_POST_TITLE_LENGTH, MAX_POST_TOPICS } from 'util/constants'
 import generateTempID from 'util/generateTempId'
 import { setQuerystringParam } from '@hylo/navigation'
 import { isMeetingUrl, sanitizeURL } from 'util/url'
@@ -155,7 +155,7 @@ function sameGroupId (a, b) {
 }
 
 const emojiOptions = ['', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟', '✅✅', '👍', '👎', '⁉️', '‼️', '❓', '❗', '🚫', '➡️', '🛑', '✅', '🛑🛑', '🌈', '🔴', '🔵', '🟤', '🟣', '🟢', '🟡', '🟠', '⚫', '⚪', '🤷🤷', '📆', '🤔', '❤️', '👏', '🎉', '🔥', '🤣', '😢', '😡', '🤷', '💃🕺', '⛔', '🙏', '👀', '🙌', '💯', '🔗', '🚀', '💃', '🕺', '🫶💯']
-const MAX_TITLE_LENGTH = 80
+const MAX_TITLE_LENGTH = MAX_POST_TITLE_LENGTH
 
 const getGroupNameForId = ormCreateSelector(
   orm,

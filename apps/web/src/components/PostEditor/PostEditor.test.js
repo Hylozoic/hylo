@@ -145,6 +145,29 @@ describe('PostEditor', () => {
     })
   })
 
+  describe('the title', () => {
+    it('takes up to 144 characters, for every post type', async () => {
+      for (const type of ['discussion', 'event', 'task']) {
+        const { unmount } = renderComponent({ post: { type, groups: [] } })
+        expect(await screen.findByTestId('post-editor-title')).toHaveAttribute('maxLength', '144')
+        unmount()
+      }
+    })
+
+    it('says when the title reaches the limit', async () => {
+      const user = userEvent.setup()
+      renderComponent()
+      const title = await screen.findByTestId('post-editor-title')
+      await user.clear(title)
+      await user.click(title)
+      await user.paste('a'.repeat(143))
+      expect(screen.queryByText(/Title limited to/)).not.toBeInTheDocument()
+      await user.type(title, 'b')
+      expect(title).toHaveValue('a'.repeat(143) + 'b')
+      expect(screen.getByText('Title limited to 144 characters')).toBeInTheDocument()
+    })
+  })
+
   describe('for a new event', () => {
     it('renders correctly', async () => {
       renderComponent({ post: { type: 'event', groups: [] } })
