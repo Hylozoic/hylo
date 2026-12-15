@@ -65,7 +65,7 @@ import { reorderViewPost } from 'store/actions/groupViews'
 // import toggleGroupTopicSubscribe from 'store/actions/toggleGroupTopicSubscribe'
 import { FETCH_POSTS, FETCH_TOPIC, FETCH_GROUP_TOPIC, CONTEXT_MY, VIEW_MENTIONS, VIEW_ANNOUNCEMENTS, VIEW_INTERACTIONS, VIEW_POSTS, VIEW_SAVED_POSTS, VIEW_DRAFTS, RESP_ADMINISTRATION, RESP_MANAGE_CONTENT } from 'store/constants'
 import presentPost from 'store/presenters/presentPost'
-import { buildKey, makeDropQueryResults } from 'store/reducers/queryResults'
+import { buildKey, makeDropQueryResults, STREAM_POST_TYPES } from 'store/reducers/queryResults'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import { getGroupViewById } from 'store/selectors/getGroupViews'
 import getMe from 'store/selectors/getMe'
@@ -95,6 +95,10 @@ const viewComponent = {
 }
 
 const dropPostResults = makeDropQueryResults(FETCH_POSTS)
+
+// What a calendar shows when its view doesn't limit the post types: the stream's types plus tasks,
+// which the stream itself shows only in its summary card. Only posts with a date are on it.
+export const CALENDAR_POST_TYPES = [...STREAM_POST_TYPES, 'task']
 
 const MOUSE_ACTIVATION = { distance: 5 }
 const TOUCH_ACTIVATION = { delay: 180, tolerance: 8 }
@@ -365,9 +369,10 @@ export default function ViewContent (props) {
       params.afterTime = luxonDate.startOf('month').startOf('week', { useLocaleWeeks: true }).startOf('day').toISO()
       params.beforeTime = luxonDate.endOf('month').endOf('week', { useLocaleWeeks: true }).plus({ day: 1 }).endOf('day').toISO()
       params.order = 'asc'
-      // Stream calendar has no view-level postTypes; events view already sets types: ['event']
+      // A calendar with no view-level postTypes (All Activity) shows every type of post with a date,
+      // tasks too (by due date); the events view already sets types: ['event']
       if (!params.filter && !params.types?.length) {
-        params.filter = 'event'
+        params.types = CALENDAR_POST_TYPES
       }
     } else if (view === 'events') {
       const today = DateTimeHelpers.dateTimeNow(getLocaleFromLocalStorage()).toISO()
