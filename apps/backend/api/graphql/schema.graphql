@@ -1,4 +1,38 @@
 scalar Date
+
+type ApiKey {
+  id: ID
+  createdAt: Date
+  expiresAt: Date
+  lastFour: String
+  lastUsedAt: Date
+  name: String
+  scope: String
+}
+
+type AuthorizedApp {
+  id: ID
+  grantedAt: Date
+  logoUrl: String
+  name: String
+  scopes: [String]
+}
+
+type CreateApiKeyResult {
+  apiKey: ApiKey
+  token: String
+}
+
+type DeveloperApp {
+  id: ID
+  clientSecret: String
+  createdAt: Date
+  homepageUrl: String
+  logoUrl: String
+  name: String
+  privacyPolicyUrl: String
+  redirectUris: [String]
+}
 scalar JSON
 
 type MetricPoint {
@@ -302,6 +336,15 @@ type Query {
     # 'active' (default) or 'resolved'
     status: String
   ): ModerationActionQuerySet
+
+  # API keys belonging to the current user. The token itself is never returned here.
+  myApiKeys: [ApiKey]
+
+  # OAuth apps the current user has allowed to act as them
+  myAuthorizedApps: [AuthorizedApp]
+
+  # OAuth apps the current user has registered
+  myDeveloperApps: [DeveloperApp]
 
   # Get all drafts for the currently logged in user
   myDrafts: [Draft]
@@ -3493,6 +3536,12 @@ type Mutation {
     # When true, grant to every current member of grantedByGroupId (userId is ignored)
     grantToAllMembers: Boolean
   ): ContentAccessResult
+  # Revoke one of your API keys
+  revokeApiKey(id: ID!): ApiKey
+  # Stop an OAuth app from acting as you
+  revokeAuthorizedApp(clientId: ID!): GenericResult
+  # Replace an OAuth app's client secret. The new secret is returned once.
+  rotateDeveloperAppSecret(id: ID!): DeveloperApp
   # Revoke content access (admin only)
   revokeContentAccess(
     accessId: ID!,
@@ -3522,17 +3571,19 @@ type Mutation {
   completePost(postId: ID, completionResponse: JSON): Post
   # For logged in user to add an Affiliation to their profile
   createAffiliation(data: AffiliationInput): Affiliation
+  # Create a personal API key. The token is returned once, on this response only.
+  createApiKey(name: String!, scope: String!, expiresInDays: Int!, password: String!): CreateApiKeyResult
   # Create a new profile link
   createUserProfileLink(data: UserProfileLinkInput): UserProfileLink
   # Add a comment to a Post
   createComment(data: CommentInput): Comment
+  # Register an OAuth app. The client secret is returned once, on this response only.
+  createDeveloperApp(name: String!, redirectUris: [String]!, homepageUrl: String, logoUrl: String, privacyPolicyUrl: String): DeveloperApp
   # Create a new funding round
   createFundingRound(data: FundingRoundInput): FundingRound
   # Create a new Group
   createGroup(
-    data: GroupInput,
-    # Create the group as a specific user. Only supported by particular API keys.
-    asUserId: ID
+    data: GroupInput
   ): Group
   # ---- Spaces & Views (see docs/spaces-and-views-engineering-spec.md section 4) ----
   # Create a new View in a Group's or Space's navigation menu
@@ -3693,6 +3744,8 @@ type Mutation {
   deleteUserProfileLink(id: ID): ID
   # Delete a comment
   deleteComment(id: ID): GenericResult
+  # Delete an OAuth app you registered, and the access people have granted it
+  deleteDeveloperApp(id: ID!): GenericResult
   # Delete a draft by ID
   deleteDraft(id: ID!): GenericResult
   # Delete a funding round
@@ -3884,6 +3937,8 @@ type Mutation {
   updateAllMemberships(data: MembershipInput): GenericResult
   # Edit a comment
   updateComment(id: ID, data: CommentInput): Comment
+  # Update an OAuth app you registered
+  updateDeveloperApp(id: ID!, name: String, redirectUris: [String], homepageUrl: String, logoUrl: String, privacyPolicyUrl: String): DeveloperApp
   # Update a profile link
   updateUserProfileLink(id: ID, data: UserProfileLinkInput): UserProfileLink
   # Reorder the logged in user's profile links. ids must be exactly those links, in the new order
@@ -3892,13 +3947,6 @@ type Mutation {
   updateFundingRound(id: ID, data: FundingRoundInput): FundingRound
   # Update a Group's settings. Only a group steward can call this.
   updateGroupSettings(id: ID, changes: GroupInput): Group
-  # Update a Group's settings. Only can be called via API key.
-  updateGroup(
-    id: ID,
-    changes: GroupInput,
-    # Update group as a particular User (with permission)
-    asUserId: ID
-  ): Group
   # Update a group responsibility
   updateGroupResponsibility(
     responsibilityId: ID,
