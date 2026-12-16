@@ -4,6 +4,7 @@ import { RECEIVE_FUNDING_ROUND_VOTES, RECEIVE_POST } from 'components/SocketList
 import { ALLOCATE_TOKENS_TO_SUBMISSION_PENDING } from 'routes/FundingRounds/FundingRounds.store'
 import toggleGroupTopicSubscribe from 'store/actions/toggleGroupTopicSubscribe'
 import updatePost from 'store/actions/updatePost'
+import { assignTask, unassignTask } from 'store/actions/taskActions'
 import {
   CLEAR_MODERATION_ACTION_PENDING,
   CREATE_MESSAGE,
@@ -863,6 +864,26 @@ describe('on UPDATE_POST', () => {
     })
 
     expect(orm.session(newState).Post.withId('456').details).toEqual('edited chat message')
+  })
+})
+
+describe('on ASSIGN_TASK and UNASSIGN_TASK', () => {
+  const memberIds = state => orm.session(state).Post.withId('70').members.toModelArray().map(m => m.id)
+  const respond = (action, field, ids) => ({
+    ...action,
+    payload: { data: { [field]: { id: '70', members: { total: ids.length, hasMore: false, items: ids.map(id => ({ id, name: `P${id}`, avatarUrl: '' })) } } } }
+  })
+
+  it('replaces the task\'s members with the ones the server returns', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Person.create({ id: '1', name: 'P1' })
+    session.Post.create({ id: '70', type: 'task', members: ['1'] })
+
+    const assigned = ormReducer(session.state, respond(assignTask({ postId: '70', userId: '2' }), 'assignTask', ['1', '2']))
+    expect(memberIds(assigned)).toEqual(['1', '2'])
+
+    const unassigned = ormReducer(assigned, respond(unassignTask({ postId: '70', userId: '1' }), 'unassignTask', ['2']))
+    expect(memberIds(unassigned)).toEqual(['2'])
   })
 })
 

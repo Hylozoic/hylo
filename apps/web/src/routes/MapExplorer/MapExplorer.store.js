@@ -21,6 +21,14 @@ export const UPDATE_STATE = `${MODULE_NAME}/UPDATE_STATE`
 
 export const FEATURE_TYPES = {
   ...POST_TYPES,
+  // New project posts can no longer be made (so they are not in POST_TYPES), but existing
+  // ones still show on the map
+  project: {
+    primaryColor: [252, 128, 0, 255],
+    backgroundColor: 'rgba(252, 128, 0, .2)',
+    map: true,
+    label: 'Project'
+  },
   member: {
     primaryColor: [201, 88, 172, 255],
     backgroundColor: 'rgba(201, 88, 172, 1.000)',
@@ -32,6 +40,11 @@ export const FEATURE_TYPES = {
     map: true
   }
 }
+
+// The post types drawn on the map. The pin query names them: with no types the backend returns
+// only the stream's default types, which leave out tasks
+export const MAP_POST_TYPES = Object.keys(FEATURE_TYPES)
+  .filter(type => FEATURE_TYPES[type].map && !['group', 'member'].includes(type))
 
 export function formatBoundingBox (bbox) {
   return bbox ? [{ lng: bbox[0], lat: bbox[1] }, { lng: bbox[2], lat: bbox[3] }] : bbox
@@ -47,6 +60,7 @@ const groupPostsQuery = (postsFragment, extraVariables = '') => `query (
   $filter: String,
   $first: Int,
   $forCollection: ID,
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $offset: Int,
   $order: String,
@@ -82,6 +96,7 @@ const postsQuery = (postsFragment, extraVariables = '') => `query (
   $first: Int,
   $forCollection: ID,
   $groupSlugs: [String]
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $interactedWithBy: [ID],
   $mentionsOf: [ID]
@@ -227,6 +242,7 @@ export function fetchPostsForMap ({ activePostsOnly, childPostInclusion = 'yes',
       filter: $filter,
       first: $first,
       forCollection: $forCollection,
+      hasDueDate: $hasDueDate,
       isFulfilled: $isFulfilled,
       offset: $offset,
       order: $order,
@@ -277,6 +293,7 @@ export function fetchPostsForMap ({ activePostsOnly, childPostInclusion = 'yes',
       first: $first,
       forCollection: $forCollection,
       groupSlugs: $groupSlugs,
+      hasDueDate: $hasDueDate,
       isFulfilled: $isFulfilled,
       interactedWithBy: $interactedWithBy,
       mentionsOf: $mentionsOf
@@ -334,7 +351,8 @@ export function fetchPostsForMap ({ activePostsOnly, childPostInclusion = 'yes',
         sortBy,
         search,
         topic: null,
-        topics
+        topics,
+        types: MAP_POST_TYPES
       }
     },
     meta: {

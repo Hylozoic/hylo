@@ -19,6 +19,8 @@ import FlagBadge from 'components/FlagBadge'
 import Icon from 'components/Icon'
 import Tooltip from 'components/Tooltip'
 import PostCompletion from '../PostCompletion'
+import TaskStatusChip from 'components/TaskStatusChip'
+import ConvertProjectPill from 'components/ConvertProjectPill'
 import { getPostTypeIcon, PROPOSAL_STATUS_CASUAL, PROPOSAL_STATUS_COMPLETED } from 'store/models/Post'
 import { RESP_ADMINISTRATION, RESP_MANAGE_CONTENT } from 'store/constants'
 import { removePostFromUrl, editPostUrl, duplicatePostUrl, postUrl as buildPostUrl, groupUrl, personUrl, tagSearchUrl, spaceUrl } from '@hylo/navigation'
@@ -34,6 +36,8 @@ import useCurrentPinnableView from 'hooks/useCurrentPinnableView'
 import { displayNameForView } from '@hylo/presenters/GroupViewPresenter'
 import { useEffectiveGroupSlug, useGroupRouteOpts } from 'contexts/SpaceGroupContext'
 import pinPostAction from 'store/actions/pinPost'
+import { fetchTaskPlacements } from 'store/actions/taskActions'
+import { showTaskDoneToast, undoTaskDoneChange } from 'components/TaskBoard/taskDoneToast'
 import { followPost as followPostAction, unfollowPost as unfollowPostAction } from 'store/actions/followPost'
 import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
 import { cn } from 'util/index'
@@ -142,6 +146,10 @@ function PostHeader (props) {
   // Other group admins can edit too when the creator allowed it (#1727); the server decides
   const canEdit = isCreator || !!canEditFromServer
   const canFlag = !isCreator
+  // A legacy project post can become a project space. Only its creator is offered this, and
+  // only in a group where they are allowed to create spaces.
+  const canConvertToSpace = type === 'project' && isCreator && !!group?.id && group.type !== 'space' &&
+    responsibilities.includes(RESP_ADMINISTRATION)
   const canModerate = !isCreator && responsibilities.includes(RESP_MANAGE_CONTENT)
   const pinnableView = useCurrentPinnableView()
   const belongsToCurrentGroup = (postGroups || []).length === 0 ||
@@ -231,23 +239,50 @@ function PostHeader (props) {
     onRemovePost?.(id)
   }, [canModerate, id, groupSlug, dispatch, closeUrl, onRemovePost])
 
-  const fulfillPost = useCallback(() => {
-    if (!canCompletePost) return
+  // A task is completed by anyone who can work on it, as on its board. Completing or reopening
+  // it moves it to a done (or not done) column, so its status is reloaded afterwards.
+  const isTask = type === 'task'
+  const canFulfill = isTask ? canEdit && !!currentUser : canCompletePost
+  const refreshTask = useCallback(() => {
+    if (isTask) dispatch(fetchTaskPlacements(id))
+  }, [isTask, id, dispatch])
+
+  // Completing or reopening a task says so, with an Undo that reverses it and puts the task back
+  // in the column and place it had on each of its boards
+  const announceTaskDone = useCallback((done) => {
+    if (!isTask) return
+    showTaskDoneToast({
+      t,
+      task: post,
+      done,
+      onUndo: async () => {
+        await undoTaskDoneChange({ dispatch, t, postId: id })
+        refreshTask()
+      }
+    })
+  }, [isTask, post, id, dispatch, refreshTask, t])
+
+  const fulfillPost = useCallback(async () => {
+    if (!canFulfill) return
     if (fulfillPostProp) {
       fulfillPostProp(id)
     } else {
-      dispatch(fulfillPostAction(id))
+      await dispatch(fulfillPostAction(id))
+      refreshTask()
+      announceTaskDone(true)
     }
-  }, [canCompletePost, fulfillPostProp, id, dispatch])
+  }, [canFulfill, fulfillPostProp, id, dispatch, refreshTask, announceTaskDone])
 
-  const unfulfillPost = useCallback(() => {
-    if (!canCompletePost) return
+  const unfulfillPost = useCallback(async () => {
+    if (!canFulfill) return
     if (unfulfillPostProp) {
       unfulfillPostProp(id)
     } else {
-      dispatch(unfulfillPostAction(id))
+      await dispatch(unfulfillPostAction(id))
+      refreshTask()
+      announceTaskDone(false)
     }
-  }, [canCompletePost, unfulfillPostProp, id, dispatch])
+  }, [canFulfill, unfulfillPostProp, id, dispatch, refreshTask, announceTaskDone])
 
   const savePost = useCallback(() => {
     if (savePostProp) {
@@ -386,10 +421,11 @@ function PostHeader (props) {
       { icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Remove From Group'), onClick: canModerate ? () => removePost(t('Are you sure you want to remove this post? You cannot undo this.')) : undefined, red: true }
     ], item => item && (isFunction(item.onClick) || item.disabled || item.items?.length))
 
-  const typesWithTimes = ['action', 'offer', 'request', 'resource', 'project', 'proposal']
+  const typesWithTimes = ['action', 'offer', 'request', 'resource', 'project', 'task', 'proposal']
   const canHaveTimes = typesWithTimes.includes(type)
 
-  const typesWithCompletion = ['offer', 'request', 'resource', 'project', 'proposal']
+  // A task can also be completed by moving it to a done column (see TaskStatusChip)
+  const typesWithCompletion = ['offer', 'request', 'resource', 'project', 'proposal', 'task']
   const canBeCompleted = typesWithCompletion.includes(type) && (type !== 'proposal' || (proposalStatus === PROPOSAL_STATUS_COMPLETED || proposalStatus === PROPOSAL_STATUS_CASUAL))
   const actualEndTime = fulfilledAt && fulfilledAt < endTime ? fulfilledAt : endTime
 
@@ -417,7 +453,9 @@ function PostHeader (props) {
   if (fulfilledAt && fulfilledAt <= endTime) {
     endString = t('Completed: {{endTime}}', { endTime: endDisplay })
   } else {
-    endString = TextHelpers.isDateInTheFuture(endTime) ? t('Ends: {{endTime}}', { endTime: endDisplay }) : actualEndTime ? t('Ended: {{endTime}}', { endTime: endDisplay }) : false
+    endString = type === 'task' && endTime
+      ? t('Due: {{endTime}}', { endTime: endDisplay })
+      : TextHelpers.isDateInTheFuture(endTime) ? t('Ends: {{endTime}}', { endTime: endDisplay }) : actualEndTime ? t('Ended: {{endTime}}', { endTime: endDisplay }) : false
   }
 
   let timeWindow = ''
@@ -503,19 +541,29 @@ function PostHeader (props) {
       </div>
 
       <div className={cn('flex flex-col xs:flex-row justify-between')}>
+        {type === 'task' && (
+          <div className={cn('ml-2 mb-1', { hidden: constrained })}>
+            <TaskStatusChip post={post} groupId={group?.id} canEdit={canEdit && !!currentUser} />
+          </div>
+        )}
+        {canConvertToSpace && (
+          <div className={cn('ml-2 mb-1', { hidden: constrained })}>
+            <ConvertProjectPill postId={id} group={group} />
+          </div>
+        )}
         {canHaveTimes && timeWindow.length > 0 && (
           <div className={cn('ml-2 mb-1 bg-selected/10 p-1 rounded-lg text-selected text-xs font-bold flex items-center justify-center inline-block px-2', { hidden: constrained })}>
             {timeWindow}
           </div>
         )}
       </div>
-      {canBeCompleted && canCompletePost && expanded && (
+      {canBeCompleted && canFulfill && expanded && (
         <PostCompletion
           type={type}
           startTime={startTime}
           endTime={endTime}
           isFulfilled={!!fulfilledAt}
-          isModerator={canCompleteAsModerator}
+          isModerator={!isTask && canCompleteAsModerator}
           fulfillPost={fulfillPost}
           unfulfillPost={unfulfillPost}
         />

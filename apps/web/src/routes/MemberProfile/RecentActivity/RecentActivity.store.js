@@ -26,6 +26,7 @@ const recentActivityQuery =
   $groupSlugs: [String],
   $id: ID,
   $interactedWithBy: [ID],
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $mentionsOf: [ID],
   $commentsOffset: Int,
