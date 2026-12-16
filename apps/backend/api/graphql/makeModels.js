@@ -22,6 +22,7 @@ import {
 import { LOCATION_DISPLAY_PRECISION } from '../../lib/constants'
 import { parseAcceptedPostTypes } from '../models/post/validatePostData'
 import { canEditPost } from '../models/post/postEditPermissions'
+import { boardGroupIdsForMember, placementsForPost } from '../models/task/placement'
 import { listBlockingSpaces } from '../models/space/convertChatSpaceToDiscussion'
 import InvitationService from '../services/InvitationService'
 import {
@@ -130,6 +131,22 @@ function parsePostNoticeData (post) {
 }
 
 export default function makeModels (userId, isAdmin, apiClient) {
+  // The ids of a column's tasks this user can see. postFilter joins groups_posts, which gives
+  // a task posted to several groups one row per group; selecting ids into a subquery keeps
+  // each task once, so the column's paging and tasksTotal count every task a single time.
+  const visibleTaskIds = (statusId, { assigneeId, hasDueDate, search }) =>
+    postFilter(userId, isAdmin)(Post.query(q => {
+      TaskStatus.tasksQuery(q, statusId, { assigneeId, hasDueDate, ordered: false, search })
+      q.select('posts.id')
+    })).query()
+
+  // Where a task sits on a board (its column) is per board, and only members of the board's
+  // group see that board's tasks, as with moving them (mutations/task.js)
+  const canSeeBoard = async groupId => {
+    if (isAdmin) return true
+    return !!userId && GroupMembership.hasActiveMembership(userId, groupId)
+  }
+
   const nonAdminFilter = makeFilterToggle(!isAdmin)
 
   // XXX: for now give super API users more access, in the future track which groups each client can access
@@ -652,6 +669,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
               filter,
               forCollection,
               groupSlugs,
+              hasDueDate,
               interactedWithBy,
               isFulfilled,
               mentionsOf,
@@ -680,6 +698,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
                   cursor,
                   forCollection,
                   groupSlugs,
+                  hasDueDate,
                   interactedWithBy,
                   isFulfilled,
                   mentionsOf,
@@ -828,6 +847,14 @@ export default function makeModels (userId, isAdmin, apiClient) {
           }
         },
         savedAt: p => p.savedAtForUser(userId),
+        // A task's column is per board: show only the boards of groups the viewer belongs to
+        taskPlacements: async p => {
+          if (!p.isTask()) return []
+          const placements = await placementsForPost(p.id)
+          if (isAdmin) return placements
+          const memberOf = await boardGroupIdsForMember(userId, placements.map(pl => pl.groupId))
+          return placements.filter(pl => memberOf.has(pl.groupId))
+        },
         tokensAllocated: async p => {
           if (!userId) return null
           const postUser = await PostUser.find(p.get('id'), userId)
@@ -914,6 +941,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
         first,
         forCollection,
         groupSlugs,
+        hasDueDate,
         interactedWithBy,
         isFulfilled,
         mentionsOf,
@@ -940,6 +968,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
           cursor,
           forCollection,
           groupSlugs,
+          hasDueDate,
           interactedWithBy,
           isFulfilled,
           limit: first,
@@ -1094,6 +1123,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
               cursor,
               forCollection,
               filter,
+              hasDueDate,
               isAnnouncement,
               isFulfilled,
               order,
@@ -1111,6 +1141,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
                 collectionToFilterOut,
                 cursor,
                 forCollection,
+                hasDueDate,
                 isAnnouncement,
                 isFulfilled,
                 order,
@@ -1231,7 +1262,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
           viewPosts: {
             querySet: true,
             arguments: () => [userId],
-            filter: (relation, { activePostsOnly = false, afterTime, beforeTime, boundingBox, collectionToFilterOut, filter, forCollection, isFulfilled, order, rsvpResponse, search, sortBy, topic, topics, types }) =>
+            filter: (relation, { activePostsOnly = false, afterTime, beforeTime, boundingBox, collectionToFilterOut, filter, forCollection, hasDueDate, isFulfilled, order, rsvpResponse, search, sortBy, topic, topics, types }) =>
               relation.query(q => {
                 filterAndSortPosts({
                   activePostsOnly,
@@ -1240,6 +1271,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
                   boundingBox,
                   collectionToFilterOut,
                   forCollection,
+                  hasDueDate,
                   isFulfilled,
                   order,
                   rsvpResponse,
@@ -1278,6 +1310,19 @@ export default function makeModels (userId, isAdmin, apiClient) {
         // jsonb may come back as a JSON string after save; [String] cannot serialize that.
         acceptedPostTypes: g => parseAcceptedPostTypes(g.get('accepted_post_types')),
         eventCalendarUrl: g => g.eventCalendarUrl(),
+        taskEvents: async (g, { sinceDaysAgo = 1 }) => {
+          if (!userId || !(await GroupMembership.hasActiveMembership(userId, g))) return []
+          return TaskEvent.recentForGroup(g.id, sinceDaysAgo)
+        },
+        // Read through the group, so a column is only seen by those who can see its board
+        taskStatus: (g, { id }) => id
+          ? TaskStatus.where({ id, group_id: g.id }).fetch()
+          : null,
+        // A member opening the board for the first time gets the default columns, unless only the
+        // existing ones are asked for (the post editor's column choice, which skips unused boards)
+        taskStatuses: async (g, { existingOnly } = {}) => !existingOnly && userId && await GroupMembership.hasActiveMembership(userId, g)
+          ? TaskStatus.ensureForGroup(g.id)
+          : TaskStatus.forGroup(g.id),
         // commonRoles: async g => g.commonRoles(),
         canAccess: g => g ? g.canAccess(userId) : false,
         chatConverted: g => Boolean(g && g.getSetting('chat_converted_to_post_id')),
@@ -1906,6 +1951,45 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'user'
       ],
       fetchMany: args => TagFollow.query()
+    },
+
+    TaskEvent: {
+      model: TaskEvent,
+      attributes: [
+        'id',
+        'created_at',
+        'meta',
+        'type'
+      ],
+      relations: ['actor', 'post']
+    },
+
+    TaskStatus: {
+      model: TaskStatus,
+      attributes: [
+        'id',
+        'category',
+        'name',
+        'order'
+      ],
+      relations: ['group'],
+      getters: {
+        // A column's tasks are only shown to members of the board's group
+        tasks: async (status, { first = 100, offset = 0, assigneeId, hasDueDate, search }) => {
+          if (!(await canSeeBoard(status.get('group_id')))) return []
+          return Post.query(q => {
+            q.whereIn('posts.id', visibleTaskIds(status.id, { assigneeId, hasDueDate, search }))
+            TaskStatus.tasksQuery(q, status.id, { assigneeId })
+            q.limit(Math.max(1, Math.min(first, 500))).offset(Math.max(0, offset))
+          }).fetchAll().then(result => result.models)
+        },
+        tasksTotal: async (status, { assigneeId, hasDueDate, search }) => {
+          if (!(await canSeeBoard(status.get('group_id')))) return 0
+          return Post.query(q => {
+            q.whereIn('posts.id', visibleTaskIds(status.id, { assigneeId, hasDueDate, search }))
+          }).count().then(Number)
+        }
+      }
     },
 
     Track: {
