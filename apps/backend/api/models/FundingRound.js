@@ -400,18 +400,26 @@ module.exports = bookshelf.Model.extend({
     await membership.save({ created_at: new Date() }, { patch: true, transacting })
     await round.save({ num_participants: (round.get('num_participants') || 0) + 1 }, { transacting })
 
-    const canAllocateOnJoin = round.get('allow_late_joiners') &&
-      round.get('voting_method') === 'token_allocation_constant' &&
-      await round.spaceStatus({ transacting }) === FundingRound.PHASES.VOTING &&
-      round.get('total_tokens')
-
-    // Late joiners only receive tokens when the round is already in voting
-    if (canAllocateOnJoin && await round.canUserVote(userId)) {
-      membership.addSetting({ tokensRemaining: round.get('total_tokens') })
-      await GroupMembership.mergeSettings(membership.id, { tokensRemaining: round.get('total_tokens') }, { transacting })
-    }
+    await FundingRound.grantLateJoinerTokens(round, userId, membership, { transacting })
 
     return membership
+  },
+
+  /**
+   * Give someone who joins during voting their full token balance, when the round
+   * allows late joiners and every voter gets the same number of tokens.
+   */
+  grantLateJoinerTokens: async function (round, userId, membership, { transacting } = {}) {
+    if (!round || !membership || !userId) return
+    const totalTokens = round.get('total_tokens')
+    const canAllocate = round.get('allow_late_joiners') &&
+      round.get('voting_method') === 'token_allocation_constant' &&
+      totalTokens &&
+      await round.spaceStatus({ transacting }) === FundingRound.PHASES.VOTING
+    if (!canAllocate) return
+    if (!await round.canUserVote(userId, { transacting })) return
+    membership.addSetting({ tokensRemaining: totalTokens })
+    await GroupMembership.mergeSettings(membership.id, { tokensRemaining: totalTokens }, { transacting })
   },
 
   /**

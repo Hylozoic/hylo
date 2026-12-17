@@ -17,6 +17,16 @@ function parseFundingRoundDate (value) {
 }
 
 // XXX: convertGraphqlData turns Date objects into {} — re-parse from original input
+/** Point the submissions menu item at the round's unit term. */
+async function syncSubmissionViewName (groupId, plural, { transacting } = {}) {
+  if (!groupId || !plural) return
+  const query = bookshelf.knex('group_views')
+    .where({ group_id: groupId, type: 'funding-round-submissions' })
+    .update({ name: plural, updated_at: new Date() })
+  if (transacting) query.transacting(transacting)
+  await query
+}
+
 const fixDateFields = (attrs, data) => {
   const dateFields = [
     { from: 'votingOpensAt', to: 'voting_opens_at' },
@@ -81,6 +91,8 @@ export async function createFundingRound (userId, data) {
   if (group.get('type') === 'space' && !group.get('funding_round_id')) {
     await group.save({ funding_round_id: round.id }, { patch: true })
   }
+
+  await syncSubmissionViewName(group.id, round.get('submission_descriptor_plural'))
 
   return round
 }
@@ -176,6 +188,10 @@ export async function updateFundingRound (userId, id, data) {
     }
 
     await round.save({ updated_at: new Date(), ...updatedAttrs }, { transacting, patch: true })
+
+    if (updatedAttrs.submission_descriptor_plural) {
+      await syncSubmissionViewName(round.get('group_id'), updatedAttrs.submission_descriptor_plural, { transacting })
+    }
 
     await doPhaseTransition(userId, round, { transacting, notifications })
 

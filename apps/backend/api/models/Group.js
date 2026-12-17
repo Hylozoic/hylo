@@ -38,6 +38,27 @@ export const GROUP_MEMBERSHIP_ATTR_UPDATE_WHITELIST = [
 // Notification prefs to copy from a parent membership onto an auto-added space membership.
 // addMembers replaces its default settings when callers pass settings, so these must be included.
 // Missing keys fall back to the same defaults a normal join would get.
+/**
+ * People who join a funding-round space during voting get their tokens here.
+ * The join button uses addMembers, which previously skipped the late-joiner grant.
+ */
+async function grantLateJoinerTokens (group, userIds, memberships, { transacting } = {}) {
+  const roundId = group.get('funding_round_id')
+  const joinedIds = new Set((userIds || []).map(id => String(id)))
+  if (!roundId || joinedIds.size === 0) return
+
+  const round = await FundingRound.where({ id: roundId })
+    .query(q => q.whereNull('deactivated_at'))
+    .fetch({ transacting })
+  if (!round) return
+
+  for (const membership of memberships) {
+    const memberId = String(membership.get('user_id'))
+    if (!joinedIds.has(memberId)) continue
+    await FundingRound.grantLateJoinerTokens(round, memberId, membership, { transacting })
+  }
+}
+
 function notificationSettingsFromMembership (membership) {
   const settings = (membership && membership.get('settings')) || {}
   return {
@@ -841,7 +862,10 @@ module.exports = bookshelf.Model.extend(merge({
 
     recordJoins(this.id, newMemberships, existingMemberships, reactivatedUserIds, analyticsSource, analyticsProperties)
 
-    return updatedMemberships.concat(newMemberships)
+    const memberships = updatedMemberships.concat(newMemberships)
+    await grantLateJoinerTokens(this, newUserIds.concat(reactivatedUserIds), memberships, { transacting })
+
+    return memberships
   },
 
   // TODO: remove this, we are not using it right now

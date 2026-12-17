@@ -1,7 +1,7 @@
 import orm from 'store/models' // this initializes redux-orm
 import ormReducer from './index'
 import { RECEIVE_FUNDING_ROUND_VOTES, RECEIVE_POST } from 'components/SocketListener/SocketListener.store'
-import { ALLOCATE_TOKENS_TO_SUBMISSION_PENDING } from 'routes/FundingRounds/FundingRounds.store'
+import { ALLOCATE_TOKENS_TO_SUBMISSION, ALLOCATE_TOKENS_TO_SUBMISSION_PENDING } from 'routes/FundingRounds/FundingRounds.store'
 import toggleGroupTopicSubscribe from 'store/actions/toggleGroupTopicSubscribe'
 import updatePost from 'store/actions/updatePost'
 import { assignTask, unassignTask } from 'store/actions/taskActions'
@@ -1333,5 +1333,40 @@ describe('on RECEIVE_FUNDING_ROUND_VOTES', () => {
     const post = orm.session(state).Post.withId('5')
     expect(post.tokensAllocated).toEqual(3)
     expect(post.totalTokensAllocated).toEqual(9)
+  })
+
+  it('undoes only the failed vote, keeping other votes and live totals', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Post.create({ id: '5', totalTokensAllocated: 11, tokensAllocated: 1 })
+    session.Post.create({ id: '6', totalTokensAllocated: 4, tokensAllocated: 1 })
+    session.FundingRound.create({ id: '9', tokensRemaining: 3 })
+
+    const state = ormReducer(session.state, {
+      type: ALLOCATE_TOKENS_TO_SUBMISSION,
+      error: true,
+      payload: new Error('Not enough tokens remaining'),
+      meta: { postId: '5', tokens: 1, previousTokens: 0, fundingRoundId: '9' }
+    })
+
+    const next = orm.session(state)
+    expect(next.Post.withId('5').tokensAllocated).toEqual(0)
+    expect(next.Post.withId('5').totalTokensAllocated).toEqual(10)
+    expect(next.Post.withId('6').tokensAllocated).toEqual(1)
+    expect(next.FundingRound.withId('9').tokensRemaining).toEqual(4)
+  })
+
+  it('takes the saved vote and total from the server response', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Post.create({ id: '5', totalTokensAllocated: 9, tokensAllocated: 1 })
+
+    const state = ormReducer(session.state, {
+      type: ALLOCATE_TOKENS_TO_SUBMISSION,
+      payload: { data: { allocateTokensToSubmission: { id: '5', tokensAllocated: 1, totalTokensAllocated: 12 } } },
+      meta: { postId: '5', tokens: 1, previousTokens: 0 }
+    })
+
+    const post = orm.session(state).Post.withId('5')
+    expect(post.tokensAllocated).toEqual(1)
+    expect(post.totalTokensAllocated).toEqual(12)
   })
 })

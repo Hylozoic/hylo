@@ -12,6 +12,7 @@ import {
   doPhaseTransition,
   allocateTokensToSubmission
 } from './fundingRound'
+import { joinSpace } from './spaces'
 
 const MEMBER_ROLE_ERROR = 'The All Members role cannot be edited, assigned or used as a requirement'
 
@@ -508,6 +509,21 @@ describe('joinFundingRound', () => {
 
     const membership = await GroupMembership.forPair(user.id, space).fetch()
     expect(membership.get('settings')?.tokensRemaining || 0).to.equal(0)
+  })
+
+  it('allocates tokens when joining the space during voting if allowLateJoiners is on', async () => {
+    await space.save({ accessibility: Group.Accessibility.OPEN }, { patch: true })
+    await patchRound(round, {
+      allow_late_joiners: true,
+      phase: FundingRound.PHASES.VOTING,
+      total_tokens: 100,
+      voting_method: 'token_allocation_constant'
+    })
+
+    await joinSpace(user.id, space.id)
+
+    const membership = await GroupMembership.forPair(user.id, space).fetch()
+    expect(membership.get('settings').tokensRemaining).to.equal(100)
   })
 
   it('allocates tokens when joining during voting if allowLateJoiners is on', async () => {
