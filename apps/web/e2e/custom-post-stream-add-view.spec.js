@@ -20,12 +20,13 @@ test.setTimeout(180000)
 const GROUP_SLUG = 'e2e-private-group'
 const screenshotDir = path.resolve(import.meta.dirname, 'screenshots')
 const en = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../public/locales/en.json'), 'utf8'))
-const PILLS = ['discussion', 'event', 'resource', 'project', 'proposal', 'request', 'offer']
+const PILLS = ['discussion', 'event', 'resource', 'project', 'task', 'proposal', 'request', 'offer']
 const PILL_LABEL_KEYS = {
   discussion: 'view-discussions',
   event: 'view-events',
   resource: 'view-resources',
   project: 'view-projects',
+  task: 'view-tasks',
   proposal: 'view-proposals',
   request: 'view-requests',
   offer: 'view-offers'

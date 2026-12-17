@@ -50,6 +50,18 @@ export function formatBoundingBox (bbox) {
   return bbox ? [{ lng: bbox[0], lat: bbox[1] }, { lng: bbox[2], lat: bbox[3] }] : bbox
 }
 
+/**
+ * A [west, south, east, north] box around a center at a zoom, sized for an 800×600 map.
+ * Used to load pins before Mapbox has reported its real bounds (the style can be slow to load).
+ */
+export function approximateBoundingBox ({ lat, lng, zoom, width = 800, height = 600 }) {
+  const latRad = lat * Math.PI / 180
+  const metersPerPixel = 156543.03392 * Math.cos(latRad) / (2 ** zoom)
+  const dLat = (height / 2) * metersPerPixel / 110540
+  const dLng = (width / 2) * metersPerPixel / (111320 * (Math.cos(latRad) || 1e-6))
+  return [lng - dLng, lat - dLat, lng + dLng, lat + dLat]
+}
+
 const groupPostsQuery = (postsFragment, extraVariables = '') => `query (
   $activePostsOnly: Boolean,
   $afterTime: Date,

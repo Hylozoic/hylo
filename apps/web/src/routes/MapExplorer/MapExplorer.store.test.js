@@ -7,6 +7,7 @@ import {
 } from 'store/constants'
 
 import reducer, {
+  approximateBoundingBox,
   fetchGroupsForMap,
   fetchMembers,
   fetchPostsForDrawer,
@@ -29,6 +30,18 @@ import reducer, {
 describe('formatBoundingBox', () => {
   it('formats a bounding box', () => {
     expect(formatBoundingBox([12, 13, 14, 15])).toEqual([{ lng: 12, lat: 13 }, { lng: 14, lat: 15 }])
+  })
+})
+
+describe('approximateBoundingBox', () => {
+  it('contains its center, and a closer zoom covers less ground', () => {
+    const wide = approximateBoundingBox({ lat: -14.5, lng: -138.5, zoom: 11 })
+    const close = approximateBoundingBox({ lat: -14.5, lng: -138.5, zoom: 14 })
+    expect(wide[0]).toBeLessThan(-138.5)
+    expect(wide[2]).toBeGreaterThan(-138.5)
+    expect(wide[1]).toBeLessThan(-14.5)
+    expect(wide[3]).toBeGreaterThan(-14.5)
+    expect(close[2] - close[0]).toBeLessThan(wide[2] - wide[0])
   })
 })
 

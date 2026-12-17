@@ -53,6 +53,7 @@ import {
   FEATURE_TYPES,
   FETCH_POSTS_MAP,
   FETCH_POSTS_MAP_DRAWER,
+  approximateBoundingBox,
   fetchMembers,
   fetchPostsForDrawer,
   fetchPostsForMap,
@@ -450,6 +451,18 @@ function MapExplorer (props) {
   }, [dispatch, currentUser, location])
 
   const updateBoundingBox = useCallback(bbox => dispatch(updateState({ totalBoundingBoxLoaded: bbox, mapScopeKey })), [dispatch, mapScopeKey])
+
+  // Ask for pins as soon as the center is known. Waiting for the map's load event left the pin
+  // query unsent whenever the Mapbox style had not loaded yet. Without a center in the URL,
+  // wait for the group so the box isn't the Africa fallback.
+  useEffect(() => {
+    if (totalBoundingBoxLoaded || !centerLocation) return
+    if (!centerParam && groupPending) return
+    const lat = parseFloat(centerLocation.lat)
+    const lng = parseFloat(centerLocation.lng)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(zoom)) return
+    updateBoundingBox(approximateBoundingBox({ lat, lng, zoom }))
+  }, [totalBoundingBoxLoaded, centerLocation, centerParam, groupPending, zoom, updateBoundingBox])
 
   const updateQueryParams = useCallback((params, replace) => updateUrlFromStore(params, replace), [updateUrlFromStore])
 
