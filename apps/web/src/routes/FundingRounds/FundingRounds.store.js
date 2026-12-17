@@ -513,7 +513,7 @@ export function ormSessionReducer (
   session,
   { type, meta, payload }
 ) {
-  const { Post, FundingRound, Role } = session
+  const { Post, FundingRound, Group, Role } = session
 
   switch (type) {
     case CREATE_POST: {
@@ -553,6 +553,32 @@ export function ormSessionReducer (
         return round.update({ phase: expectedPhase })
       }
       return round
+    }
+
+    case CREATE_FUNDING_ROUND: {
+      const created = payload?.data?.createFundingRound
+      if (!created?.id) break
+      const group = created.group?.id && Group.withId(created.group.id)
+      if (group) {
+        group.update({
+          fundingRound: {
+            ...(group.fundingRound || {}),
+            id: created.id,
+            submissionDescriptor: created.submissionDescriptor,
+            submissionDescriptorPlural: created.submissionDescriptorPlural,
+            tokenType: created.tokenType,
+            votingMethod: created.votingMethod,
+            totalTokens: created.totalTokens
+          }
+        })
+      }
+      syncFundingRoundEmbeddedData(session, created.id, {
+        submissionDescriptor: created.submissionDescriptor,
+        submissionDescriptorPlural: created.submissionDescriptorPlural,
+        tokenType: created.tokenType,
+        votingMethod: created.votingMethod
+      })
+      break
     }
 
     case UPDATE_FUNDING_ROUND_PENDING: {
