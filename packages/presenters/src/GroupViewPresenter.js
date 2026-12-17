@@ -181,6 +181,21 @@ const LUCIDE_ICON_NAMES = new Set([
   'Vote'
 ])
 
+/** Plural unit term for a funding-round or track content view, when the space has one. */
+function unitTermForView (view, spaceGroup) {
+  if (view?.type === 'funding-round-submissions') {
+    return spaceGroup?.fundingRound?.submissionDescriptorPlural ||
+      view.linkedGroup?.fundingRound?.submissionDescriptorPlural ||
+      null
+  }
+  if (view?.type === 'track-actions') {
+    return spaceGroup?.track?.actionDescriptorPlural ||
+      view.linkedGroup?.track?.actionDescriptorPlural ||
+      null
+  }
+  return null
+}
+
 /** Translates a stored view name when it is a view-* or widget-* locale key. */
 export function translateViewName (name, t) {
   if (!name) return name
@@ -261,20 +276,13 @@ export function displayNameForView (view, t, { spaceGroup } = {}) {
     if (view.name) return translateViewName(view.name, t)
     return view.linkedGroup?.name || spaceGroup?.name
   }
+
+  // These views keep a default stored name ("Submissions" / "Actions"). The space's
+  // unit term is the label, including when that stored name is already set.
+  const unitTerm = unitTermForView(view, spaceGroup)
+  if (unitTerm) return unitTerm
+
   if (view?.name) return translateViewName(view.name, t)
-
-  // Default type labels for track/FR content views use the configured unit term.
-  if (view?.type === 'funding-round-submissions') {
-    const plural = spaceGroup?.fundingRound?.submissionDescriptorPlural ||
-      view.linkedGroup?.fundingRound?.submissionDescriptorPlural
-    if (plural) return plural
-  }
-  if (view?.type === 'track-actions') {
-    const plural = spaceGroup?.track?.actionDescriptorPlural ||
-      view.linkedGroup?.track?.actionDescriptorPlural
-    if (plural) return plural
-  }
-
   if (view?.type) return translateViewName(`view-${view.type}`, t)
   return ''
 }

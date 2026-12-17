@@ -27,6 +27,16 @@ module.exports = bookshelf.Model.extend({
     return RichText.processHTML(this.get('criteria'))
   },
 
+  /** Min and max tokens per submission. An unset minimum is 0 and an unset maximum is 1. */
+  allocationLimits () {
+    const min = this.get('min_token_allocation')
+    const max = this.get('max_token_allocation')
+    return {
+      min: min == null ? 0 : Number(min),
+      max: max == null ? 1 : Number(max)
+    }
+  },
+
   /** Display name lives on the Funding Round space group. */
   async displayName ({ transacting } = {}) {
     if (this.relations.group) return this.relations.group.get('name') || ''
@@ -335,6 +345,8 @@ module.exports = bookshelf.Model.extend({
 
   create: async function (attrs, userId) {
     attrs.voting_method = attrs.voting_method || 'token_allocation_constant'
+    if (attrs.min_token_allocation == null) attrs.min_token_allocation = 0
+    if (attrs.max_token_allocation == null) attrs.max_token_allocation = 1
 
     return await bookshelf.transaction(async transacting => {
       const round = this.forge({ created_at: new Date(), updated_at: new Date(), ...attrs })

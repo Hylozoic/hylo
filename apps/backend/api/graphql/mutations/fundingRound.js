@@ -338,6 +338,14 @@ export async function allocateTokensToSubmission (userId, postId, tokens) {
     // Calculate the difference
     const tokenDifference = tokens - currentAllocation
 
+    const { min, max } = round.allocationLimits()
+    if (tokens > max) {
+      throw new GraphQLError(`Cannot allocate more than ${max} tokens per submission`)
+    }
+    if (tokens > 0 && tokens < min) {
+      throw new GraphQLError(`Must allocate at least ${min} tokens or 0`)
+    }
+
     // Check if user has enough tokens
     const tokensRemaining = membership.get('settings')?.tokensRemaining || 0
     if (tokenDifference > tokensRemaining) {

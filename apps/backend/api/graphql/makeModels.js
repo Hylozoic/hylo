@@ -1947,8 +1947,6 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'created_at',
         'criteria',
         'hide_final_results_from_participants',
-        'max_token_allocation',
-        'min_token_allocation',
         'require_budget',
         'show_realtime_submissions',
         'show_realtime_votes',
@@ -1972,6 +1970,8 @@ export default function makeModels (userId, isAdmin, apiClient) {
         canVote: r => r && userId ? r.canUserVote(userId) : false,
         isParticipating: r => r && userId && r.isParticipating(userId),
         joinedAt: r => r && userId ? r.joinedAt(userId) : null,
+        maxTokenAllocation: r => r ? r.allocationLimits().max : 1,
+        minTokenAllocation: r => r ? r.allocationLimits().min : 0,
         // Participants = space members; use cached groups.num_members
         numParticipants: async r => {
           if (!r) return 0

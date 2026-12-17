@@ -211,6 +211,8 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
   const [frVotingMethod, setFrVotingMethod] = useState('token_allocation_constant')
   const [frTotalTokens, setFrTotalTokens] = useState(100)
   const [frTokenType, setFrTokenType] = useState('Votes')
+  const [frMinTokenAllocation, setFrMinTokenAllocation] = useState(0)
+  const [frMaxTokenAllocation, setFrMaxTokenAllocation] = useState(1)
   const [frAllowSelfVoting, setFrAllowSelfVoting] = useState(false)
   const [frAllowLateJoiners, setFrAllowLateJoiners] = useState(false)
   const [frHideFinalResults, setFrHideFinalResults] = useState(false)
@@ -480,6 +482,8 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
           votingMethod: frVotingMethod,
           totalTokens: frTotalTokens === '' ? null : Number(frTotalTokens),
           tokenType: frTokenType,
+          minTokenAllocation: frMinTokenAllocation === '' ? 0 : Number(frMinTokenAllocation),
+          maxTokenAllocation: frMaxTokenAllocation === '' ? 1 : Number(frMaxTokenAllocation),
           allowSelfVoting: frAllowSelfVoting,
           allowLateJoiners: frAllowLateJoiners,
           hideFinalResultsFromParticipants: frHideFinalResults,
@@ -579,7 +583,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
     } finally {
       setIsCreating(false)
     }
-  }, [dispatch, group?.id, name, slug, slugValid, description, icon, bannerUrl, purpose, locationObject, geoShape, postTypes, access, accessOptions, requiredRoles, autoAddMembers, spaceType, orderedRows, standardViewTypes, homeViewType, welcomeEnabled, welcomeExtras, showWelcomePage, onClose, onCreated, navigate, routerLocation.pathname, addToMenu, isOneColumn, actionDescriptor, actionDescriptorPlural, completionRole, frSubmissionsOpenAt, frSubmissionsCloseAt, frVotingOpensAt, frVotingClosesAt, frVotingMethod, frTotalTokens, frTokenType, frAllowSelfVoting, frAllowLateJoiners, frHideFinalResults, frRequireBudget, frShowRealtimeSubmissions, frShowRealtimeVotes, frSubmissionDescriptor, frSubmissionDescriptorPlural, frSubmitterRoles, frVoterRoles])
+  }, [dispatch, group?.id, name, slug, slugValid, description, icon, bannerUrl, purpose, locationObject, geoShape, postTypes, access, accessOptions, requiredRoles, autoAddMembers, spaceType, orderedRows, standardViewTypes, homeViewType, welcomeEnabled, welcomeExtras, showWelcomePage, onClose, onCreated, navigate, routerLocation.pathname, addToMenu, isOneColumn, actionDescriptor, actionDescriptorPlural, completionRole, frSubmissionsOpenAt, frSubmissionsCloseAt, frVotingOpensAt, frVotingClosesAt, frVotingMethod, frTotalTokens, frTokenType, frMinTokenAllocation, frMaxTokenAllocation, frAllowSelfVoting, frAllowLateJoiners, frHideFinalResults, frRequireBudget, frShowRealtimeSubmissions, frShowRealtimeVotes, frSubmissionDescriptor, frSubmissionDescriptorPlural, frSubmitterRoles, frVoterRoles])
 
   /** True when the user has entered anything beyond the form's initial defaults. */
   const hasEnteredData = useCallback(() => {
@@ -938,6 +942,10 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
               setTotalTokens={setFrTotalTokens}
               tokenType={frTokenType}
               setTokenType={setFrTokenType}
+              minTokenAllocation={frMinTokenAllocation}
+              setMinTokenAllocation={setFrMinTokenAllocation}
+              maxTokenAllocation={frMaxTokenAllocation}
+              setMaxTokenAllocation={setFrMaxTokenAllocation}
               allowSelfVoting={frAllowSelfVoting}
               setAllowSelfVoting={setFrAllowSelfVoting}
               allowLateJoiners={frAllowLateJoiners}

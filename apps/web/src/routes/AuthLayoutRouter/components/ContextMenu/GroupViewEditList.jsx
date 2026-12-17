@@ -465,6 +465,7 @@ export default function GroupViewEditList ({ views, group, groupSlug, onSettings
                 onHide={handleHide}
                 onDelete={handleDelete}
                 isHome={index === 0}
+                spaceGroup={group}
                 isFlashing={flashingIds.has(String(view.id))}
               />
             )

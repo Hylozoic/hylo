@@ -10,6 +10,13 @@ import { Label } from 'components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from 'components/ui/select'
 import { cn } from 'util/index'
 
+/** Plural token name for the maximum-per-unit label. Names that already end in s stay as written. */
+function pluralTokenName (name) {
+  const trimmed = (name || '').trim()
+  if (!trimmed || /s$/i.test(trimmed)) return trimmed
+  return trimmed + 's'
+}
+
 /** Shared funding round settings fields for create and edit space flows. */
 export default function FundingRoundSettingsFields ({
   submissionDescriptor,
@@ -30,6 +37,10 @@ export default function FundingRoundSettingsFields ({
   setTotalTokens,
   tokenType,
   setTokenType,
+  minTokenAllocation,
+  setMinTokenAllocation,
+  maxTokenAllocation,
+  setMaxTokenAllocation,
   allowSelfVoting,
   setAllowSelfVoting,
   allowLateJoiners,
@@ -147,24 +158,69 @@ export default function FundingRoundSettingsFields ({
       </div>
 
       <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
-        <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2 focus-within:border-focus'>
-          <div className='text-xs text-foreground-muted w-[90px]'>{t('Total tokens')}</div>
-          <input
-            className='p-2 border-none bg-transparent w-full outline-none'
-            onChange={e => setTotalTokens(e.target.value)}
-            value={totalTokens}
-            type='number'
-            min='0'
-          />
+        <div className='flex flex-col gap-1'>
+          <label className='text-xs text-foreground-muted' htmlFor='fr-total-tokens'>{t('Total tokens')}</label>
+          <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 focus-within:border-focus'>
+            <input
+              id='fr-total-tokens'
+              className='p-2 border-none bg-transparent w-full outline-none'
+              onChange={e => setTotalTokens(e.target.value)}
+              value={totalTokens}
+              type='number'
+              min='0'
+            />
+          </div>
         </div>
-        <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2 focus-within:border-focus'>
-          <div className='text-xs text-foreground-muted w-[90px]'>{t('Token name')}</div>
-          <input
-            className='p-2 border-none bg-transparent w-full outline-none'
-            onChange={e => setTokenType(e.target.value)}
-            value={tokenType}
-            type='text'
-          />
+        <div className='flex flex-col gap-1'>
+          <label className='text-xs text-foreground-muted' htmlFor='fr-token-name'>{t('Token name')}</label>
+          <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 focus-within:border-focus'>
+            <input
+              id='fr-token-name'
+              className='p-2 border-none bg-transparent w-full outline-none'
+              onChange={e => setTokenType(e.target.value)}
+              value={tokenType}
+              type='text'
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
+        <div className='flex flex-col gap-1'>
+          <label className='text-xs text-foreground-muted' htmlFor='fr-min-token-allocation'>
+            {t('Minimum {{tokenName}} per {{unitTerm}}', {
+              tokenName: tokenType,
+              unitTerm: submissionDescriptor
+            })}
+          </label>
+          <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 focus-within:border-focus'>
+            <input
+              id='fr-min-token-allocation'
+              className='p-2 border-none bg-transparent w-full outline-none'
+              onChange={e => setMinTokenAllocation(e.target.value)}
+              value={minTokenAllocation}
+              type='number'
+              min='0'
+            />
+          </div>
+        </div>
+        <div className='flex flex-col gap-1'>
+          <label className='text-xs text-foreground-muted' htmlFor='fr-max-token-allocation'>
+            {t('Maximum {{tokenNamePlural}} per {{unitTerm}}', {
+              tokenNamePlural: pluralTokenName(tokenType),
+              unitTerm: submissionDescriptor
+            })}
+          </label>
+          <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 focus-within:border-focus'>
+            <input
+              id='fr-max-token-allocation'
+              className='p-2 border-none bg-transparent w-full outline-none'
+              onChange={e => setMaxTokenAllocation(e.target.value)}
+              value={maxTokenAllocation}
+              type='number'
+              min='0'
+            />
+          </div>
         </div>
       </div>
 
