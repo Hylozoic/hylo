@@ -103,6 +103,7 @@ import {
 } from 'routes/CreateGroup/CreateGroup.store'
 import { JOIN_SPACE } from 'store/actions/joinSpace'
 import { FETCH_GROUP_WELCOME_DATA } from 'routes/GroupWelcomeModal/GroupWelcomeModal.store'
+import { ALLOCATE_TOKENS_TO_SUBMISSION, undoFailedVote } from 'routes/FundingRounds/FundingRounds.store'
 
 import {
   DELETE_GROUP_TOPIC_PENDING
@@ -252,6 +253,10 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     // CREATE_POST_PENDING added the chat to its hour notice
     if (type === CREATE_POST && meta?.type === 'chat') {
       withdrawOptimisticChatFromNotice(session, { localId: meta.graphql?.variables?.localId })
+      return session.state
+    }
+    if (type === ALLOCATE_TOKENS_TO_SUBMISSION) {
+      undoFailedVote(session, meta)
       return session.state
     }
     return state

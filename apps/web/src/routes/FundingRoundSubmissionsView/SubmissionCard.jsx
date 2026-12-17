@@ -10,7 +10,7 @@ import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
 import deletePost from 'store/actions/deletePost'
 import removePost from 'store/actions/removePost'
-import { allocateTokensToSubmission } from 'routes/FundingRounds/FundingRounds.store'
+import { allocateTokensToSubmission, fetchFundingRound } from 'routes/FundingRounds/FundingRounds.store'
 import { editPostUrl, groupUrl, personUrl, postUrl } from '@hylo/navigation'
 import {
   DropdownMenu,
@@ -160,16 +160,19 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     }
 
     // Only submit if there's no validation error and the value changed
-    if (!validationError && valueToSubmit !== (post.tokensAllocated || 0)) {
+    const previousTokens = post.tokensAllocated || 0
+    if (!validationError && valueToSubmit !== previousTokens) {
       try {
-        await dispatch(allocateTokensToSubmission(post.id, valueToSubmit, round?.id))
+        await dispatch(allocateTokensToSubmission(post.id, valueToSubmit, round?.id, previousTokens))
       } catch (error) {
         console.error('Failed to allocate tokens:', error)
-        // Reset to previous value on error
-        setLocalVoteAmount(post.tokensAllocated || 0)
+        setLocalVoteAmount(previousTokens)
+        setValidationError(error?.message || t('Something went wrong. Please try again.'))
+        // The local balance may have drifted from the server's; reload it
+        if (round?.id) dispatch(fetchFundingRound(round.id))
       }
     }
-  }, [validationError, localVoteAmount, post.tokensAllocated, post.id, round?.id, dispatch, setLocalVoteAmount])
+  }, [validationError, localVoteAmount, post.tokensAllocated, post.id, round?.id, dispatch, setLocalVoteAmount, t])
 
   const handleVoteAmountFocus = useCallback((e) => {
     setIsInputFocused(true)
