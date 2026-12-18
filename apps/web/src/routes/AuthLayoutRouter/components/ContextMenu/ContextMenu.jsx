@@ -116,6 +116,22 @@ function findSpaceForSlug (groupViews, group, parentSlug, spaceSlug) {
   return { spaceView: null, spaceGroup: null }
 }
 
+/** Keep unit terms when the store group was saved from a payload that omitted them. */
+function withSpaceUnitTerms (storeGroup, linkedGroup) {
+  if (!storeGroup) return linkedGroup || null
+  if (!linkedGroup) return storeGroup
+  let fundingRound = storeGroup.fundingRound
+  let track = storeGroup.track
+  if (!fundingRound?.submissionDescriptorPlural && linkedGroup.fundingRound?.submissionDescriptorPlural) {
+    fundingRound = { ...linkedGroup.fundingRound, ...fundingRound }
+  }
+  if (!track?.actionDescriptorPlural && linkedGroup.track?.actionDescriptorPlural) {
+    track = { ...linkedGroup.track, ...track }
+  }
+  if (fundingRound === storeGroup.fundingRound && track === storeGroup.track) return storeGroup
+  return { ...storeGroup, fundingRound, track }
+}
+
 /** On-menu view count: loaded views if present, otherwise Group.menuViewCount.
  * Typed views disallowed by acceptedPostTypes are omitted so a space with one
  * remaining typed view still opens as a single-view space. */
@@ -724,7 +740,7 @@ export default function ContextMenu (props) {
   const spaceGroupFromStore = useSelector(state =>
     linkedActiveSpaceGroup?.slug ? getGroupForSlug(state, linkedActiveSpaceGroup.slug) : null
   )
-  const activeSpaceGroup = spaceGroupFromStore || linkedActiveSpaceGroup
+  const activeSpaceGroup = withSpaceUnitTerms(spaceGroupFromStore, linkedActiveSpaceGroup)
   const isSpaceMember = Boolean(
     activeSpaceGroup &&
     myMemberships.some(m => String(m.group?.id) === String(activeSpaceGroup.id))

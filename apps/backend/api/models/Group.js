@@ -38,6 +38,27 @@ export const GROUP_MEMBERSHIP_ATTR_UPDATE_WHITELIST = [
 // Notification prefs to copy from a parent membership onto an auto-added space membership.
 // addMembers replaces its default settings when callers pass settings, so these must be included.
 // Missing keys fall back to the same defaults a normal join would get.
+/**
+ * People who join a funding-round space during voting get their tokens here.
+ * The join button uses addMembers, which previously skipped the late-joiner grant.
+ */
+async function grantLateJoinerTokens (group, userIds, memberships, { transacting } = {}) {
+  const roundId = group.get('funding_round_id')
+  const joinedIds = new Set((userIds || []).map(id => String(id)))
+  if (!roundId || joinedIds.size === 0) return
+
+  const round = await FundingRound.where({ id: roundId })
+    .query(q => q.whereNull('deactivated_at'))
+    .fetch({ transacting })
+  if (!round) return
+
+  for (const membership of memberships) {
+    const memberId = String(membership.get('user_id'))
+    if (!joinedIds.has(memberId)) continue
+    await FundingRound.grantLateJoinerTokens(round, memberId, membership, { transacting })
+  }
+}
+
 function notificationSettingsFromMembership (membership) {
   const settings = (membership && membership.get('settings')) || {}
   return {
@@ -841,7 +862,10 @@ module.exports = bookshelf.Model.extend(merge({
 
     recordJoins(this.id, newMemberships, existingMemberships, reactivatedUserIds, analyticsSource, analyticsProperties)
 
-    return updatedMemberships.concat(newMemberships)
+    const memberships = updatedMemberships.concat(newMemberships)
+    await grantLateJoinerTokens(this, newUserIds.concat(reactivatedUserIds), memberships, { transacting })
+
+    return memberships
   },
 
   // TODO: remove this, we are not using it right now
@@ -2091,6 +2115,51 @@ module.exports = bookshelf.Model.extend(merge({
       },
       multiple: true
     }).query()
+  },
+
+  /**
+   * Ids of the groups in the Commons: the one definition used for making a post
+   * public (setupPostAttrs), the Commons listing and search. A group is in the
+   * Commons when allow_in_public is set, and a group's presence in the Commons is
+   * transitive to its spaces: a space is in the Commons when its parent group is.
+   * The web uses the same rule (isInCommons in @hylo/shared).
+   */
+  selectIdsInCommons () {
+    const commonsIds = bookshelf.knex('groups').select('id').where({ active: true, allow_in_public: true })
+    return bookshelf.knex('groups').select('groups.id').where('groups.active', true).where(q => {
+      q.whereIn('groups.id', commonsIds)
+        .orWhere(q2 => q2.where('groups.type', 'space').whereIn('groups.parent_id', commonsIds))
+    })
+  },
+
+  /**
+   * Ids of hidden groups and spaces, and of spaces whose parent group is hidden.
+   * A post in any of them can't be made public (setupPostAttrs) and isn't listed
+   * in the Commons.
+   */
+  selectHiddenIds () {
+    const hiddenIds = bookshelf.knex('groups').select('id').where('visibility', Group.Visibility.HIDDEN)
+    return bookshelf.knex('groups').select('groups.id').where(q => {
+      q.whereIn('groups.id', hiddenIds)
+        .orWhere(q2 => q2.where('groups.type', 'space').whereIn('groups.parent_id', hiddenIds))
+    })
+  },
+
+  /**
+   * Ids of the posts listed in the Commons: public posts in at least one group in
+   * the Commons. A post made public anywhere else can be opened by anyone with its
+   * link, but isn't listed in the Commons. A post in a hidden group or space is
+   * never listed, even one made public before that rule existed.
+   */
+  selectPublicPostIdsInCommons () {
+    return bookshelf.knex('groups_posts')
+      .select('groups_posts.post_id')
+      .join('posts', 'posts.id', 'groups_posts.post_id')
+      .where('posts.is_public', true)
+      .whereIn('groups_posts.group_id', Group.selectIdsInCommons())
+      .whereNotIn('groups_posts.post_id', bookshelf.knex('groups_posts')
+        .select('post_id')
+        .whereIn('group_id', Group.selectHiddenIds()))
   },
 
   /**

@@ -222,7 +222,6 @@ export default function PeopleSelector (props) {
 
 PeopleSelector.propTypes = {
   people: PropTypes.array,
-  fetchPeople: PropTypes.func,
   fetchDefaultList: PropTypes.func,
   setPeopleSearch: PropTypes.func,
   selectedPeople: PropTypes.array,

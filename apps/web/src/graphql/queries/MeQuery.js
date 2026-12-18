@@ -147,6 +147,7 @@ export default gql`
         slug
         type
         allowInPublic
+        visibility
         childGroups @include(if: $includeChildGroups) {
           items {
             id

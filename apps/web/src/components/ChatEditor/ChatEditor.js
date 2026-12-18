@@ -507,7 +507,10 @@ function ChatEditorInner ({
             </Popover>
 
             <div className='flex-1 min-w-0'>
-              {currentPost.details === null || loading
+              {/* Keep the editor mounted while an attachment uploads. Swapping it
+                  for a spinner remounts HyloEditor with the initial draft and
+                  drops the message being composed. */}
+              {currentPost.details === null
                 ? <div><Loading /></div>
                 : <HyloEditor
                     placeholder={t('Chat with {{groupName}}', { groupName: currentGroup?.name })}

@@ -12,6 +12,7 @@ import {
   doPhaseTransition,
   allocateTokensToSubmission
 } from './fundingRound'
+import { joinSpace } from './spaces'
 
 const MEMBER_ROLE_ERROR = 'The All Members role cannot be edited, assigned or used as a requirement'
 
@@ -74,6 +75,8 @@ describe('createFundingRound', () => {
     expect(round).to.exist
     expect(round.get('group_id')).to.equal(group.id)
     expect(round.get('allow_late_joiners')).to.not.be.true
+    expect(round.get('min_token_allocation')).to.equal(0)
+    expect(round.get('max_token_allocation')).to.equal(1)
   })
 
   it('saves allowLateJoiners when voting method is token_allocation_constant', async () => {
@@ -373,7 +376,8 @@ describe('updateFundingRound', () => {
         submissions_open_at: new Date(Date.now() - 30000),
         submissions_close_at: new Date(Date.now() - 20000),
         voting_opens_at: new Date(Date.now() - 10000),
-        voting_method: 'token_allocation_constant'
+        voting_method: 'token_allocation_constant',
+        max_token_allocation: 1000
       })
       await space.save({ funding_round_id: spaceRound.id }, { patch: true })
 
@@ -507,6 +511,21 @@ describe('joinFundingRound', () => {
     expect(membership.get('settings')?.tokensRemaining || 0).to.equal(0)
   })
 
+  it('allocates tokens when joining the space during voting if allowLateJoiners is on', async () => {
+    await space.save({ accessibility: Group.Accessibility.OPEN }, { patch: true })
+    await patchRound(round, {
+      allow_late_joiners: true,
+      phase: FundingRound.PHASES.VOTING,
+      total_tokens: 100,
+      voting_method: 'token_allocation_constant'
+    })
+
+    await joinSpace(user.id, space.id)
+
+    const membership = await GroupMembership.forPair(user.id, space).fetch()
+    expect(membership.get('settings').tokensRemaining).to.equal(100)
+  })
+
   it('allocates tokens when joining during voting if allowLateJoiners is on', async () => {
     await patchRound(round, {
       allow_late_joiners: true,
@@ -604,7 +623,8 @@ describe('leaveFundingRound', () => {
       phase: FundingRound.PHASES.VOTING,
       total_tokens: 100,
       voting_method: 'token_allocation_constant',
-      voting_opens_at: new Date(Date.now() - 10000)
+      voting_opens_at: new Date(Date.now() - 10000),
+      max_token_allocation: 1000
     })
 
     const userMembership = await GroupMembership.forPair(user.id, space).fetch()
@@ -643,7 +663,8 @@ describe('leaveFundingRound', () => {
     await patchRound(round, {
       phase: FundingRound.PHASES.VOTING,
       total_tokens: 100,
-      voting_opens_at: new Date(Date.now() - 10000)
+      voting_opens_at: new Date(Date.now() - 10000),
+      max_token_allocation: 1000
     })
     const membership = await GroupMembership.forPair(user.id, space).fetch()
     membership.addSetting({ tokensRemaining: 100 })
@@ -1042,7 +1063,8 @@ describe('allocateTokensToSubmission', () => {
       submissions_open_at: new Date(Date.now() - 30000),
       submissions_close_at: new Date(Date.now() - 20000),
       voting_opens_at: new Date(Date.now() - 10000),
-      voting_method: 'token_allocation_constant'
+      voting_method: 'token_allocation_constant',
+      max_token_allocation: 1000
     })
     await space.save({ funding_round_id: round.id }, { patch: true })
 
@@ -1094,6 +1116,25 @@ describe('allocateTokensToSubmission', () => {
     } finally {
       FundingRound.broadcastVoteTotals = original
     }
+  })
+
+  it('treats an unset maximum as 1 and an unset minimum as 0', async () => {
+    await round.save({ min_token_allocation: null, max_token_allocation: null }, { patch: true })
+
+    await allocateTokensToSubmission(voter.id, submission.id, 1)
+    const postUser = await PostUser.find(submission.id, voter.id)
+    expect(postUser.get('tokens_allocated_to')).to.equal(1)
+
+    await expect(allocateTokensToSubmission(voter.id, submission.id, 2)).to.be.rejectedWith(/Cannot allocate more than 1/)
+  })
+
+  it('rejects an allocation below the minimum unless it is 0', async () => {
+    await round.save({ min_token_allocation: 5, max_token_allocation: 1000 }, { patch: true })
+
+    await expect(allocateTokensToSubmission(voter.id, submission.id, 2)).to.be.rejectedWith(/Must allocate at least 5/)
+    await allocateTokensToSubmission(voter.id, submission.id, 0)
+    const postUser = await PostUser.find(submission.id, voter.id)
+    expect(postUser ? postUser.get('tokens_allocated_to') || 0 : 0).to.equal(0)
   })
 
   it('allows a user to allocate tokens to a submission', async () => {

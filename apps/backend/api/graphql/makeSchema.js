@@ -41,6 +41,7 @@ import {
   allocateTokensToSubmission,
   allowGroupInvites,
   archiveSpace,
+  assignTask,
   blockUser,
   cancelEmailChange,
   cancelGroupRelationshipInvite,
@@ -49,6 +50,7 @@ import {
   completePost,
   convertChatSpaceToDiscussion,
   convertGroupToSpace,
+  convertProjectToSpace,
   convertSpaceToChildGroup,
   createAffiliation,
   createUserProfileLink,
@@ -67,6 +69,7 @@ import {
   createProjectRole,
   createSavedSearch,
   createSpace,
+  createTaskStatus,
   createTrack,
   createZapierTrigger,
   login,
@@ -100,6 +103,7 @@ import {
   deleteReaction,
   deleteSavedSearch,
   deleteSpace,
+  deleteTaskStatus,
   deleteZapierTrigger,
   doPhaseTransition,
   duplicateTrack,
@@ -133,6 +137,7 @@ import {
   markViewAsRead,
   markGroupAsRead,
   messageGroupStewards,
+  moveTask,
   pinPost,
   processStripeToken,
   reactOn,
@@ -174,7 +179,9 @@ import {
   setHomeView,
   subscribe,
   swapProposalVote,
+  unassignTask,
   unblockUser,
+  undoTaskDone,
   unfollowPost,
   unfulfillPost,
   unlinkAccount,
@@ -199,6 +206,7 @@ import {
   updateProposalOutcome,
   updateSpace,
   updateStripeAccount,
+  updateTaskStatus,
   updateViewSettings,
   useInvitation,
   createStripeConnectedAccount,
@@ -715,6 +723,8 @@ export function makeMutations ({ fetchOne }) {
 
     allowGroupInvites: (root, { groupId, data }, context) => allowGroupInvites(context.currentUserId, groupId, data),
 
+    assignTask: (root, args, context) => assignTask(context.currentUserId, args),
+
     blockUser: (root, { blockedUserId }, context) => blockUser(context.currentUserId, blockedUserId),
 
     cancelEmailChange: (root, args, context) => cancelEmailChange(context.currentUserId),
@@ -784,8 +794,8 @@ export function makeMutations ({ fetchOne }) {
 
     reorderViewPost: (root, { viewId, postId, order }, context) => reorderViewPost(context.currentUserId, viewId, postId, order),
 
-    createSpace: (root, { parentGroupId, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, purpose, location, locationId, geoShape, viewTypes, bannerUrl, avatarUrl, paywall, addToMenu, status, autoAddMembers }, context) =>
-      createSpace(context.currentUserId, { parentGroupId, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, purpose, location, locationId, geoShape, viewTypes, bannerUrl, avatarUrl, paywall, addToMenu, status, autoAddMembers }, context),
+    createSpace: (root, { parentGroupId, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, purpose, location, locationId, geoShape, viewTypes, bannerUrl, avatarUrl, paywall, addToMenu, status, autoAddMembers, taskStatuses }, context) =>
+      createSpace(context.currentUserId, { parentGroupId, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, purpose, location, locationId, geoShape, viewTypes, bannerUrl, avatarUrl, paywall, addToMenu, status, autoAddMembers, taskStatuses }, context),
 
     updateSpace: (root, { id, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, location, locationId, geoShape, purpose, bannerUrl, avatarUrl, paywall, status, autoAddMembers }, context) =>
       updateSpace(context.currentUserId, { id, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, location, locationId, geoShape, purpose, bannerUrl, avatarUrl, paywall, status, autoAddMembers }, context),
@@ -803,6 +813,8 @@ export function makeMutations ({ fetchOne }) {
     convertChatSpaceToDiscussion: (root, { spaceId, title, dryRun }, context) =>
       convertChatSpaceToDiscussion(context.currentUserId, { spaceId, title, dryRun }, context),
 
+    convertProjectToSpace: (root, args, context) => convertProjectToSpace(context.currentUserId, args, context),
+
     joinSpace: (root, { spaceId, accessCode, invitationToken }, context) =>
       joinSpace(context.currentUserId, spaceId, accessCode, invitationToken),
 
@@ -816,11 +828,12 @@ export function makeMutations ({ fetchOne }) {
 
     createPost: (root, { data }, context) => createPost(context.currentUserId, data, context),
 
-    createProject: (root, { data }, context) => createProject(context.currentUserId, data, context),
-
+    createProject: () => createProject(),
     createProjectRole: (root, { projectId, roleName }, context) => createProjectRole(context.currentUserId, projectId, roleName),
 
     createSavedSearch: (root, { data }, context) => createSavedSearch(context.currentUserId, data),
+
+    createTaskStatus: (root, args, context) => createTaskStatus(context.currentUserId, args),
 
     createTrack: (root, { data }, context) => createTrack(context.currentUserId, data),
 
@@ -867,6 +880,8 @@ export function makeMutations ({ fetchOne }) {
     deleteReaction: (root, { entityId, data }, context) => deleteReaction(context.currentUserId, entityId, data, context),
 
     deleteSavedSearch: (root, { id }, context) => deleteSavedSearch(context.currentUserId, id),
+
+    deleteTaskStatus: (root, args, context) => deleteTaskStatus(context.currentUserId, args),
 
     deleteZapierTrigger: (root, { id }, context) => deleteZapierTrigger(context.currentUserId, id),
 
@@ -931,6 +946,8 @@ export function makeMutations ({ fetchOne }) {
     markThreadUnread,
 
     messageGroupStewards: (root, { groupId }, context) => messageGroupStewards(context.currentUserId, groupId),
+
+    moveTask: (root, args, context) => moveTask(context.currentUserId, args),
 
     pinPost: (root, { postId, viewId }, context) => pinPost(context.currentUserId, postId, viewId),
 
@@ -1006,7 +1023,11 @@ export function makeMutations ({ fetchOne }) {
 
     swapProposalVote: (root, { postId, removeOptionId, addOptionId }, context) => swapProposalVote({ userId: context.currentUserId, postId, removeOptionId, addOptionId }),
 
+    unassignTask: (root, args, context) => unassignTask(context.currentUserId, args),
+
     unblockUser: (root, { blockedUserId }, context) => unblockUser(context.currentUserId, blockedUserId),
+
+    undoTaskDone: (root, args, context) => undoTaskDone(context.currentUserId, args),
 
     unfollowPost: (root, { postId }, context) => unfollowPost(context.currentUserId, postId),
 
@@ -1051,6 +1072,8 @@ export function makeMutations ({ fetchOne }) {
     updateDeveloperApp: (root, args, context) => updateDeveloperApp(context.currentUserId, args.id, args),
 
     updateStripeAccount: (root, { accountId }, context) => updateStripeAccount(context.currentUserId, accountId),
+
+    updateTaskStatus: (root, args, context) => updateTaskStatus(context.currentUserId, args),
 
     updateTrack: (root, { trackId, data }, context) => updateTrack(context.currentUserId, trackId, data),
 

@@ -482,7 +482,7 @@ export function doPhaseTransition (id) {
   }
 }
 
-export function allocateTokensToSubmission (postId, tokens, fundingRoundId) {
+export function allocateTokensToSubmission (postId, tokens, fundingRoundId, previousTokens = 0) {
   return {
     type: ALLOCATE_TOKENS_TO_SUBMISSION,
     graphql: {
@@ -500,20 +500,36 @@ export function allocateTokensToSubmission (postId, tokens, fundingRoundId) {
         tokens
       }
     },
+    // Not meta.optimistic: that rollback restores the whole store, wiping other votes made meanwhile.
+    // A failure is undone for this submission only (undoFailedVote in the orm reducer).
     meta: {
       postId,
       tokens,
       fundingRoundId,
-      optimistic: true
+      previousTokens
     }
   }
+}
+
+/** Put back one submission's vote, total and the voter's balance after the server rejected it. */
+export function undoFailedVote ({ Post, FundingRound }, meta) {
+  const post = Post.safeGet({ id: meta?.postId }) || Post.safeGet({ id: String(meta?.postId) })
+  if (!post) return
+  const previousTokens = meta.previousTokens || 0
+  const delta = meta.tokens - previousTokens
+  const round = FundingRound.safeGet({ id: meta.fundingRoundId }) || FundingRound.safeGet({ id: String(meta.fundingRoundId) })
+  if (round) round.update({ tokensRemaining: (round.tokensRemaining || 0) + delta })
+  post.update({
+    tokensAllocated: previousTokens,
+    totalTokensAllocated: Math.max(0, (post.totalTokensAllocated || 0) - delta)
+  })
 }
 
 export function ormSessionReducer (
   session,
   { type, meta, payload }
 ) {
-  const { Post, FundingRound, Role } = session
+  const { Post, FundingRound, Group, Role } = session
 
   switch (type) {
     case CREATE_POST: {
@@ -553,6 +569,32 @@ export function ormSessionReducer (
         return round.update({ phase: expectedPhase })
       }
       return round
+    }
+
+    case CREATE_FUNDING_ROUND: {
+      const created = payload?.data?.createFundingRound
+      if (!created?.id) break
+      const group = created.group?.id && Group.withId(created.group.id)
+      if (group) {
+        group.update({
+          fundingRound: {
+            ...(group.fundingRound || {}),
+            id: created.id,
+            submissionDescriptor: created.submissionDescriptor,
+            submissionDescriptorPlural: created.submissionDescriptorPlural,
+            tokenType: created.tokenType,
+            votingMethod: created.votingMethod,
+            totalTokens: created.totalTokens
+          }
+        })
+      }
+      syncFundingRoundEmbeddedData(session, created.id, {
+        submissionDescriptor: created.submissionDescriptor,
+        submissionDescriptorPlural: created.submissionDescriptorPlural,
+        tokenType: created.tokenType,
+        votingMethod: created.votingMethod
+      })
+      break
     }
 
     case UPDATE_FUNDING_ROUND_PENDING: {
@@ -617,6 +659,17 @@ export function ormSessionReducer (
       const round = FundingRound.safeGet({ id: meta.fundingRoundId }) || FundingRound.safeGet({ id: String(meta.fundingRoundId) })
       if (round) round.update({ tokensRemaining: (round.tokensRemaining || 0) + oldAllocation - meta.tokens })
       return post.update({ tokensAllocated: meta.tokens, totalTokensAllocated: newTotalAllocated })
+    }
+
+    case ALLOCATE_TOKENS_TO_SUBMISSION: {
+      const post = Post.safeGet({ id: meta.postId }) || Post.safeGet({ id: String(meta.postId) })
+      if (!post) return
+      const saved = payload?.data?.allocateTokensToSubmission
+      if (!saved) return
+      return post.update({
+        tokensAllocated: saved.tokensAllocated ?? meta.tokens,
+        ...(saved.totalTokensAllocated != null ? { totalTokensAllocated: saved.totalTokensAllocated } : {})
+      })
     }
 
     case DELETE_FUNDING_ROUND_PENDING: {
