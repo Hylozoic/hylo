@@ -230,7 +230,7 @@ const ViewHeader = () => {
 
   // Management doesn't set headerDetails via ViewHeaderContext, so without this
   // the header would keep showing whatever the previously visited route left behind.
-  if (location.pathname.startsWith('/management')) {
+  if (location.pathname.startsWith('/management') || location.pathname.startsWith('/developer')) {
     return null
   }
 
