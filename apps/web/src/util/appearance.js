@@ -46,6 +46,9 @@ export function applyAppearanceToDocument (themeName, effectiveColorScheme) {
   Object.entries(theme).forEach(([key, value]) => {
     document.documentElement.style.setProperty(`--${key}`, value)
   })
+  // Only some themes give text in the selected colour a shade of its own. Set it every time, so
+  // one left by the theme before does not stay on after a switch.
+  document.documentElement.style.setProperty('--selected-text', theme['selected-text'] || theme.selected)
 
   document.documentElement.classList.remove('light', 'dark')
   document.documentElement.classList.add(effectiveColorScheme)
