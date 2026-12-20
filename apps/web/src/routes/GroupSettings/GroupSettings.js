@@ -23,7 +23,8 @@ import InsightsTab from './InsightsTab/InsightsTab'
 import PaidContentTab from './PaidContentTab'
 import BillingTab from './BillingTab'
 import { GroupAssistantSettingsTab } from 'routes/GroupAssistant'
-import { GROUP_ASSISTANT, LIVE_ROOMS, hasFeature, isHyloProEnabled } from 'config/featureFlags'
+import { LIVE_ROOMS, hasFeature, isHyloProEnabled } from 'config/featureFlags'
+import { hasProFeature } from 'hooks/useProFeature'
 import UsageTab from './UsageTab'
 import { LiveRoomsSettingsTab } from 'routes/LiveRooms'
 import Loading from 'components/Loading'
@@ -94,6 +95,8 @@ export default function GroupSettings () {
   const parentGroups = useSelector(state => getParentGroups(state, rawGroup))
   const fetchPending = useSelector(state => state.pending[FETCH_GROUP_SETTINGS])
   const hyloProEnabled = isHyloProEnabled(currentUser)
+  // The Group Assistant tab is offered wherever Hylo Pro is, and always to a group that has the assistant
+  const offerAssistant = hyloProEnabled || hasProFeature(group, 'groupAssistant')
 
   // Action creators
   const fetchGroupSettingsAction = () => slug && dispatch(fetchGroupSettings(slug))
@@ -161,7 +164,7 @@ export default function GroupSettings () {
     canAdminister && { name: t('Export Data'), path: 'export' },
     canAdminister && { name: t('Appearance & Layout'), path: 'appearance' },
     canAdminister && { name: t('Paid Content'), path: 'paid-content' },
-    canAdminister && !isSpace && hasFeature(GROUP_ASSISTANT) && { name: t('Group Assistant'), path: 'assistant' },
+    canAdminister && !isSpace && offerAssistant && { name: t('Group Assistant'), path: 'assistant' },
     canAdminister && !isSpace && hasFeature(LIVE_ROOMS) && { name: t('Live rooms'), path: 'rooms' },
     canAdminister && !isSpace && hyloProEnabled && { name: t('Usage'), path: 'usage' },
     canAdminister && !isSpace && hyloProEnabled && { name: t('Billing'), path: 'billing' },
@@ -298,7 +301,7 @@ export default function GroupSettings () {
         canAdminister ? exportSettings : null,
         canAdminister ? appearanceSettings : null,
         canAdminister ? paidContentSettings : null,
-        canAdminister && !isSpace && hasFeature(GROUP_ASSISTANT) ? assistantSettings : null,
+        canAdminister && !isSpace && offerAssistant ? assistantSettings : null,
         canAdminister && !isSpace && hasFeature(LIVE_ROOMS) ? liveRoomsSettings : null,
         canAdminister && !isSpace && hyloProEnabled ? { name: t('Usage'), path: 'usage', component: <UsageTab group={group} /> } : null,
         canAdminister && !isSpace && hyloProEnabled ? billingSettings : null,

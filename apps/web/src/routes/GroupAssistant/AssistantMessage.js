@@ -6,6 +6,7 @@ import { DateTimeHelpers } from '@hylo/shared'
 import Avatar from 'components/Avatar'
 import { getLocaleFromLocalStorage } from 'util/locale'
 import AxlAvatar from './AxlAvatar'
+import AxlTyping from './AxlTyping'
 
 /**
  * One message in the steward thread. A steward's message is plain text; one
@@ -197,7 +198,10 @@ function VoiceNote ({ part, onSave }) {
 
 export default function AssistantMessage ({ message, currentUserId, postUrl, onPostDraft, onSaveVoiceNote }) {
   const { t } = useTranslation()
+  // An answer Axl is still writing (in the background, on the server)
+  if (message.status === 'pending') return <AxlTyping />
   const isAxl = message.authorType === 'axl'
+  const failed = message.status === 'failed'
   const mine = !isAxl && String(message.author?.id) === String(currentUserId)
   const name = isAxl ? 'Axl' : (message.author?.name || t('A steward'))
   const time = message.createdAt
@@ -213,7 +217,12 @@ export default function AssistantMessage ({ message, currentUserId, postUrl, onP
           {isAxl && <span className='text-[10.5px] font-bold text-foreground/60 bg-foreground/10 px-1.5 py-px rounded'>{t('Assistant')}</span>}
           <span className='text-xs text-foreground/50'>{time}</span>
         </div>
-        {message.text && <p className='m-0 text-sm leading-relaxed text-foreground/85 whitespace-pre-wrap break-words'><WithPostLinks text={message.text} postRefs={message.postRefs} postUrl={postUrl} /></p>}
+        {failed && (
+          <p className='m-0 text-sm leading-relaxed text-accent whitespace-pre-wrap break-words' data-testid='assistant-message-failed'>
+            {message.text || t('Axl could not answer this time. Please ask again.')}
+          </p>
+        )}
+        {!failed && message.text && <p className='m-0 text-sm leading-relaxed text-foreground/85 whitespace-pre-wrap break-words'><WithPostLinks text={message.text} postRefs={message.postRefs} postUrl={postUrl} /></p>}
         {(message.parts || []).length > 0 && (
           <div className='grid gap-2 mt-2.5'>
             {message.parts.map((part, index) => {

@@ -6,8 +6,8 @@ import { canSeedHyloPro, grantHyloPro, revokeHyloPro } from './helpers/hyloProGr
 /**
  * The Group Assistant (Axl) in a real logged-in session: a steward turns it on
  * in Group Settings (saved for real), the row appears in the group menu, and
- * the steward thread shows Axl's answer with its parts. Only the AI answer is
- * stubbed, so no model runs.
+ * the steward thread shows Axl's answer with its parts once its background job
+ * is done. Only the AI answer (the mutation and its job) is stubbed, so no model runs.
  * Requires the E2E seed's Administrator role for the login user on e2e-public-group.
  */
 
@@ -75,6 +75,8 @@ test.describe('group assistant', () => {
   test('a steward turns Axl on, finds it in the menu, and gets counsel and a draft', async ({ page }) => {
     let asked = null
     let savedNote = null
+    let jobAsked = 0
+    const job = { id: 'e2e-group-assistant-job', kind: 'groupAssistantTurn', status: 'pending', result: null, error: null, errorCode: null }
     await page.route('**/noo/graphql', async route => {
       const body = route.request().postData() || ''
       if (body.includes('SaveGroupAssistantVoiceNote')) {
@@ -82,9 +84,19 @@ test.describe('group assistant', () => {
         const message = { ...answer.messages[1], parts: answer.messages[1].parts.map((part, index) => index === savedNote.partIndex ? { ...part, text: savedNote.text, saved: { at: now } } : part) }
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { saveGroupAssistantVoiceNote: { message, myVoice: savedNote.text } } }) })
       }
+      // The answer is written in the background: the mutation gives the steward's message, a pending
+      // answer and a job, and the page asks for the job until it is done (running the first time)
+      if (body.includes('FetchAiJob')) {
+        jobAsked += 1
+        const aiJob = jobAsked < 2
+          ? { ...job, status: 'running' }
+          : { ...job, status: 'done', result: { message: answer.messages[1], usage: answer.usage } }
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { aiJob } }) })
+      }
       if (!body.includes('AskGroupAssistant')) return route.continue()
       asked = JSON.parse(body).variables
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { askGroupAssistant: answer } }) })
+      const started = { messages: [answer.messages[0], { id: answer.messages[1].id, authorType: 'axl', author: null, status: 'pending', text: '', parts: [], createdAt: now }], job }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { askGroupAssistant: started } }) })
     })
 
     // Off to begin with: the screen says so and points at settings
@@ -136,6 +148,8 @@ test.describe('group assistant', () => {
 
     // Ask with a suggestion chip
     await screen.getByRole('button', { name: 'Help me with a conflict' }).click()
+    // Axl is shown writing until the job is done
+    await expect(page.getByTestId('assistant-typing')).toBeVisible(uiTimeout)
     await expect(page.getByTestId('assistant-message-axl')).toContainText('Both people are making points in good faith', uiTimeout)
     expect(asked.text).toBe('Help me with a conflict')
     await expect(page.getByTestId('assistant-message-steward')).toContainText('Help me with a conflict')

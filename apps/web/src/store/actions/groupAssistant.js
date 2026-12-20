@@ -1,3 +1,5 @@
+import { AI_JOB_FIELDS } from './fetchAiJob'
+
 /**
  * The Group Assistant (Axl): a private thread between a group's stewards and
  * an AI assistant. Every request is refused by the server unless the viewer
@@ -27,8 +29,9 @@ export function fetchGroupAssistant (groupId) {
 }
 
 /**
- * A steward writes in the thread and the assistant answers.
- * payload.data.askGroupAssistant: { messages: [theirs, the answer], usage }
+ * A steward writes in the thread and the assistant answers, in the background.
+ * payload.data.askGroupAssistant: { messages: [theirs, the answer with status 'pending'], job }:
+ * the job's result (see util/aiJob.js) is { message: the answer, usage }.
  */
 export function askGroupAssistant (groupId, text) {
   return {
@@ -137,14 +140,15 @@ export function setGroupAssistantConsent (groupId, accepted) {
 
 /**
  * "Catch me up": a summary of a group's or space's chat since sincePostId.
- * payload.data.summarizeGroupChat: { text, messagesRead, notShared }
+ * payload.data.summarizeGroupChat is a background job (see util/aiJob.js) whose
+ * result is { text, messagesRead, notShared }.
  */
 export function summarizeGroupChat (groupId, sincePostId) {
   return {
     type: SUMMARIZE_GROUP_CHAT,
     graphql: {
       query: `mutation SummarizeGroupChat ($groupId: ID!, $sincePostId: ID) {
-        summarizeGroupChat(groupId: $groupId, sincePostId: $sincePostId)
+        summarizeGroupChat(groupId: $groupId, sincePostId: $sincePostId) {${AI_JOB_FIELDS}}
       }`,
       variables: { groupId, sincePostId }
     },
@@ -154,14 +158,15 @@ export function summarizeGroupChat (groupId, sincePostId) {
 
 /**
  * A member asks the Group Assistant about the group.
- * payload.data.askGroupQuestion: { text, posts: [{ id, title }] }
+ * payload.data.askGroupQuestion is a background job (see util/aiJob.js) whose
+ * result is { text, posts: [{ id, title }] }.
  */
 export function askGroupQuestion (groupId, text) {
   return {
     type: ASK_GROUP_QUESTION,
     graphql: {
       query: `mutation AskGroupQuestion ($groupId: ID!, $text: String!) {
-        askGroupQuestion(groupId: $groupId, text: $text)
+        askGroupQuestion(groupId: $groupId, text: $text) {${AI_JOB_FIELDS}}
       }`,
       variables: { groupId, text }
     },

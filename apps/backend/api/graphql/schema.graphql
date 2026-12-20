@@ -137,10 +137,12 @@ type Query {
   # older than an hour, or for anyone else. The web asks every few seconds until
   # its status is done or failed.
   aiJob(id: ID!): AiJob
+
   # The Group Assistant (Axl) for a group's stewards: { hasPro, configured, settings, spaces: [{ id, name, isGroup }],
-  # stewards: [{ id, name }], messages: [{ id, authorType, author, text, parts, createdAt }] }.
-  # Only people with the Administration responsibility in the group can read it. No messages come back
-  # unless the group has Hylo Pro and the assistant is turned on.
+  # stewards: [{ id, name }], messages: [{ id, authorType, status, author, text, parts, createdAt }] }.
+  # status is set only on an answer from Axl still being written ('pending') or that could not be given
+  # ('failed', with the reason as its text). Only people with the Administration responsibility in the
+  # group can read it. No messages come back unless the group has Hylo Pro and the assistant is turned on.
   groupAssistant(groupId: ID!): JSON
 
   # Check if a user has access to content
@@ -3884,7 +3886,9 @@ type Mutation {
   setHomeView(viewId: ID!, groupId: ID!): GenericResult
   # ---- Group Assistant (Axl), stewards only, Hylo Pro ----
   # A steward writes in the group's steward thread and the assistant answers from the spaces the stewards
-  # chose. Returns { messages: [the steward's message, the assistant's answer], usage }.
+  # chose. The answer is written in the background: returns { messages: [the steward's message, the
+  # assistant's answer with status 'pending'], job } at once, where job is an AiJob (ask for it with the
+  # aiJob query) whose result is { message: the answer, usage }. The thread shows the answer too once it is in.
   askGroupAssistant(groupId: ID!, text: String!): JSON
   # Saves the assistant's settings: { enabled, followUps, shareLoad, summarize, answerMembers, readMembers, readableGroupIds }.
   # Fields left out keep their value. Returns the same shape as the groupAssistant query.
@@ -3902,11 +3906,11 @@ type Mutation {
   # The calling member's own answer to the assistant's data-sharing agreement. Returns { consent }.
   setGroupAssistantConsent(groupId: ID!, accepted: Boolean!): JSON
   # A summary of a group's or space's chat since sincePostId (or the last day), from members who agreed to share.
-  # Returns { text, messagesRead, notShared }.
-  summarizeGroupChat(groupId: ID!, sincePostId: ID): JSON
+  # Written in a background job: the job's result is { text, messagesRead, notShared }.
+  summarizeGroupChat(groupId: ID!, sincePostId: ID): AiJob
   # A member's question about the group, answered from what the stewards let the assistant read.
-  # Returns { text, posts: [{ id, title }] }.
-  askGroupQuestion(groupId: ID!, text: String!): JSON
+  # Written in a background job: the job's result is { text, posts: [{ id, title }] }.
+  askGroupQuestion(groupId: ID!, text: String!): AiJob
   # One turn of the "Design your own view" chat for a Group. messages is the conversation so far,
   # [{ role: "user" | "assistant", text }], ending with the steward's new message; currentView is the
   # design being edited, if any; images is what the steward has uploaded for it, [{ url, name }], and is

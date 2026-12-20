@@ -12,6 +12,7 @@ import { assistantTurnInChildProcess, isGroupAssistantConfigured, memberAnswerIn
 import { assistantSpaceChoices, fetchAssistantContent, fetchChatForSummary, formatAssistantContent, formatChatForSummary, linkablePostIds, memberAliases } from '../../../lib/groupAssistantContent'
 import { addAssistantAgreement, assistantConsentFor, consentingMemberIds, removeAssistantAgreement, setAssistantConsent } from '../../../lib/groupAssistantConsent'
 import { recordAiUsage, requireAllowance } from '../../../lib/metering'
+import { AI_JOB_STALE_MS, startAiJob } from '../../../lib/aiJobs'
 import HyloProService from '../../services/HyloProService'
 import RedisClient from '../../services/RedisClient'
 
@@ -35,6 +36,10 @@ import RedisClient from '../../services/RedisClient'
  * - Nothing the model returns changes anything: its answer is stored as a
  *   message. A draft becomes a post only when a steward posts it themselves,
  *   through the ordinary post and comment mutations, under their own name.
+ *
+ * Axl answers in a background job (lib/aiJobs.js), since an answer takes
+ * longer than a web request may: asking stores the steward's message and a
+ * pending answer, which the job fills in, or marks failed with the reason.
  */
 
 export const HYLO_PRO_REQUIRED_FOR_ASSISTANT = 'The Group Assistant is part of Hylo Pro. This group needs Hylo Pro to use it.'
@@ -95,14 +100,31 @@ async function stewardVoice (userId, groupId) {
   return typeof voice === 'string' ? voice.slice(0, MAX_ASSISTANT_VOICE_LENGTH) : ''
 }
 
-const presentMessage = row => ({
-  id: String(row.id),
-  authorType: row.author_type,
-  author: row.user_id ? { id: String(row.user_id), name: row.author_name || '', avatarUrl: row.author_avatar_url || null } : null,
-  text: row.text,
-  parts: Array.isArray(row.parts) ? row.parts : [],
-  createdAt: new Date(row.created_at).toISOString()
-})
+// Axl's answer while its job runs, and when it could not be given (its text says why)
+const AXL_PENDING = 'axl:pending'
+const AXL_FAILED = 'axl:failed'
+// What the model is given of the thread: messages and answers, not answers still to come or failed
+const ANSWERED_TYPES = ['steward', 'axl']
+
+/**
+ * A stored message as the web gets it. An answer still being written, or that failed, is
+ * from Axl with status 'pending' or 'failed'; one pending for longer than a job may run is
+ * shown as failed (its worker stopped), with no text, so the web shows its own message.
+ */
+function presentMessage (row) {
+  const pending = row.author_type === AXL_PENDING
+  const stale = pending && Date.now() - new Date(row.created_at).getTime() > AI_JOB_STALE_MS
+  const status = stale || row.author_type === AXL_FAILED ? 'failed' : pending ? 'pending' : null
+  return {
+    id: String(row.id),
+    authorType: status ? 'axl' : row.author_type,
+    ...(status ? { status } : {}),
+    author: row.user_id ? { id: String(row.user_id), name: row.author_name || '', avatarUrl: row.author_avatar_url || null } : null,
+    text: stale ? '' : row.text,
+    parts: Array.isArray(row.parts) ? row.parts : [],
+    createdAt: new Date(row.created_at).toISOString()
+  }
+}
 
 const messagesQuery = () => bookshelf.knex('group_assistant_messages')
   .leftJoin('users', 'users.id', 'group_assistant_messages.user_id')
@@ -123,7 +145,7 @@ const messageTexts = message => [
  * real posts in the spaces it may read now. The screen links those and no others.
  */
 async function withPostRefs (group, messages) {
-  const fromAxl = messages.filter(message => message.authorType === 'axl')
+  const fromAxl = messages.filter(message => message.authorType === 'axl' && !message.status)
   if (fromAxl.length === 0) return messages
   const linkable = await linkablePostIds({
     groupId: group.id,
@@ -131,7 +153,7 @@ async function withPostRefs (group, messages) {
     texts: fromAxl.flatMap(messageTexts)
   })
   return messages.map(message => {
-    if (message.authorType !== 'axl') return message
+    if (message.authorType !== 'axl' || message.status) return message
     const named = new Set(messageTexts(message).flatMap(text => [...String(text || '').matchAll(/#([1-9][0-9]{0,18})\b/g)].map(match => match[1])))
     return { ...message, postRefs: [...named].filter(id => linkable.has(id)) }
   })
@@ -194,8 +216,12 @@ async function fetchThread (groupId, limit = THREAD_PAGE) {
   return rows.reverse().map(presentMessage)
 }
 
-/** The newest messages of the thread the model is given, as stored, oldest first. */
-const fetchThreadRows = async groupId => (await threadQuery(groupId).orderBy('group_assistant_messages.id', 'desc').limit(HISTORY_FOR_MODEL)).reverse()
+/** The newest messages of the thread before a message, as stored and as the model is given them, oldest first. */
+const fetchThreadRows = async (groupId, beforeId) => (await threadQuery(groupId)
+  .whereIn('group_assistant_messages.author_type', ANSWERED_TYPES)
+  .where('group_assistant_messages.id', '<', beforeId)
+  .orderBy('group_assistant_messages.id', 'desc')
+  .limit(HISTORY_FOR_MODEL)).reverse()
 
 /**
  * Rows from fetchThreadRows as the model is given them. Axl's messages are stored with the names
@@ -385,9 +411,12 @@ function describeParts (parts, content, asker = {}) {
 }
 
 /**
- * A steward writes in the thread and the assistant answers. Both messages are
- * stored and returned, with the token usage and estimated cost of the answer.
- * The steward's message is kept even if the assistant fails to answer.
+ * A steward writes in the thread and the assistant answers. The steward's
+ * message is stored with an answer pending, and a background job writes the
+ * answer (runAssistantTurn). Returns { messages: [theirs, the pending answer],
+ * job }: the job's result is { message: the answer, usage } with the token
+ * usage and estimated cost. If the answer fails, the pending answer says why,
+ * and the steward's message is kept.
  */
 export async function askGroupAssistant ({ userId, groupId, text }, deps = {}) {
   const group = await requireSteward(userId, groupId)
@@ -406,60 +435,105 @@ export async function askGroupAssistant ({ userId, groupId, text }, deps = {}) {
   await requireAllowance(group.id, 'ai_tokens')
 
   const knex = bookshelf.knex
-  const earlierRows = await fetchThreadRows(group.id)
   const [stewardRow] = await knex('group_assistant_messages')
     .insert({ group_id: group.id, author_type: 'steward', user_id: userId, text: message })
     .returning('id')
   const stewardMessageId = stewardRow.id || stewardRow
+  const [answerRow] = await knex('group_assistant_messages')
+    .insert({ group_id: group.id, author_type: AXL_PENDING, text: '' })
+    .returning('id')
+  const answerMessageId = answerRow.id || answerRow
 
-  // The only content the model sees: what the stewards chose, selected in the database
-  const abilities = { followUps: settings.followUps, shareLoad: settings.shareLoad }
-  const content = await (deps.fetchContent || fetchAssistantContent)({ group, readableGroupIds: settings.readableGroupIds, includeMembers: settings.readMembers, abilities })
-  // Members who do not share are named by an alias in everything the model is given (A-10)
-  const aliases = content.aliases || memberAliases()
-  const earlier = threadForModel(earlierRows, aliases)
-
-  const allowedPostIds = content.posts.map(post => post.id)
-  const allowedGroupIds = content.spaces.map(space => space.id)
-  const asker = await knex('users').where('id', userId).first('name')
-
-  let answer
+  let job
   try {
-    answer = await (deps.assistantTurn || assistantTurnInChildProcess)({
-      contentSummary: formatAssistantContent(content),
-      allowedPostIds,
-      allowedGroupIds,
-      thread: earlier,
-      steward: aliases.person(userId, asker?.name || ''),
-      voice: aliases.names(await stewardVoice(userId, group.id)),
-      message: aliases.names(message),
-      abilities
+    job = await (deps.startJob || startAiJob)({
+      kind: 'groupAssistantTurn',
+      userId,
+      groupId: group.id,
+      input: { stewardMessageId: String(stewardMessageId), answerMessageId: String(answerMessageId) }
     })
   } catch (err) {
-    sails.log.error(`askGroupAssistant failed for group ${group.id}: ${err.message}`)
-    throw new GraphQLError(`Axl could not answer: ${err.message}`)
+    await failAnswer(answerMessageId, err.message)
+    throw err
   }
-  await recordAiUsage({ groupId: group.id, userId, feature: 'group_assistant', usage: answer.usage })
 
-  // Checked again here, in the API process, whatever produced the answer
-  const { parts } = sanitizeAssistantParts(answer.parts, { postIds: allowedPostIds, groupIds: allowedGroupIds })
-  // The stewards see members' real names: each alias is swapped back before the answer is stored.
-  // member_refs records whose names were put back, so the next turn can alias them again.
-  const described = describeParts(parts, content, { id: userId, name: asker?.name })
-  const memberRefs = aliases.referencedIn([answer.text, ...partTexts(described)])
-  const [axlRow] = await knex('group_assistant_messages')
-    .insert({
-      group_id: group.id,
-      author_type: 'axl',
-      text: String(aliases.restore(String(answer.text || ''))).slice(0, MAX_ASSISTANT_MESSAGE_LENGTH),
-      parts: JSON.stringify(mapPartTexts(described, text => aliases.restore(text))),
-      member_refs: JSON.stringify(memberRefs),
-      posts_read: content.postsRead
-    })
-    .returning('id')
+  const rows = await threadQuery(group.id).whereIn('group_assistant_messages.id', [stewardMessageId, answerMessageId]).orderBy('group_assistant_messages.id', 'asc')
+  return { messages: await forSteward(group, userId, rows.map(presentMessage)), job }
+}
 
-  const rows = await threadQuery(group.id).whereIn('group_assistant_messages.id', [stewardMessageId, axlRow.id || axlRow]).orderBy('group_assistant_messages.id', 'asc')
-  return { messages: await forSteward(group, userId, rows.map(presentMessage)), usage: answer.usage || null }
+const failAnswer = (answerMessageId, reason) => bookshelf.knex('group_assistant_messages')
+  .where({ id: answerMessageId, author_type: AXL_PENDING })
+  .update({ author_type: AXL_FAILED, text: String(reason || '').slice(0, MAX_ASSISTANT_MESSAGE_LENGTH) })
+
+/**
+ * The background job behind askGroupAssistant (lib/aiJobHandlers/groupAssistantTurn.js):
+ * gives the model what the stewards chose, the thread before the steward's message and the
+ * message, records the tokens it used once, and stores the checked answer in place of the
+ * pending one. Returns { message, usage }: the answer as the steward who asked sees it. If it
+ * fails, the pending answer is marked failed with the reason, and the job fails with it.
+ */
+export async function runAssistantTurn ({ stewardMessageId, answerMessageId }, { jobId, userId }, deps = {}) {
+  try {
+    const knex = bookshelf.knex
+    const stewardRow = await fetchMessage(stewardMessageId)
+    if (!stewardRow) throw new Error('The message was deleted')
+    const group = await Group.find(stewardRow.group_id)
+    const settings = storedSettings(group)
+    if (!settings.enabled) throw new Error('The Group Assistant was turned off')
+
+    const earlierRows = await fetchThreadRows(group.id, stewardRow.id)
+    // The only content the model sees: what the stewards chose, selected in the database
+    const abilities = { followUps: settings.followUps, shareLoad: settings.shareLoad }
+    const content = await (deps.fetchContent || fetchAssistantContent)({ group, readableGroupIds: settings.readableGroupIds, includeMembers: settings.readMembers, abilities })
+    // Members who do not share are named by an alias in everything the model is given (A-10)
+    const aliases = content.aliases || memberAliases()
+    const earlier = threadForModel(earlierRows, aliases)
+
+    const allowedPostIds = content.posts.map(post => post.id)
+    const allowedGroupIds = content.spaces.map(space => space.id)
+    const asker = await knex('users').where('id', userId).first('name')
+
+    let answer
+    try {
+      answer = await (deps.assistantTurn || assistantTurnInChildProcess)({
+        contentSummary: formatAssistantContent(content),
+        allowedPostIds,
+        allowedGroupIds,
+        thread: earlier,
+        steward: aliases.person(userId, asker?.name || ''),
+        voice: aliases.names(await stewardVoice(userId, group.id)),
+        message: aliases.names(stewardRow.text),
+        abilities
+      })
+    } catch (err) {
+      throw new Error(`Axl could not answer: ${err.message}`)
+    }
+    await recordAiUsage({ groupId: group.id, userId, feature: 'group_assistant', usage: answer.usage, reference: `ai-job:${jobId}` })
+
+    // Checked again here, in the API's own code, whatever produced the answer
+    const { parts } = sanitizeAssistantParts(answer.parts, { postIds: allowedPostIds, groupIds: allowedGroupIds })
+    // The stewards see members' real names: each alias is swapped back before the answer is stored.
+    // member_refs records whose names were put back, so the next turn can alias them again.
+    const described = describeParts(parts, content, { id: userId, name: asker?.name })
+    const memberRefs = aliases.referencedIn([answer.text, ...partTexts(described)])
+    const stored = await knex('group_assistant_messages')
+      .where({ id: answerMessageId, author_type: AXL_PENDING })
+      .update({
+        author_type: 'axl',
+        text: String(aliases.restore(String(answer.text || ''))).slice(0, MAX_ASSISTANT_MESSAGE_LENGTH),
+        parts: JSON.stringify(mapPartTexts(described, text => aliases.restore(text))),
+        member_refs: JSON.stringify(memberRefs),
+        posts_read: content.postsRead,
+        created_at: new Date()
+      })
+    if (stored === 0) throw new Error('The answer was already given')
+
+    const [message] = await forSteward(group, userId, [presentMessage(await fetchMessage(answerMessageId))])
+    return { message, usage: answer.usage || null }
+  } catch (err) {
+    await failAnswer(answerMessageId, err.message)
+    throw err
+  }
 }
 
 /**
@@ -570,62 +644,103 @@ async function requireMemberAbility (userId, groupId, ability, deps) {
  * "Catch me up" in a chat room (the "Summarize busy chats" ability): a summary of the chat
  * messages in a group or space since sincePostId (the member's last read message), or from the
  * last day. Only for a space the stewards let the assistant read, and only messages from members
- * who agreed to share. Returns { text, messagesRead, notShared }. Nothing is stored.
+ * who agreed to share. The summary is written in a background job (runChatSummary), since it can
+ * take longer than a web request may: returns the job, whose result is
+ * { text, messagesRead, notShared }. Nothing is stored.
  */
 export async function summarizeGroupChat ({ userId, groupId, sincePostId }, deps = {}) {
   const { group, place, settings } = await requireMemberAbility(userId, groupId, 'summarize', deps)
   if (!settings.readableGroupIds.includes(String(place.id))) throw new GraphQLError('The stewards have not let the assistant read this chat')
+  return (deps.startJob || startAiJob)({
+    kind: 'memberChatSummary',
+    userId,
+    groupId: group.id,
+    input: { placeId: String(place.id), sincePostId: sincePostId ? String(sincePostId) : null }
+  })
+}
+
+/**
+ * The background job behind summarizeGroupChat (lib/aiJobHandlers/memberChatSummary.js).
+ * Checks again that the stewards still let the assistant read the chat, and records the
+ * tokens used once. An empty chat needs no model, so it is never refused for lack of AI
+ * tokens. Returns { text, messagesRead, notShared }.
+ */
+export async function runChatSummary ({ placeId, sincePostId }, { jobId, userId }, deps = {}) {
+  const { group, place } = await assistantGroupFor(placeId)
+  const settings = storedSettings(group)
+  if (!settings.enabled || !settings.summarize || !settings.readableGroupIds.includes(String(place.id))) {
+    throw new Error('The stewards have not let the assistant read this chat')
+  }
   const chat = await fetchChatForSummary({ assistantGroupId: group.id, chatGroupId: place.id, sincePostId })
   if (chat.messages.length === 0) return { text: '', messagesRead: 0, notShared: chat.notShared }
   // Members' requests use the group's AI tokens (a space's are charged to its group). Checked
   // only once there is something to summarize, so an empty chat is never refused for tokens.
   await requireAllowance(group.id, 'ai_tokens')
+  let answer
   try {
-    const answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
+    answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
       kind: 'summary',
       contentSummary: formatChatForSummary({ spaceName: place.get('name') || '', ...chat }),
       allowedPostIds: chat.messages.map(message => message.id)
     })
-    await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage })
-    // The member can read this chat themselves, so the names behind the aliases are no news to them
-    return { text: chat.aliases ? chat.aliases.restore(answer.text) : answer.text, messagesRead: chat.messages.length, notShared: chat.notShared }
   } catch (err) {
-    sails.log.error(`summarizeGroupChat failed for group ${place.id}: ${err.message}`)
-    throw new GraphQLError(`Axl could not answer: ${err.message}`)
+    throw new Error(`Axl could not answer: ${err.message}`)
   }
+  await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage, reference: `ai-job:${jobId}` })
+  // The member can read this chat themselves, so the names behind the aliases are no news to them
+  return { text: chat.aliases ? chat.aliases.restore(answer.text) : answer.text, messagesRead: chat.messages.length, notShared: chat.notShared }
 }
 
 /**
  * A member asks the assistant a question about the group (the "Answer members' questions"
  * ability). Answered from the group's About text, agreements and the posts the stewards let it
- * read, from members who agreed to share; never the member list. Returns
- * { text, posts: [{ id, title }] }: the posts the answer relied on. Nothing is stored.
+ * read, from members who agreed to share; never the member list. The answer is written in a
+ * background job (runGroupQuestion): returns the job, whose result is
+ * { text, posts: [{ id, title }] }, the posts the answer relied on. Nothing is stored.
  */
 export async function askGroupQuestion ({ userId, groupId, text }, deps = {}) {
   const question = typeof text === 'string' ? text.trim() : ''
   if (!question) throw new GraphQLError('Write a question first')
   if (question.length > MAX_ASSISTANT_MESSAGE_LENGTH) throw new GraphQLError(`A question can be up to ${MAX_ASSISTANT_MESSAGE_LENGTH} characters`)
-  const { group, settings } = await requireMemberAbility(userId, groupId, 'answerMembers', deps)
+  const { group } = await requireMemberAbility(userId, groupId, 'answerMembers', deps)
   // Members' requests use the group's AI tokens (a space's are charged to its group)
   await requireAllowance(group.id, 'ai_tokens')
+  return (deps.startJob || startAiJob)({
+    kind: 'memberQuestion',
+    userId,
+    groupId: group.id,
+    input: { question }
+  })
+}
+
+/**
+ * The background job behind askGroupQuestion (lib/aiJobHandlers/memberQuestion.js). Checks
+ * again that the stewards still let the assistant answer members, and records the tokens used
+ * once. Returns { text, posts: [{ id, title }] }.
+ */
+export async function runGroupQuestion ({ question }, { jobId, userId, groupId }, deps = {}) {
+  const group = await Group.find(groupId)
+  if (!group) throw new Error('Group not found')
+  const settings = storedSettings(group)
+  if (!settings.enabled || !settings.answerMembers) throw new Error('The stewards have not turned this on for this group')
   const content = await (deps.fetchContent || fetchAssistantContent)({ group, readableGroupIds: settings.readableGroupIds, includeMembers: false })
   const aliases = content.aliases || memberAliases()
+  let answer
   try {
-    const answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
+    answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
       kind: 'answer',
       contentSummary: formatAssistantContent(content),
       question: aliases.names(question),
       allowedPostIds: content.posts.map(post => post.id)
     })
-    await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage })
-    // The member can read these posts themselves, so the names behind the aliases are no news to them
-    const posts = answer.postIds
-      .map(id => content.posts.find(post => post.id === id))
-      .filter(Boolean)
-      .map(post => ({ id: post.id, title: aliases.restore(post.title || post.text.slice(0, 80)) }))
-    return { text: aliases.restore(answer.text), posts }
   } catch (err) {
-    sails.log.error(`askGroupQuestion failed for group ${group.id}: ${err.message}`)
-    throw new GraphQLError(`Axl could not answer: ${err.message}`)
+    throw new Error(`Axl could not answer: ${err.message}`)
   }
+  await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage, reference: `ai-job:${jobId}` })
+  // The member can read these posts themselves, so the names behind the aliases are no news to them
+  const posts = answer.postIds
+    .map(id => content.posts.find(post => post.id === id))
+    .filter(Boolean)
+    .map(post => ({ id: post.id, title: aliases.restore(post.title || post.text.slice(0, 80)) }))
+  return { text: aliases.restore(answer.text), posts }
 }

@@ -1,9 +1,11 @@
 import React, { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
+import AiJobSlowNotice from 'components/AiJobSlowNotice'
+import useAiJob from 'hooks/useAiJob'
 import { summarizeGroupChat } from 'store/actions/groupAssistant'
+import { isAiJobCancelled } from 'util/aiJob'
 import AxlAvatar from './AxlAvatar'
 
 /**
@@ -12,27 +14,26 @@ import AxlAvatar from './AxlAvatar'
  * member may ask here (group.assistantForMe.summarize). The summary is not kept.
  */
 export default function ChatCatchUp ({ group, sincePostId }) {
-  const dispatch = useDispatch()
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
   const [summary, setSummary] = useState(null)
   const [error, setError] = useState(null)
+  // Axl writes the summary in a background job on the server
+  const { run, pending: loading, slow } = useAiJob()
 
   const catchUp = async () => {
     setOpen(true)
-    setLoading(true)
+    // Still writing the last one: opening the panel again shows it
+    if (loading) return
     setError(null)
     setSummary(null)
     try {
-      const response = await dispatch(summarizeGroupChat(group.id, sincePostId || null))
-      const result = response?.payload?.data?.summarizeGroupChat
-      if (response?.error || !result) throw response?.payload || new Error()
+      const result = await run(summarizeGroupChat(group.id, sincePostId || null), 'summarizeGroupChat')
+      if (!result) throw new Error()
       setSummary(result)
     } catch (err) {
+      if (isAiJobCancelled(err)) return
       setError(err?.message || t('Something went wrong. Please try again.'))
-    } finally {
-      setLoading(false)
     }
   }
 
@@ -62,6 +63,7 @@ export default function ChatCatchUp ({ group, sincePostId }) {
               <button type='button' onClick={() => setOpen(false)} aria-label={t('Close')} className='text-foreground/60 hover:text-foreground'><X className='w-4 h-4' /></button>
             </div>
             {loading && <p className='m-0 text-sm text-foreground/70'>{t('Axl is reading the chat...')}</p>}
+            {slow && <AiJobSlowNotice className='mt-2' />}
             {error && <p className='m-0 text-sm text-accent' role='alert'>{error}</p>}
             {summary && (
               <div className='text-sm leading-relaxed text-foreground/85' data-testid='chat-catch-up-summary'>
