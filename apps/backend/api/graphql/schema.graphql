@@ -99,10 +99,16 @@ type Query {
   # Find an Activity by ID
   activity(id: ID): Activity
 
+  # A Hylo Pro AI job the current user started (see AiJob), or null once it is
+  # older than an hour, or for anyone else. The web asks every few seconds until
+  # its status is done or failed.
+  aiJob(id: ID!): AiJob
+
   # The Group Assistant (Axl) for a group's stewards: { hasPro, configured, settings, spaces: [{ id, name, isGroup }],
-  # stewards: [{ id, name }], messages: [{ id, authorType, author, text, parts, createdAt }] }.
-  # Only people with the Administration responsibility in the group can read it. No messages come back
-  # unless the group has Hylo Pro and the assistant is turned on.
+  # stewards: [{ id, name }], messages: [{ id, authorType, status, author, text, parts, createdAt }] }.
+  # status is set only on an answer from Axl still being written ('pending') or that could not be given
+  # ('failed', with the reason as its text). Only people with the Administration responsibility in the
+  # group can read it. No messages come back unless the group has Hylo Pro and the assistant is turned on.
   groupAssistant(groupId: ID!): JSON
 
   # Check if a user has access to content
@@ -807,6 +813,23 @@ type AgreementQuerySet {
   total: Int
   hasMore: Boolean
   items: [Agreement]
+}
+
+# Work for a Hylo Pro AI feature, running in the background: AI answers take
+# longer than a web request may. A mutation that starts one returns it at once.
+type AiJob {
+  id: ID
+  # Set when status is failed: why, written for the person who asked
+  error: String
+  # Set when status is failed: AI_JOB_FAILED, AI_JOB_STOPPED (it took too long), or the
+  # code of the error that stopped it, such as USAGE_LIMIT_REACHED
+  errorCode: String
+  # Which feature it is for, e.g. groupThemeImport
+  kind: String
+  # Set when status is done: what the feature made, as that feature's mutation describes
+  result: JSON
+  # pending (waiting for the worker), running, done or failed
+  status: String
 }
 
 # A post attachment, either an image, video or file
@@ -3708,7 +3731,9 @@ type Mutation {
   setHomeView(viewId: ID!, groupId: ID!): GenericResult
   # ---- Group Assistant (Axl), stewards only, Hylo Pro ----
   # A steward writes in the group's steward thread and the assistant answers from the spaces the stewards
-  # chose. Returns { messages: [the steward's message, the assistant's answer], usage }.
+  # chose. The answer is written in the background: returns { messages: [the steward's message, the
+  # assistant's answer with status 'pending'], job } at once, where job is an AiJob (ask for it with the
+  # aiJob query) whose result is { message: the answer, usage }. The thread shows the answer too once it is in.
   askGroupAssistant(groupId: ID!, text: String!): JSON
   # Saves the assistant's settings: { enabled, followUps, shareLoad, summarize, answerMembers, readMembers, readableGroupIds }.
   # Fields left out keep their value. Returns the same shape as the groupAssistant query.

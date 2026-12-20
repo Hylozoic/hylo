@@ -27,8 +27,9 @@ export function fetchGroupAssistant (groupId) {
 }
 
 /**
- * A steward writes in the thread and the assistant answers.
- * payload.data.askGroupAssistant: { messages: [theirs, the answer], usage }
+ * A steward writes in the thread and the assistant answers, in the background.
+ * payload.data.askGroupAssistant: { messages: [theirs, the answer with status 'pending'], job }:
+ * the job's result (see util/aiJob.js) is { message: the answer, usage }.
  */
 export function askGroupAssistant (groupId, text) {
   return {

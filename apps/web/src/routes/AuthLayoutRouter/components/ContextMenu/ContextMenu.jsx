@@ -28,7 +28,6 @@ import CurrentlyActiveMembers, { MENU_ACTIVE_MAX } from 'components/CurrentlyAct
 import InviteMembersDialog from 'components/InviteMembersDialog/InviteMembersDialog'
 import MenuLink from './MenuLink'
 import { AxlAvatar } from 'routes/GroupAssistant'
-import { GROUP_ASSISTANT, hasFeature } from 'config/featureFlags'
 import ContextMenuResizer from './ContextMenuResizer'
 import GroupViewIcon from './GroupViewIcon'
 import useRouteParams from 'hooks/useRouteParams'
@@ -883,7 +882,7 @@ export default function ContextMenu (props) {
 
   // The Group Assistant: only the server says whether this viewer may see it
   // (a steward of a Pro group that has turned it on), so members never learn it is in use
-  const assistantSection = !isEditing && isGroupContext && !showingSpaceMenu && hasFeature(GROUP_ASSISTANT) && group?.assistantEnabled && group?.slug
+  const assistantSection = !isEditing && isGroupContext && !showingSpaceMenu && group?.assistantEnabled && group?.slug
     ? (
       <div className='px-1.5 pb-2 border-t border-foreground/10 pt-2' data-testid='menu-group-assistant'>
         <MenuLink

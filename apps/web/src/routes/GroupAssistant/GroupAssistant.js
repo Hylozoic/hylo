@@ -5,9 +5,9 @@ import { useTranslation } from 'react-i18next'
 import TextareaAutosize from 'react-textarea-autosize'
 import { Lock, SendHorizontal, ShieldCheck, Sparkles } from 'lucide-react'
 import { groupUrl } from '@hylo/navigation'
+import AiJobSlowNotice from 'components/AiJobSlowNotice'
 import Loading from 'components/Loading'
 import PostDialog from 'components/PostDialog'
-import { GROUP_ASSISTANT, hasFeature } from 'config/featureFlags'
 import { useViewHeader } from 'contexts/ViewHeaderContext'
 import createComment from 'store/actions/createComment'
 import createPost from 'store/actions/createPost'
@@ -16,8 +16,11 @@ import { askGroupAssistant, fetchGroupAssistant, markGroupAssistantDraftPosted, 
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import getMe from 'store/selectors/getMe'
 import useProFeature from 'hooks/useProFeature'
+import { AI_JOB_GIVE_UP_MS, AI_JOB_POLL_MS, isAiJobCancelled, waitForAiJob } from 'util/aiJob'
+import { runGraphql } from 'util/graphql'
 import AssistantMessage from './AssistantMessage'
 import AxlAvatar from './AxlAvatar'
+import AxlTyping from './AxlTyping'
 import { draftAsHtml, stewardNamesLine } from './util'
 
 /**
@@ -45,7 +48,15 @@ export default function GroupAssistant () {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState(null)
   const [costUsd, setCostUsd] = useState(0)
+  // Axl's answer is taking longer than usual
+  const [slow, setSlow] = useState(false)
   const scrollRef = useRef(null)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
     setHeaderDetails({ title: t('Group Assistant'), icon: 'Sparkles', search: false })
@@ -71,6 +82,23 @@ export default function GroupAssistant () {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
   }, [messages.length, sending])
 
+  // An answer another steward asked for, or one asked for before this visit, is still being written:
+  // load the thread again every few seconds until it is in (the server says when one has stopped)
+  const answerPending = messages.some(message => message.status === 'pending')
+  const waitingForThread = answerPending && !sending
+  useEffect(() => {
+    if (!waitingForThread || !groupId) return
+    const started = Date.now()
+    const timer = setInterval(() => {
+      if (Date.now() - started > AI_JOB_GIVE_UP_MS) return clearInterval(timer)
+      runGraphql(dispatch, fetchGroupAssistant(groupId), 'groupAssistant')
+        .then(result => { if (result?.messages) setMessages(result.messages) })
+        // Try again next time
+        .catch(() => {})
+    }, AI_JOB_POLL_MS)
+    return () => clearInterval(timer)
+  }, [dispatch, groupId, waitingForThread])
+
   const send = useCallback(async text => {
     const message = text.trim()
     if (!message || sending) return
@@ -80,18 +108,38 @@ export default function GroupAssistant () {
     // Shown at once; replaced by the stored messages when the answer arrives
     const pending = { id: `pending-${Date.now()}`, authorType: 'steward', author: { id: currentUser?.id, name: currentUser?.name, avatarUrl: currentUser?.avatarUrl }, text: message, parts: [], createdAt: new Date().toISOString() }
     setMessages(current => [...current, pending])
+    let started
     try {
-      const response = await dispatch(askGroupAssistant(groupId, message))
-      if (response?.error) throw response.payload || new Error(t('Something went wrong. Please try again.'))
-      const result = response?.payload?.data?.askGroupAssistant
-      if (!result?.messages) throw new Error(t('Something went wrong. Please try again.'))
-      setMessages(current => [...current.filter(item => item.id !== pending.id), ...result.messages])
-      if (result.usage?.estimatedCostUsd) setCostUsd(current => current + result.usage.estimatedCostUsd)
+      started = await runGraphql(dispatch, askGroupAssistant(groupId, message), 'askGroupAssistant')
+      if (!started?.messages || !started.job) throw new Error(t('Something went wrong. Please try again.'))
     } catch (err) {
-      // The server keeps the steward's message even when Axl fails to answer, so it stays in the thread
+      // Refused before anything was stored: take the message back out and give it back to edit
+      setMessages(current => current.filter(item => item.id !== pending.id))
+      setDraft(message)
       setError(err?.message || String(err))
-    } finally {
       setSending(false)
+      return
+    }
+    // The stored message, and Axl's answer as pending until the server has written it
+    setMessages(current => [...current.filter(item => item.id !== pending.id), ...started.messages])
+    const answerId = started.messages[started.messages.length - 1]?.id
+    try {
+      const result = await waitForAiJob(dispatch, started.job, {
+        t,
+        onSlow: () => { if (mounted.current) setSlow(true) },
+        isCancelled: () => !mounted.current
+      })
+      if (result?.message) setMessages(current => current.map(item => item.id === answerId ? result.message : item))
+      if (result?.usage?.estimatedCostUsd) setCostUsd(current => current + result.usage.estimatedCostUsd)
+    } catch (err) {
+      if (isAiJobCancelled(err)) return
+      // The steward's message is kept; the answer says why it could not be given
+      setMessages(current => current.map(item => item.id === answerId ? { ...item, status: 'failed', text: err?.message || '' } : item))
+    } finally {
+      if (mounted.current) {
+        setSending(false)
+        setSlow(false)
+      }
     }
   }, [dispatch, groupId, sending, currentUser, t])
 
@@ -128,7 +176,6 @@ export default function GroupAssistant () {
     setMessages(current => current.map(item => item.id === updated.id ? updated : item))
   }, [dispatch, t])
 
-  if (!hasFeature(GROUP_ASSISTANT)) return null
   if (!group || (!assistant && !loadError)) return <Loading />
 
   const settingsUrl = groupUrl(groupSlug, 'settings/assistant')
@@ -204,14 +251,9 @@ export default function GroupAssistant () {
           {messages.map(message => (
             <AssistantMessage key={message.id} message={message} currentUserId={currentUser?.id} postUrl={postUrl} onPostDraft={postDraft} onSaveVoiceNote={saveVoiceNote} />
           ))}
-          {sending && (
-            <div className='flex gap-3 items-center py-2.5' role='status' aria-label={t('Axl is thinking')} data-testid='assistant-typing'>
-              <AxlAvatar size={34} />
-              <span className='flex gap-1 px-3 py-2.5 rounded-xl bg-card'>
-                {[0, 1, 2].map(index => <span key={index} className='w-1.5 h-1.5 rounded-full bg-accent animate-pulse' style={{ animationDelay: `${index * 150}ms` }} />)}
-              </span>
-            </div>
-          )}
+          {/* Until the server has stored the message and a pending answer, which shows the same */}
+          {sending && !answerPending && <AxlTyping />}
+          {slow && <AiJobSlowNotice className='pl-11 pb-2' />}
           {error && <p className='m-0 py-2 text-sm text-accent' role='alert' data-testid='assistant-error'>{error}</p>}
         </div>
 
