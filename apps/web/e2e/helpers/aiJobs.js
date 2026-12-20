@@ -1,14 +1,18 @@
 /**
  * For specs that stub a Hylo Pro AI mutation. Those mutations return a
- * background job, and the page then asks for it with the FetchAiJob query
- * until it is done (see src/util/aiJob.js). In a page.route handler:
+ * background job. The server normally pushes the finished job over the
+ * socket, which a stubbed job never gets, so the page finds it by asking with
+ * the FetchAiJob query, which it does once right away (see src/util/aiJob.js).
+ * In a page.route handler:
  *
  *   if (isAiJobQuery(route)) return answerAiJobQuery(route)
  *   if (body.includes('DesignGroupViewTurn')) return fulfillWithAiJob(route, 'designGroupViewTurn', turn)
  *
- * fulfillWithAiJob answers the mutation with a pending job; the first time the
- * page asks for it, it is still running, and after that it is done with
- * `result` (or failed, with { error } as the third argument's failure).
+ * fulfillWithAiJob answers the mutation with a pending job; when the page asks
+ * for it, it is done with `result` (or failed, with { error } as the third
+ * argument's failure), as if it had finished before the page started
+ * listening. Otherwise the page would only ask again after its 10 second
+ * fallback wait.
  */
 
 const jobs = new Map()
@@ -33,7 +37,7 @@ const json = (route, data) => route.fulfill({ status: 200, contentType: 'applica
 export function fulfillWithAiJob (route, field, result, { kind = field, error = null } = {}) {
   next += 1
   const id = `e2e-ai-job-${process.pid}-${next}`
-  jobs.set(id, { kind, result, error, asked: 0 })
+  jobs.set(id, { kind, result, error })
   return json(route, { [field]: job(id, jobs.get(id), 'pending') })
 }
 
@@ -42,7 +46,5 @@ export function answerAiJobQuery (route) {
   const { variables } = JSON.parse(route.request().postData() || '{}')
   const entry = jobs.get(variables?.id)
   if (!entry) return json(route, { aiJob: null })
-  entry.asked += 1
-  const status = entry.asked < 2 ? 'running' : (entry.error ? 'failed' : 'done')
-  return json(route, { aiJob: job(variables.id, entry, status) })
+  return json(route, { aiJob: job(variables.id, entry, entry.error ? 'failed' : 'done') })
 }
