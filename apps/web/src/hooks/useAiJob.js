@@ -18,12 +18,18 @@ export default function useAiJob (options = {}) {
   const [pending, setPending] = useState(false)
   const [slow, setSlow] = useState(false)
   const unmounted = useRef(false)
+  // Aborted on unmount, so a wait stops at once instead of at its next check
+  const abortRef = useRef(null)
   const optionsRef = useRef(options)
   optionsRef.current = options
 
   useEffect(() => {
     unmounted.current = false
-    return () => { unmounted.current = true }
+    abortRef.current = new AbortController()
+    return () => {
+      unmounted.current = true
+      abortRef.current.abort()
+    }
   }, [])
 
   const run = useCallback(async (action, field) => {
@@ -35,7 +41,8 @@ export default function useAiJob (options = {}) {
         ...optionsRef.current,
         t,
         onSlow: () => { if (!unmounted.current) setSlow(true) },
-        isCancelled: () => unmounted.current
+        isCancelled: () => unmounted.current,
+        signal: abortRef.current?.signal
       })
     } finally {
       if (!unmounted.current) {
