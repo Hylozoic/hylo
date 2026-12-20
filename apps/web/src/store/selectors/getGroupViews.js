@@ -1,5 +1,6 @@
 import { createSelector as ormCreateSelector } from 'redux-orm'
 import orm from 'store/models'
+import { proAdditionsHidden } from 'hooks/useProFeature'
 
 /** Finds a GroupView by id on a group menu or nested space menus. */
 function findGroupViewById (group, viewId) {
@@ -26,6 +27,15 @@ function sortViewsByMenuOrder (views) {
   })
 }
 
+/**
+ * Drops designed views (made with Hylo Pro) while the group's Hylo Pro is refunded: they are
+ * hidden, not deleted, and come back when the group has Pro again (see proAdditionsHidden).
+ */
+function withoutHiddenProViews (group, views) {
+  if (!proAdditionsHidden(group)) return views
+  return views.filter(view => view.type !== 'designed')
+}
+
 /** Builds a fresh getGroupViews selector.
  * redux-orm memoizes exactly one result per selector, so components that render many
  * instances against different groups evict each other's cache and get a new array every
@@ -38,7 +48,7 @@ export function makeGetGroupViews () {
       if (!groupId) return []
       const group = session.Group.withId(groupId)
       if (!group) return []
-      return sortViewsByMenuOrder(group.groupViews?.items || [])
+      return sortViewsByMenuOrder(withoutHiddenProViews(group, group.groupViews?.items || []))
     }
   )
 }
