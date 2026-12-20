@@ -6,6 +6,7 @@ import { merge, reduce } from 'lodash'
 import setupBridge from '../../lib/graphql-bookshelf-bridge'
 import { clearDataLoaderCaches } from '../../lib/graphql-bookshelf-bridge/util/initDataLoaders'
 import { presentQuerySet } from '../../lib/graphql-bookshelf-bridge/util'
+import { getAiJob } from '../../lib/aiJobs'
 import { groupUsage } from '../../lib/metering'
 import mixpanel from '../../lib/mixpanel'
 import { readGroupMetrics, readPlatformMetrics } from '../../lib/analytics/readMetrics'
@@ -524,6 +525,7 @@ export function makePublicQueries ({ fetchOne, fetchMany }) {
 export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
   return {
     activity: (root, { id }) => fetchOne('Activity', id),
+    aiJob: (root, { id }, context) => getAiJob({ userId: context.currentUserId, id }),
     checkContentAccess: (root, args, context) => checkContentAccess(context.currentUserId, args),
     checkInvitation: (root, { invitationToken, accessCode }) =>
       InvitationService.check(invitationToken, accessCode),
