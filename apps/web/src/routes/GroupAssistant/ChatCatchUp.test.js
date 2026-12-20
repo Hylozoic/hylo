@@ -1,7 +1,9 @@
 import React from 'react'
 import { graphql, HttpResponse } from 'msw'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
-import { render, screen, fireEvent } from 'util/testing/reactTestingLibraryExtended'
+import { act } from 'react-dom/test-utils'
+import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
+import { withFakeSocket } from 'util/testing/fakeSocket'
 import ChatCatchUp from './ChatCatchUp'
 
 const group = { id: '8', slug: 'tended-chat' }
@@ -21,17 +23,23 @@ function serve (jobs) {
       return HttpResponse.json({ data: { aiJob: next } })
     })
   )
-  return () => variables
+  const sent = () => variables
+  sent.asked = () => asked
+  return sent
 }
 
 describe('ChatCatchUp', () => {
-  it('shows Axl reading while the job runs, then the summary', async () => {
-    const sent = serve([job('running'), job('done', { result: { text: 'People planned a picnic.', messagesRead: 4, notShared: 1 } })])
+  const getFakeSocket = withFakeSocket()
+
+  it('shows Axl reading while the job runs, then the summary as soon as it is pushed', async () => {
+    const sent = serve([job('running')])
     render(<ChatCatchUp group={group} sincePostId='99' />)
     fireEvent.click(screen.getByTestId('chat-catch-up'))
 
     expect(await screen.findByText('Axl is reading the chat...')).toBeInTheDocument()
-    const summary = await screen.findByTestId('chat-catch-up-summary', {}, { timeout: 8000 })
+    await waitFor(() => expect(sent.asked()).toBe(1))
+    act(() => getFakeSocket().emit('aiJobUpdated', job('done', { result: { text: 'People planned a picnic.', messagesRead: 4, notShared: 1 } })))
+    const summary = await screen.findByTestId('chat-catch-up-summary')
     expect(summary).toHaveTextContent('People planned a picnic.')
     expect(summary).toHaveTextContent('Some messages are left out')
     expect(screen.queryByText('Axl is reading the chat...')).not.toBeInTheDocument()

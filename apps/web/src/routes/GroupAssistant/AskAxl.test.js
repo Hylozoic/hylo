@@ -1,7 +1,9 @@
 import React from 'react'
 import { graphql, HttpResponse } from 'msw'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
-import { render, screen, fireEvent } from 'util/testing/reactTestingLibraryExtended'
+import { act } from 'react-dom/test-utils'
+import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
+import { withFakeSocket } from 'util/testing/fakeSocket'
 import AskAxl from './AskAxl'
 
 const group = { id: '7', slug: 'tended' }
@@ -17,6 +19,7 @@ function serve (ask, jobs) {
       return HttpResponse.json({ data: { aiJob: next } })
     })
   )
+  return { asked: () => asked }
 }
 
 const ask = text => {
@@ -25,16 +28,20 @@ const ask = text => {
 }
 
 describe('AskAxl', () => {
-  it('shows Axl asking while the job runs, then the answer and the posts it used', async () => {
-    serve(
+  const getFakeSocket = withFakeSocket()
+
+  it('shows Axl asking while the job runs, then the answer and the posts it used as soon as it is pushed', async () => {
+    const server = serve(
       () => HttpResponse.json({ data: { askGroupQuestion: job('pending') } }),
-      [job('running'), job('done', { result: { text: 'On Saturdays.', posts: [{ id: '42', title: 'Tool library hours' }] } })]
+      [job('running')]
     )
     render(<AskAxl group={group} />)
     ask('When is the tool library open?')
 
     expect(await screen.findByText('Asking...')).toBeInTheDocument()
-    expect(await screen.findByTestId('ask-axl-answer', {}, { timeout: 8000 })).toHaveTextContent('On Saturdays.')
+    await waitFor(() => expect(server.asked()).toBe(1))
+    act(() => getFakeSocket().emit('aiJobUpdated', job('done', { result: { text: 'On Saturdays.', posts: [{ id: '42', title: 'Tool library hours' }] } })))
+    expect(await screen.findByTestId('ask-axl-answer')).toHaveTextContent('On Saturdays.')
     expect(screen.getByRole('link', { name: 'Tool library hours' })).toHaveAttribute('href', '/groups/tended/post/42')
     expect(screen.getByTestId('ask-axl-send')).toHaveTextContent('Ask')
   }, 15000)
