@@ -12,9 +12,10 @@ import {
   publishGroupRelationshipUpdate
 } from '../../../lib/groupSubscriptionPublisher'
 import { publishAsync } from '../../../lib/subscriptionUtils'
-import { importThemeInChildProcess, isThemeImportConfigured } from '../../../lib/groupThemeImport'
+import { isThemeImportConfigured } from '../../../lib/groupThemeImport'
 import { assertPublicUrl } from '../../../lib/safeFetch'
-import { recordAiUsage, requireAllowance } from '../../../lib/metering'
+import { requireAllowance } from '../../../lib/metering'
+import { startAiJob } from '../../../lib/aiJobs'
 import RedisClient from '../../services/RedisClient'
 
 // Util function
@@ -559,9 +560,12 @@ async function withinThemeImportLimit (groupId) {
 }
 
 /**
- * Suggests a theme for a group from a website's look. Saves nothing: returns
- * the suggested color roles, radius, border width and fonts, plus the model's
- * token usage and estimated cost, for the steward to review in the editor.
+ * Suggests a theme for a group from a website's look. Saves nothing. Reading a
+ * site and asking the model takes longer than a web request may, so this
+ * checks the request and returns a background job at once (lib/aiJobs.js);
+ * the job's result is the suggested color roles, radius, border width and
+ * fonts, plus the model's token usage and estimated cost, for the steward to
+ * review in the editor (lib/aiJobHandlers/groupThemeImport.js).
  * Requires the Administration responsibility and the groupThemes Pro feature.
  */
 export async function importGroupThemeFromUrl (userId, groupId, url, deps = {}) {
@@ -585,12 +589,5 @@ export async function importGroupThemeFromUrl (userId, groupId, url, deps = {}) 
 
   await requireAllowance(group.id, 'ai_tokens')
 
-  try {
-    const result = await (deps.importTheme || importThemeInChildProcess)(url)
-    await recordAiUsage({ groupId: group.id, userId, feature: 'group_theme_import', usage: result?.usage })
-    return result
-  } catch (err) {
-    sails.log.error(`importGroupThemeFromUrl failed for group ${group.id}: ${err.message}`)
-    throw new GraphQLError(`Could not read a theme from that site: ${err.message}`)
-  }
+  return (deps.startJob || startAiJob)({ kind: 'groupThemeImport', userId, groupId: group.id, input: { url } })
 }

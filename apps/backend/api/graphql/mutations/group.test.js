@@ -1,5 +1,5 @@
 /* eslint-disable no-unused-expressions */
-/* global HyloProSubscription */
+/* global bookshelf, HyloProSubscription */
 import '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { joinEventProperties, latestJoinEvent } from '../../../test/setup/helpers'
@@ -23,6 +23,8 @@ import {
   rejectGroupRelationshipInvite
 } from './group'
 import { addSuggestedSkillToGroup, removeSuggestedSkillFromGroup } from './index'
+import { getAiJob, runAiJob, startAiJob } from '../../../lib/aiJobs'
+import { runThemeImport } from '../../../lib/aiJobHandlers/groupThemeImport'
 
 describe('mutations/group', () => {
   describe('moderation', () => {
@@ -834,7 +836,7 @@ describe('mutations/group', () => {
         expect(error.extensions).to.deep.include({ code: 'HYLO_PRO_REQUIRED', feature: 'groupThemes' })
         expect((await savedSettings()).theme).to.deep.equal(theme)
         await expect(importGroupThemeFromUrl(admin.id, group.id, 'https://example.org', {
-          isConfigured: () => true, withinLimit: async () => true, importTheme: async () => ({})
+          isConfigured: () => true, withinLimit: async () => true, startJob: async () => { throw new Error('no job should start') }
         })).to.be.rejectedWith(/part of Hylo Pro/)
 
         await updateGroupTheme(admin.id, group.id, null)
@@ -900,7 +902,7 @@ describe('mutations/group', () => {
         await expect(importGroupThemeFromUrl(admin.id, group.id, 'https://example.org', {
           isConfigured: () => true,
           withinLimit: async () => true,
-          importTheme: async () => { called = true }
+          startJob: async () => { called = true }
         })).to.be.rejectedWith(/part of Hylo Pro/)
         expect(called).to.equal(false)
       })
@@ -922,7 +924,7 @@ describe('mutations/group', () => {
         expect(error.extensions).to.deep.include({ code: 'HYLO_PRO_FEATURE_REQUIRED', feature: 'groupThemes' })
         expect(await savedSettings()).to.not.have.property('theme')
         await expect(importGroupThemeFromUrl(admin.id, group.id, 'https://example.org', {
-          isConfigured: () => true, withinLimit: async () => true, importTheme: async () => ({})
+          isConfigured: () => true, withinLimit: async () => true, startJob: async () => { throw new Error('no job should start') }
         })).to.be.rejectedWith(/doesn't include groupThemes/)
       })
 
@@ -947,9 +949,15 @@ describe('mutations/group', () => {
           expect((await savedSettings()).theme).to.deep.equal(theme)
 
           const suggestion = { roles: { light: {}, dark: {} } }
-          expect(await importGroupThemeFromUrl(staff.id, group.id, 'https://example.org', {
-            isConfigured: () => true, withinLimit: async () => true, importTheme: async () => suggestion
-          })).to.deep.equal(suggestion)
+          const queued = []
+          const job = await importGroupThemeFromUrl(staff.id, group.id, 'https://example.org', {
+            isConfigured: () => true,
+            withinLimit: async () => true,
+            startJob: input => startAiJob(input, { enqueue: async data => { queued.push(data) } })
+          })
+          expect(job.status).to.equal('pending')
+          await runAiJob(queued[0], { handlers: { groupThemeImport: (input, context) => runThemeImport(input, context, { importTheme: async () => suggestion }) } })
+          expect((await getAiJob({ userId: staff.id, id: job.id })).result).to.deep.equal(suggestion)
         })
 
         it('still refuses a non-staff steward, who can only remove the staff-saved theme', async () => {
@@ -978,45 +986,73 @@ describe('mutations/group', () => {
     })
 
     describe('importGroupThemeFromUrl', () => {
-      const suggestion = { roles: { light: {}, dark: {} }, usage: { inputTokens: 1 } }
+      const suggestion = { roles: { light: {}, dark: {} }, usage: { model: 'claude-x', inputTokens: 10, outputTokens: 5 } }
+      let queued, imported
       const deps = overrides => ({
         isConfigured: () => true,
         withinLimit: async () => true,
-        importTheme: async () => suggestion,
+        startJob: input => startAiJob(input, { enqueue: async data => { queued.push(data) } }),
         ...overrides
       })
+      // Runs the queued import as the worker would, with the browser and model replaced
+      const runQueued = (importTheme = async url => { imported.push(url); return suggestion }) =>
+        runAiJob(queued[queued.length - 1], { handlers: { groupThemeImport: (input, context) => runThemeImport(input, context, { importTheme }) } })
 
-      it('returns the suggestion for an Administrator and saves nothing', async () => {
-        const result = await importGroupThemeFromUrl(admin.id, group.id, 'https://example.org', deps())
-        expect(result).to.deep.equal(suggestion)
+      beforeEach(async () => {
+        queued = []
+        imported = []
+        await bookshelf.knex('usage_events').where('group_id', group.id).del()
+      })
+
+      it('returns a pending job at once, without reading the site', async () => {
+        const job = await importGroupThemeFromUrl(admin.id, group.id, 'https://example.org', deps())
+        expect(job).to.deep.include({ kind: 'groupThemeImport', status: 'pending', result: null })
+        expect(queued).to.have.length(1)
+        expect(queued[0]).to.deep.include({ jobId: job.id, kind: 'groupThemeImport', groupId: String(group.id), input: { url: 'https://example.org' } })
+        expect(imported).to.have.length(0)
+      })
+
+      it('gives the suggestion to the steward once the job has run, records its usage once, and saves nothing', async () => {
+        const job = await importGroupThemeFromUrl(admin.id, group.id, 'https://example.org', deps())
+        await runQueued()
+        expect(imported).to.deep.equal(['https://example.org'])
+        expect(await getAiJob({ userId: admin.id, id: job.id })).to.deep.include({ status: 'done', result: suggestion })
+        expect(await getAiJob({ userId: member.id, id: job.id })).to.be.null
         expect(await savedSettings()).to.not.have.property('theme')
+        await runQueued()
+        const events = await bookshelf.knex('usage_events').where({ group_id: group.id, feature: 'group_theme_import' })
+        expect(events).to.have.length(1)
+        expect(Number(events[0].quantity)).to.equal(15)
       })
 
       it('rejects members without the Administration responsibility', async () => {
-        let called = false
-        await expect(importGroupThemeFromUrl(member.id, group.id, 'https://example.org', deps({
-          importTheme: async () => { called = true }
-        }))).to.be.rejected
-        expect(called).to.equal(false)
+        await expect(importGroupThemeFromUrl(member.id, group.id, 'https://example.org', deps())).to.be.rejected
+        expect(queued).to.have.length(0)
       })
 
       it('refuses private addresses and non-web URLs before doing any work', async () => {
-        let called = false
-        const d = deps({ importTheme: async () => { called = true } })
         for (const url of ['http://127.0.0.1:3001', 'http://169.254.169.254/', 'file:///etc/passwd', 'not a url']) {
-          await expect(importGroupThemeFromUrl(admin.id, group.id, url, d)).to.be.rejectedWith(/full web address/)
+          await expect(importGroupThemeFromUrl(admin.id, group.id, url, deps())).to.be.rejectedWith(/full web address/)
         }
-        expect(called).to.equal(false)
+        expect(queued).to.have.length(0)
       })
 
-      it('reports when the server has no API key, the limit is reached, or the import fails', async () => {
+      it('reports when the server has no API key or the limit is reached, before starting a job', async () => {
         await expect(importGroupThemeFromUrl(admin.id, group.id, 'https://example.org', deps({ isConfigured: () => false })))
           .to.be.rejectedWith(/not set up/)
         await expect(importGroupThemeFromUrl(admin.id, group.id, 'https://example.org', deps({ withinLimit: async () => false })))
           .to.be.rejectedWith(/try again later/)
-        await expect(importGroupThemeFromUrl(admin.id, group.id, 'https://example.org', deps({
-          importTheme: async () => { throw new Error('The page could not be loaded (HTTP 404)') }
-        }))).to.be.rejectedWith(/Could not read a theme from that site: The page could not be loaded/)
+        expect(queued).to.have.length(0)
+      })
+
+      it('tells the steward why, in the job, when the import fails', async () => {
+        const job = await importGroupThemeFromUrl(admin.id, group.id, 'https://example.org', deps())
+        await runQueued(async () => { throw new Error('The page could not be loaded (HTTP 404)') })
+        expect(await getAiJob({ userId: admin.id, id: job.id })).to.deep.include({
+          status: 'failed',
+          error: 'Could not read a theme from that site: The page could not be loaded (HTTP 404)'
+        })
+        expect(await bookshelf.knex('usage_events').where('group_id', group.id)).to.have.length(0)
       })
     })
 

@@ -4049,10 +4049,11 @@ type Mutation {
   updateGroupTheme(groupId: ID, theme: JSON): Group
   # Suggest a theme for a Group from a website's look. Loads the page in a headless
   # browser and asks an AI model to pick colors, corners, borders and fonts. Saves
-  # nothing: returns { roles: { light, dark }, radius, borderWidth, fontHeading,
-  # fontBody, summary, sourceUrl, usage } where usage holds the model, token counts
-  # and estimated cost. Requires the Administration responsibility and Hylo Pro.
-  importGroupThemeFromUrl(groupId: ID, url: String): JSON
+  # nothing. Returns a background job at once (ask for it with the aiJob query); its
+  # result is { roles: { light, dark }, radius, borderWidth, fontHeading, fontBody,
+  # summary, sourceUrl, usage } where usage holds the model, token counts and
+  # estimated cost. Requires the Administration responsibility and Hylo Pro.
+  importGroupThemeFromUrl(groupId: ID, url: String): AiJob
   # Update a group responsibility
   updateGroupResponsibility(
     responsibilityId: ID,
