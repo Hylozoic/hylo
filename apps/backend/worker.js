@@ -9,6 +9,7 @@ sentry.setProcess('worker')
 const sails = skiff.sails
 const { omit, throttle } = lodash
 const kue = require('kue')
+const { runAiJob } = require('./lib/aiJobs')
 
 // define new jobs here.
 // each job should return a promise.
@@ -17,6 +18,11 @@ const kue = require('kue')
 // use the classMethod job to run any class method that takes a single hash argument.
 //
 const jobDefinitions = {
+  // Hylo Pro AI features: see lib/aiJobs.js
+  aiJob: function (job) {
+    return runAiJob(job.data)
+  },
+
   classMethod: function (job) {
     const { id, data, data: { className, methodName } } = job
     sails.log.debug(`Job ${id}: ${className}.${methodName}`)
@@ -33,11 +39,18 @@ const jobDefinitions = {
   }
 }
 
+// How many jobs of a type run at once. Each AI job runs a child Node process
+// (and a theme import a headless browser) for up to a few minutes, so only a
+// few run together, apart from the other jobs' 10.
+const concurrency = {
+  aiJob: Number(process.env.AI_JOB_CONCURRENCY) || 2
+}
+
 const queue = kue.createQueue()
 queue.on('error', handleRedisError)
 
 function setupQueue (name, handler) {
-  queue.process(name, 10, async (job, ctx, done) => {
+  queue.process(name, concurrency[name] || 10, async (job, ctx, done) => {
     // put common behavior for all jobs here
 
     const label = `Job ${job.id}: `

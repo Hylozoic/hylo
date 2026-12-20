@@ -28,6 +28,19 @@ module.exports = {
     return promisify(job.save, job)()
   },
 
+  // A Hylo Pro AI job (lib/aiJobs.js). It has its own job type, which the worker
+  // runs a few at a time beside the others, so long model calls never hold up
+  // emails and other jobs. It is tried once: every try is a paid model call.
+  // The ttl lets the queue give up on a job whose worker stopped.
+  aiJob: function (data) {
+    const job = getQueue().create('aiJob', data)
+      .attempts(1)
+      .ttl(15 * 60 * 1000)
+      .removeOnComplete(true)
+
+    return promisify(job.save, job)()
+  },
+
   classMethod: function (className, methodName, data, delay = 2000) {
     data = merge({ className, methodName }, data)
     return this.addJob('classMethod', data, delay)
