@@ -1,3 +1,4 @@
+import fakeSocket from 'util/testing/fakeSocket'
 import { isAiJobCancelled, waitForAiJob } from './aiJob'
 
 const t = text => text
@@ -13,17 +14,6 @@ function fakeDispatch (jobs) {
   })
   dispatch.asked = asked
   return dispatch
-}
-
-// A socket that records listeners, so tests can push events through it
-function fakeSocket () {
-  const handlers = {}
-  return {
-    on: (event, handler) => { handlers[event] = [...(handlers[event] || []), handler] },
-    off: (event, handler) => { handlers[event] = (handlers[event] || []).filter(h => h !== handler) },
-    emit: (event, data) => (handlers[event] || []).forEach(h => h(data)),
-    listenerCount: () => Object.values(handlers).reduce((n, list) => n + list.length, 0)
-  }
 }
 
 let socket

@@ -3,7 +3,7 @@ import { graphql, HttpResponse } from 'msw'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
 import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import AiJobSlowNotice from 'components/AiJobSlowNotice'
-import { getSocket, setSocket } from 'client/websockets.js'
+import { withFakeSocket } from 'util/testing/fakeSocket'
 import useAiJob from './useAiJob'
 
 const startThing = {
@@ -27,25 +27,8 @@ function Probe ({ options }) {
   )
 }
 
-// A socket that tests can push events through
-function fakeSocket () {
-  const handlers = {}
-  return {
-    on: (event, handler) => { handlers[event] = [...(handlers[event] || []), handler] },
-    off: (event, handler) => { handlers[event] = (handlers[event] || []).filter(h => h !== handler) },
-    emit: (event, data) => (handlers[event] || []).forEach(h => h(data)),
-    listenerCount: event => (handlers[event] || []).length
-  }
-}
-
 describe('useAiJob', () => {
-  let realSocket, socket
-  beforeEach(() => {
-    realSocket = getSocket()
-    socket = fakeSocket()
-    setSocket(socket)
-  })
-  afterEach(() => setSocket(realSocket))
+  const getFakeSocket = withFakeSocket()
 
   it('gives back the result as soon as the server pushes the finished job', async () => {
     let asked = 0
@@ -60,11 +43,11 @@ describe('useAiJob', () => {
     render(<Probe options={{ pollMs: 60 * 1000 }} />)
     fireEvent.click(screen.getByText('Go'))
     await waitFor(() => expect(asked).toBe(1))
-    socket.emit('aiJobUpdated', { id: 'job-3', status: 'done', result: { text: 'Pushed' }, error: null, errorCode: null, kind: 'x' })
+    getFakeSocket().emit('aiJobUpdated', { id: 'job-3', status: 'done', result: { text: 'Pushed' }, error: null, errorCode: null, kind: 'x' })
     await waitFor(() => expect(screen.getByTestId('outcome')).toHaveTextContent('result: Pushed'))
     expect(screen.queryByText('working')).not.toBeInTheDocument()
     expect(asked).toBe(1)
-    expect(socket.listenerCount('aiJobUpdated')).toBe(0)
+    expect(getFakeSocket().listenerCount('aiJobUpdated')).toBe(0)
   })
 
   it('stops listening when the component goes away', async () => {
@@ -74,9 +57,9 @@ describe('useAiJob', () => {
     )
     const { unmount } = render(<Probe options={{ pollMs: 60 * 1000 }} />)
     fireEvent.click(screen.getByText('Go'))
-    await waitFor(() => expect(socket.listenerCount('aiJobUpdated')).toBe(1))
+    await waitFor(() => expect(getFakeSocket().listenerCount('aiJobUpdated')).toBe(1))
     unmount()
-    await waitFor(() => expect(socket.listenerCount('aiJobUpdated')).toBe(0))
+    await waitFor(() => expect(getFakeSocket().listenerCount('aiJobUpdated')).toBe(0))
   })
 
   it('falls back to asking, and gives back the result when it is done', async () => {
