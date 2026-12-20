@@ -23,7 +23,7 @@ import InsightsTab from './InsightsTab/InsightsTab'
 import PaidContentTab from './PaidContentTab'
 import BillingTab from './BillingTab'
 import { GroupAssistantSettingsTab } from 'routes/GroupAssistant'
-import { LIVE_ROOMS, hasFeature, isHyloProEnabled } from 'config/featureFlags'
+import { isHyloProEnabled } from 'config/featureFlags'
 import { hasProFeature } from 'hooks/useProFeature'
 import UsageTab from './UsageTab'
 import { LiveRoomsSettingsTab } from 'routes/LiveRooms'
@@ -97,6 +97,8 @@ export default function GroupSettings () {
   const hyloProEnabled = isHyloProEnabled(currentUser)
   // The Group Assistant tab is offered wherever Hylo Pro is, and always to a group that has the assistant
   const offerAssistant = hyloProEnabled || hasProFeature(group, 'groupAssistant')
+  // The Live rooms tab is offered wherever Hylo Pro is, and always to a group that has live rooms
+  const offerLiveRooms = hyloProEnabled || hasProFeature(group, 'liveAudioVideo')
 
   // Action creators
   const fetchGroupSettingsAction = () => slug && dispatch(fetchGroupSettings(slug))
@@ -165,7 +167,7 @@ export default function GroupSettings () {
     canAdminister && { name: t('Appearance & Layout'), path: 'appearance' },
     canAdminister && { name: t('Paid Content'), path: 'paid-content' },
     canAdminister && !isSpace && offerAssistant && { name: t('Group Assistant'), path: 'assistant' },
-    canAdminister && !isSpace && hasFeature(LIVE_ROOMS) && { name: t('Live rooms'), path: 'rooms' },
+    canAdminister && !isSpace && offerLiveRooms && { name: t('Live rooms'), path: 'rooms' },
     canAdminister && !isSpace && hyloProEnabled && { name: t('Usage'), path: 'usage' },
     canAdminister && !isSpace && hyloProEnabled && { name: t('Billing'), path: 'billing' },
     canAdminister && { name: t('Delete'), path: 'delete' }
@@ -302,7 +304,7 @@ export default function GroupSettings () {
         canAdminister ? appearanceSettings : null,
         canAdminister ? paidContentSettings : null,
         canAdminister && !isSpace && offerAssistant ? assistantSettings : null,
-        canAdminister && !isSpace && hasFeature(LIVE_ROOMS) ? liveRoomsSettings : null,
+        canAdminister && !isSpace && offerLiveRooms ? liveRoomsSettings : null,
         canAdminister && !isSpace && hyloProEnabled ? { name: t('Usage'), path: 'usage', component: <UsageTab group={group} /> } : null,
         canAdminister && !isSpace && hyloProEnabled ? billingSettings : null,
         canAdminister ? deleteSettings : null

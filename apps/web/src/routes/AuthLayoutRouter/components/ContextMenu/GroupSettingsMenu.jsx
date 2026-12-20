@@ -1,4 +1,4 @@
-import { LIVE_ROOMS, hasFeature, isHyloProEnabled } from 'config/featureFlags'
+import { isHyloProEnabled } from 'config/featureFlags'
 import { hasProFeature } from 'hooks/useProFeature'
 import { isPhoneDevice } from 'util/mobile'
 import { get } from 'lodash/fp'
@@ -35,6 +35,8 @@ export default function GroupSettingsMenu ({ group, groupSlug, isOneColumn = fal
   const hyloProEnabled = isHyloProEnabled(useSelector(getMe))
   // Offered wherever Hylo Pro is, and always to a group that has the assistant
   const offerAssistant = hyloProEnabled || hasProFeature(group, 'groupAssistant')
+  // Offered wherever Hylo Pro is, and always to a group that has live rooms
+  const offerLiveRooms = hyloProEnabled || hasProFeature(group, 'liveAudioVideo')
 
   // XXX: hacky way to track the view we were at before opening the settings menu. also see locationHistory.js
   const previousLocation = useSelector(state => get('locationHistory.currentLocation', state))
@@ -71,11 +73,11 @@ export default function GroupSettingsMenu ({ group, groupSlug, isOneColumn = fal
     canAdminister && { title: 'Appearance & Layout', url: 'settings/appearance' },
     canAdminister && { title: 'Paid Content', url: 'settings/paid-content' },
     canAdminister && !isSpace && offerAssistant && { title: 'Group Assistant', url: 'settings/assistant' },
-    canAdminister && !isSpace && hasFeature(LIVE_ROOMS) && { title: 'Live rooms', url: 'settings/rooms' },
+    canAdminister && !isSpace && offerLiveRooms && { title: 'Live rooms', url: 'settings/rooms' },
     canAdminister && !isSpace && hyloProEnabled && { title: 'Usage', url: 'settings/usage' },
     canAdminister && !isSpace && hyloProEnabled && { title: 'Billing', url: 'settings/billing' },
     canAdminister && { title: 'Delete', url: 'settings/delete' }
-  ].filter(Boolean), [canAdminister, canAddMembers, isSpace, hyloProEnabled, offerAssistant])
+  ].filter(Boolean), [canAdminister, canAddMembers, isSpace, hyloProEnabled, offerAssistant, offerLiveRooms])
 
   return (
     <div

@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next'
 import { Lock, Trash2, Video } from 'lucide-react'
 import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
-import { LIVE_ROOMS, hasFeature } from 'config/featureFlags'
 import { useViewHeader } from 'contexts/ViewHeaderContext'
 import useProFeature from 'hooks/useProFeature'
 import { deleteLiveRoomRecording, fetchGroupLiveRoomRecordings, fetchGroupLiveRooms, fetchLiveRoomRecordingUrl } from 'store/actions/liveRooms'
@@ -158,7 +157,6 @@ export default function LiveRooms () {
     setHeaderDetails({ title: t('Room recordings'), icon: 'Video', search: false })
   }, [setHeaderDetails, t])
 
-  if (!hasFeature(LIVE_ROOMS)) return null
   if (!group?.id) return <Loading />
 
   return (

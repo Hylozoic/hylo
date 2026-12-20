@@ -9,4 +9,15 @@ describe('groupHasLiveRooms', () => {
     expect(groupHasLiveRooms({ proState: 'lapsed', proFeatures: { liveAudioVideo: true } })).toBe(false)
     expect(groupHasLiveRooms(null)).toBe(false)
   })
+
+  it('needs no feature flag: the group\'s Pro feature alone decides', () => {
+    const saved = process.env.VITE_FEATURE_FLAG_LIVE_ROOMS
+    process.env.VITE_FEATURE_FLAG_LIVE_ROOMS = 'off'
+    try {
+      expect(groupHasLiveRooms(group({ liveAudioVideo: true }))).toBe(true)
+    } finally {
+      if (saved === undefined) delete process.env.VITE_FEATURE_FLAG_LIVE_ROOMS
+      else process.env.VITE_FEATURE_FLAG_LIVE_ROOMS = saved
+    }
+  })
 })
