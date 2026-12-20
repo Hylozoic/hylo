@@ -1016,7 +1016,8 @@ CREATE TABLE public.funding_rounds (
     deactivated_at timestamp with time zone,
     hide_final_results_from_participants boolean DEFAULT false,
     allow_self_voting boolean DEFAULT false,
-    allow_late_joiners boolean DEFAULT false
+    allow_late_joiners boolean DEFAULT false,
+    show_realtime_votes boolean DEFAULT false
 );
 
 
@@ -2770,6 +2771,23 @@ CREATE TABLE public.users (
 --
 -- Name: user_profile_links; Type: TABLE; Schema: public; Owner: -
 --
+
+CREATE TABLE public.api_keys (
+    id serial PRIMARY KEY,
+    user_id bigint NOT NULL,
+    name character varying(80) NOT NULL,
+    token_hash character varying(64) NOT NULL UNIQUE,
+    last_four character varying(4) NOT NULL,
+    scope character varying(16) NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    last_used_at timestamp with time zone,
+    last_used_ip character varying(45),
+    revoked_at timestamp with time zone,
+    expiry_reminder_sent_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
 
 CREATE TABLE public.user_profile_links (
     id integer NOT NULL,

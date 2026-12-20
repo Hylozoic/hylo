@@ -5,6 +5,7 @@ describe('touchLastActiveAt', () => {
     let calls = 0
     const update = () => { calls += 1 }
     touchLastActiveAt({ api_client: {}, session: { userId: 1 } }, update)
+    touchLastActiveAt({ api_key: { id: 1 }, session: { userId: 1 } }, update)
     touchLastActiveAt({ session: {} }, update)
     expect(calls).to.equal(0)
   })

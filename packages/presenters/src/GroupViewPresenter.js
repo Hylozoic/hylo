@@ -204,6 +204,21 @@ const LUCIDE_ICON_NAMES = new Set([
   'Vote'
 ])
 
+/** Plural unit term for a funding-round or track content view, when the space has one. */
+function unitTermForView (view, spaceGroup) {
+  if (view?.type === 'funding-round-submissions') {
+    return spaceGroup?.fundingRound?.submissionDescriptorPlural ||
+      view.linkedGroup?.fundingRound?.submissionDescriptorPlural ||
+      null
+  }
+  if (view?.type === 'track-actions') {
+    return spaceGroup?.track?.actionDescriptorPlural ||
+      view.linkedGroup?.track?.actionDescriptorPlural ||
+      null
+  }
+  return null
+}
+
 /** Translates a stored view name when it is a view-* or widget-* locale key. */
 export function translateViewName (name, t) {
   if (!name) return name
@@ -284,20 +299,13 @@ export function displayNameForView (view, t, { spaceGroup } = {}) {
     if (view.name) return translateViewName(view.name, t)
     return view.linkedGroup?.name || spaceGroup?.name
   }
+
+  // These views keep a default stored name ("Submissions" / "Actions"). The space's
+  // unit term is the label, including when that stored name is already set.
+  const unitTerm = unitTermForView(view, spaceGroup)
+  if (unitTerm) return unitTerm
+
   if (view?.name) return translateViewName(view.name, t)
-
-  // Default type labels for track/FR content views use the configured unit term.
-  if (view?.type === 'funding-round-submissions') {
-    const plural = spaceGroup?.fundingRound?.submissionDescriptorPlural ||
-      view.linkedGroup?.fundingRound?.submissionDescriptorPlural
-    if (plural) return plural
-  }
-  if (view?.type === 'track-actions') {
-    const plural = spaceGroup?.track?.actionDescriptorPlural ||
-      view.linkedGroup?.track?.actionDescriptorPlural
-    if (plural) return plural
-  }
-
   if (view?.type) return translateViewName(`view-${view.type}`, t)
   return ''
 }
@@ -338,8 +346,9 @@ export const MY_CONTEXT_VIEWS = (profileUrl) => [
   { type: 'locale', context: 'my', icon: 'Languages', name: 'view-my-locale', id: 'view-my-locale', order: 21 },
   { type: 'blocked-users', context: 'my', icon: 'UserX', name: 'view-my-blocked-users', id: 'view-my-blocked-users', order: 22 },
   { type: 'saved-searches', context: 'my', icon: 'Search', name: 'view-my-saved-searches', id: 'view-my-saved-searches', order: 23 },
-  { type: 'account', context: 'my', icon: 'Shield', name: 'view-my-account', id: 'view-my-account', order: 24 },
-  { type: 'logout', name: 'view-my-logout', icon: 'LogOut', id: 'view-my-logout', order: 25 }
+  { type: 'link', name: 'view-my-authorized-apps', link: '/my/authorized-apps', icon: 'KeyRound', id: 'view-my-authorized-apps', order: 24 },
+  { type: 'account', context: 'my', icon: 'Shield', name: 'view-my-account', id: 'view-my-account', order: 25 },
+  { type: 'logout', name: 'view-my-logout', icon: 'LogOut', id: 'view-my-logout', order: 26 }
 ]
 
 /**
@@ -357,11 +366,19 @@ export const MANAGEMENT_CONTEXT_VIEWS = [
   { type: 'link', name: 'view-management-hylo-pro', link: '/management/paid-content/hylo-pro', icon: 'Sparkles', id: 'view-management-hylo-pro', order: 8 }
 ]
 
-/** Returns static menu views for My Home, Public, or Management contexts. */
-export function getStaticMenuViews ({ isPublicContext, isMyContext, isManagementContext, profileUrl }) {
+/** Static menu views for the Developer portal. */
+export const DEVELOPER_CONTEXT_VIEWS = [
+  { type: 'link', name: 'view-developer-api-keys', link: '/developer/keys', icon: 'KeyRound', id: 'view-developer-api-keys', order: 1 },
+  { type: 'link', name: 'view-developer-oauth-apps', link: '/developer/apps', icon: 'AppWindow', id: 'view-developer-oauth-apps', order: 2 },
+  { type: 'link', name: 'view-developer-docs', link: '/developer/docs', icon: 'BookOpen', id: 'view-developer-docs', order: 3 }
+]
+
+/** Returns static menu views for My Home, Public, Management, or Developer contexts. */
+export function getStaticMenuViews ({ isPublicContext, isMyContext, isManagementContext, isDeveloperContext, profileUrl }) {
   if (isPublicContext) return PUBLIC_CONTEXT_VIEWS
   if (isMyContext) return MY_CONTEXT_VIEWS(profileUrl)
   if (isManagementContext) return MANAGEMENT_CONTEXT_VIEWS
+  if (isDeveloperContext) return DEVELOPER_CONTEXT_VIEWS
   return null
 }
 

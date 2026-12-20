@@ -9,7 +9,6 @@ module.exports.routes = {
   // XXX: unclear if its ok to redirect like this, can we somehow directly call the oidc-provider discovery function here?
   'GET    /.well-known/openid-configuration':             '/noo/oauth/.well-known/openid-configuration',
 
-  'POST   /noo/user':                                     'UserController.create',
   'POST   /noo/user/update-notification-settings':        'UserController.updateNotificationSettings',
   'GET    /noo/user/notification-settings':               'UserController.getNotificationSettings',
 

@@ -39,6 +39,27 @@ export const GROUP_MEMBERSHIP_ATTR_UPDATE_WHITELIST = [
 // Notification prefs to copy from a parent membership onto an auto-added space membership.
 // addMembers replaces its default settings when callers pass settings, so these must be included.
 // Missing keys fall back to the same defaults a normal join would get.
+/**
+ * People who join a funding-round space during voting get their tokens here.
+ * The join button uses addMembers, which previously skipped the late-joiner grant.
+ */
+async function grantLateJoinerTokens (group, userIds, memberships, { transacting } = {}) {
+  const roundId = group.get('funding_round_id')
+  const joinedIds = new Set((userIds || []).map(id => String(id)))
+  if (!roundId || joinedIds.size === 0) return
+
+  const round = await FundingRound.where({ id: roundId })
+    .query(q => q.whereNull('deactivated_at'))
+    .fetch({ transacting })
+  if (!round) return
+
+  for (const membership of memberships) {
+    const memberId = String(membership.get('user_id'))
+    if (!joinedIds.has(memberId)) continue
+    await FundingRound.grantLateJoinerTokens(round, memberId, membership, { transacting })
+  }
+}
+
 function notificationSettingsFromMembership (membership) {
   const settings = (membership && membership.get('settings')) || {}
   return {
@@ -875,7 +896,10 @@ module.exports = bookshelf.Model.extend(merge({
 
     recordJoins(this.id, newMemberships, existingMemberships, reactivatedUserIds, analyticsSource, analyticsProperties)
 
-    return updatedMemberships.concat(newMemberships)
+    const memberships = updatedMemberships.concat(newMemberships)
+    await grantLateJoinerTokens(this, newUserIds.concat(reactivatedUserIds), memberships, { transacting })
+
+    return memberships
   },
 
   // TODO: remove this, we are not using it right now
@@ -975,6 +999,17 @@ module.exports = bookshelf.Model.extend(merge({
     ].filter(Boolean)
     if (participation.length === 0) return
 
+    // Lock the leavers' memberships before touching their votes, the same order allocations lock in,
+    // so an allocation in flight finishes first and a later one finds the membership inactive
+    const lockQuery = bookshelf.knex('group_memberships')
+      .where({ group_id: this.id, active: true })
+      .whereIn('user_id', userIds)
+      .orderBy('id')
+      .forUpdate()
+      .select('id')
+    if (transacting) lockQuery.transacting(transacting)
+    await lockQuery
+
     const memberships = await GroupMembership.forIds(userIds, this.id, { multiple: true }).fetch({ transacting })
     if (memberships.length === 0) return
 
@@ -997,10 +1032,11 @@ module.exports = bookshelf.Model.extend(merge({
       }
     }
 
-    await Promise.map(memberships.models, async membership => {
-      participation.forEach(({ setting }) => membership.removeSetting(setting))
-      await membership.save({ settings: membership.get('settings') }, { patch: true, transacting })
-    })
+    const settingsQuery = bookshelf.knex('group_memberships')
+      .whereIn('id', memberships.pluck('id'))
+      .update({ settings: bookshelf.knex.raw(`settings${participation.map(() => ' - ?::text').join('')}`, participation.map(({ setting }) => setting)) })
+    if (transacting) settingsQuery.transacting(transacting)
+    await settingsQuery
 
     await Promise.map(participation, async ({ table, column, id }) => {
       const query = bookshelf.knex(table)

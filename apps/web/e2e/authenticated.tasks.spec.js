@@ -33,17 +33,22 @@ test('create a task, move it with the status chip, and take it', async ({ page }
   await page.getByTestId('post-editor-submit').click()
   await expect(editor).toBeHidden(uiTimeout)
 
-  // The card shows the task's status: the first column of the group's board
-  const card = page.locator('[data-testid="post-card"]', { hasText: title }).first()
-  await expect(card).toBeVisible(uiTimeout)
-  const chip = card.getByTestId('task-status-chip')
-  await expect(chip).toHaveText(/To do/, uiTimeout)
+  // A new task is not a card on All Activity. The day's summary links to it.
+  const activity = page.getByTestId('task-activity-card')
+  await expect(activity).toBeVisible(uiTimeout)
+  const taskLink = activity.getByRole('link', { name: title, exact: true })
+  await expect(async () => {
+    const more = activity.getByRole('button', { name: /Show .+ more/ })
+    if (await more.isVisible()) await more.click()
+    await expect(taskLink).toBeVisible()
+  }).toPass(uiTimeout)
   await screenshot(page, 'tasks-card-status')
 
   // Open the task and move it to another column from the post page
-  await card.getByText(title).first().click()
+  await taskLink.click()
   const detailChip = page.getByTestId('task-status-chip').last()
   await expect(detailChip).toBeVisible(uiTimeout)
+  await expect(detailChip).toHaveText(/To do/, uiTimeout)
   await detailChip.click()
   // The board's columns (three by default; the board test below may add one meanwhile)
   const options = page.getByTestId('task-status-option')

@@ -97,6 +97,7 @@ import SpaceContent from 'routes/SpaceContent'
 import SpaceCollection from 'routes/SpaceCollection'
 import Themes from 'routes/Themes'
 import UserSettings from 'routes/UserSettings'
+import DeveloperPortal from 'routes/DeveloperPortal'
 import WelcomeWizardRouter from 'routes/WelcomeWizardRouter'
 import { VIEW_DRAFTS } from 'store/constants'
 import { isAtReturnToPath } from 'util/returnToPath'
@@ -173,7 +174,9 @@ export default function AuthLayoutRouter (props) {
       { path: 'my/*', context: 'my' },
       { path: 'my', context: 'my' },
       { path: 'management/*', context: 'management' },
-      { path: 'management', context: 'management' }
+      { path: 'management', context: 'management' },
+      { path: 'developer/*', context: 'developer' },
+      { path: 'developer', context: 'developer' }
     ]
     const match = matches.find(match => matchPath(match, location.pathname))
     const matchResult = match ? matchPath(match, location.pathname) : null
@@ -1065,6 +1068,7 @@ export default function AuthLayoutRouter (props) {
                 {!isCardMenuUser && <Route path='my/*' element={<ContextMenu context={pathMatchParams?.context} currentGroup={currentGroup} mapView={isMapView} />} />}
                 {!isCardMenuUser && <Route path='all/*' element={<ContextMenu context={pathMatchParams?.context} currentGroup={currentGroup} mapView={isMapView} />} />}
                 {currentUser?.isAdmin && <Route path='management/*' element={<ContextMenu currentGroup={null} mapView={false} />} />}
+                <Route path='developer/*' element={<ContextMenu currentGroup={null} mapView={false} />} />
                 <Route path='groups/:joinGroupSlug/join/:accessCode' element={null} />
                 <Route path='groups/:groupSlug/design/:viewId/*' element={<DesignerNavColumn />} />
                 {/* Simple groups: ContextMenu only renders for /settings (the settings sidebar).
@@ -1229,6 +1233,7 @@ export default function AuthLayoutRouter (props) {
                 <Route path='messages' element={<MessagesLayout />} />
                 <Route path='post/:postId/*' element={<PostDetail />} />
                 {/* Keep old settings paths for mobile */}
+                <Route path='developer/*' element={<DeveloperPortal />} />
                 <Route path='settings/*' element={<UserSettings />} />
                 <Route path='search/*' element={<Search />} />
                 <Route path='themes' element={<Themes />} />

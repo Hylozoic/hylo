@@ -114,7 +114,8 @@ test('space modals carry the group creation form treatment', async ({ page }) =>
   await page.screenshot({ path: shot('4-create-narrow'), fullPage: false })
   await page.setViewportSize({ width: 1280, height: 720 })
 
-  await page.getByRole('button', { name: 'Cancel' }).click()
+  // exact: a group in the dock can be named "…cancel…" by a test running at the same time
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   // Role Gated / Welcome / menu edits dirty the form, so Cancel asks before closing.
   const discard = page.getByRole('button', { name: 'Discard Space' })
   await expect(discard).toBeVisible({ timeout: 10000 })

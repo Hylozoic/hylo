@@ -1,5 +1,18 @@
 import { createSchema } from 'graphql-yoga'
 import { GraphQLError } from 'graphql'
+import { guardTokenAccess, tokenAccessFromRequest } from './tokenAccess'
+import {
+  createApiKey,
+  createDeveloperApp,
+  deleteDeveloperApp,
+  listAuthorizedApps,
+  listDeveloperApps,
+  myApiKeys,
+  revokeApiKey,
+  revokeAuthorizedApp,
+  rotateDeveloperAppSecret,
+  updateDeveloperApp
+} from './mutations/apiKey'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { merge, reduce } from 'lodash'
@@ -21,7 +34,6 @@ import {
   acceptJoinRequest,
   addGroupResponsibility,
   addGroupRole,
-  addMember,
   addPeopleToProjectRole,
   addResponsibilityToRole,
   addProposalVote,
@@ -285,14 +297,14 @@ function shouldCacheGraphqlSchema () {
 }
 
 /**
- * Cache key: filters and loaders close over userId / admin / API client.
+ * Cache key: filters and loaders close over userId / admin, and token guards close over access flags.
  * @param {object} req
  */
 function graphqlSchemaCacheKey (req) {
   const userId = req?.session?.userId || 'anon'
   const isAdmin = req && Admin.isSignedIn(req) ? '1' : '0'
-  const apiClientId = req?.api_client?.id || req?.api_client?.client_id || ''
-  return `${userId}|${isAdmin}|${apiClientId}`
+  const { viaToken, readOnly } = tokenAccessFromRequest(req)
+  return `${userId}|${isAdmin}|${viaToken ? 'token' : 'session'}|${readOnly ? 'read' : 'write'}`
 }
 
 /**
@@ -330,7 +342,7 @@ export default async function makeSchema ({ req }) {
 async function buildGraphqlSchema (req) {
   const userId = req.session.userId
   const isAdmin = Admin.isSignedIn(req)
-  const models = makeModels(userId, isAdmin, req.api_client)
+  const models = makeModels(userId, isAdmin)
   const { resolvers, fetchOne, fetchMany, loaders } = setupBridge(models)
 
   // Override GroupTopic and FundingRound resolvers to use DataLoaders for caching
@@ -359,25 +371,14 @@ async function buildGraphqlSchema (req) {
 
   let allResolvers
   if (userId) {
-    // authenticated users
-    // TODO: look for api_client.scope to see what an oAuthed user is allowed to access
-
     mixpanel.people.set(userId)
 
     allResolvers = {
       Query: makeAuthenticatedQueries({ fetchOne, fetchMany }),
-      Mutation: makeMutations({ fetchOne }),
+      Mutation: guardTokenAccess(makeMutations({ fetchOne }), tokenAccessFromRequest(req)),
       Subscription: makeSubscriptions(),
 
       ...makeUnionAndInterfaceResolvers(models)
-    }
-  } else if (req.api_client) {
-    // TODO: check scope here, just api:write, just api:read, or both?
-    allResolvers = {
-      Query: makeApiQueries({ fetchOne, fetchMany }),
-      Mutation: makeApiMutations(),
-      // Provide Subscription resolvers even for API clients; resolvers self-guard on auth
-      Subscription: makeSubscriptions()
     }
   } else {
     // Not authenticated, only allow for public queries
@@ -617,6 +618,12 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
     },
     liveRoomRecordingUrl: (root, { recordingId }, context) => liveRoomRecordingUrl({ userId: context.currentUserId, recordingId }),
     liveRoomTranscript: (root, { transcriptId }, context) => liveRoomTranscript({ userId: context.currentUserId, transcriptId }),
+    myApiKeys: (root, args, context) => myApiKeys(context.currentUserId),
+
+    myAuthorizedApps: (root, args, context) => listAuthorizedApps(context.currentUserId),
+
+    myDeveloperApps: (root, args, context) => listDeveloperApps(context.currentUserId),
+
     myDrafts: (root, args, context) =>
       Draft.where({ user_id: context.currentUserId }).orderBy('updated_at', 'desc').fetchAll(),
 
@@ -786,6 +793,12 @@ export function makeMutations ({ fetchOne }) {
 
     grantContentAccess: (root, args, context) => grantContentAccess(context.currentUserId, args),
 
+    revokeApiKey: (root, { id }, context) => revokeApiKey(context.currentUserId, id),
+
+    revokeAuthorizedApp: (root, { clientId }, context) => revokeAuthorizedApp(context.currentUserId, clientId),
+
+    rotateDeveloperAppSecret: (root, { id }, context) => rotateDeveloperAppSecret(context.currentUserId, id),
+
     revokeContentAccess: (root, args, context) => revokeContentAccess(context.currentUserId, args),
 
     refundContentAccess: (root, args, context) => refundContentAccess(context.currentUserId, args),
@@ -793,6 +806,10 @@ export function makeMutations ({ fetchOne }) {
     recordStripePurchase: (root, args, context) => recordStripePurchase(context.currentUserId, args),
 
     createAffiliation: (root, { data }, context) => createAffiliation(context.currentUserId, data),
+
+    createApiKey: (root, args, context) => createApiKey(context.currentUserId, args, context.req),
+
+    createDeveloperApp: (root, args, context) => createDeveloperApp(context.currentUserId, args),
 
     createUserProfileLink: (root, { data }, context) => createUserProfileLink(context.currentUserId, data),
 
@@ -909,6 +926,8 @@ export function makeMutations ({ fetchOne }) {
     deleteUserProfileLink: (root, { id }, context) => deleteUserProfileLink(context.currentUserId, id),
 
     deleteComment: (root, { id }, context) => deleteComment(context.currentUserId, id),
+
+    deleteDeveloperApp: (root, { id }, context) => deleteDeveloperApp(context.currentUserId, id),
 
     deleteDraft: (root, { id }, context) => deleteDraft(context.currentUserId, id),
 
@@ -1160,6 +1179,8 @@ export function makeMutations ({ fetchOne }) {
 
     updateComment: (root, args, context) => updateComment(context.currentUserId, args, context),
 
+    updateDeveloperApp: (root, args, context) => updateDeveloperApp(context.currentUserId, args.id, args),
+
     updateStripeAccount: (root, { accountId }, context) => updateStripeAccount(context.currentUserId, accountId),
 
     updateTaskStatus: (root, args, context) => updateTaskStatus(context.currentUserId, args),
@@ -1206,23 +1227,5 @@ export function makeMutations ({ fetchOne }) {
     requestPublicListing: (root, { groupId, message }, context) => requestPublicListing(context.currentUserId, groupId, message),
 
     reviewPublicListingRequest: (root, { groupId, approved, message }, context) => reviewPublicListingRequest(context.currentUserId, groupId, approved, message)
-  }
-}
-
-export function makeApiQueries ({ fetchOne, fetchMany }) {
-  return {
-    // you can specify id or slug, but not both
-    group: async (root, { id, slug }) => fetchOne('Group', slug || id, slug ? 'slug' : 'id'),
-    groups: (root, args) => fetchMany('Group', args),
-    // you can query by id or email, with id taking preference
-    person: (root, { id, email }) => fetchOne('Person', id || email, id ? 'id' : 'email')
-  }
-}
-
-export function makeApiMutations () {
-  return {
-    addMember: (root, { userId, groupId, assignAdministrator }) => addMember(userId, groupId, assignAdministrator),
-    createGroup: (root, { asUserId, data }) => createGroup(asUserId, data),
-    updateGroup: (root, { asUserId, id, changes }) => updateGroup(asUserId, id, changes)
   }
 }

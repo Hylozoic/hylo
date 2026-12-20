@@ -136,7 +136,7 @@ function parsePostNoticeData (post) {
   }
 }
 
-export default function makeModels (userId, isAdmin, apiClient) {
+export default function makeModels (userId, isAdmin) {
   // The ids of a column's tasks this user can see. postFilter joins groups_posts, which gives
   // a task posted to several groups one row per group; selecting ids into a subquery keeps
   // each task once, so the column's paging and tasksTotal count every task a single time.
@@ -154,9 +154,6 @@ export default function makeModels (userId, isAdmin, apiClient) {
   }
 
   const nonAdminFilter = makeFilterToggle(!isAdmin)
-
-  // XXX: for now give super API users more access, in the future track which groups each client can access
-  const apiFilter = makeFilterToggle(!apiClient || !apiClient.super)
 
   // cache: false on the loaders below. makeSchema reuses this executable schema
   // across requests, so a cached row would stay stale until the process restarts.
@@ -199,7 +196,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
     return viewIds.map(id => byView.get(String(id)) || [])
   }, { cache: false, cacheKeyFn: id => String(id) })
 
-  const blockGroupMemberEnumerationForAnonymous = !userId && !apiClient
+  const blockGroupMemberEnumerationForAnonymous = !userId
 
   /**
    * Anonymous visitors only reach people through public content (post and comment creators, etc.).
@@ -267,14 +264,14 @@ export default function makeModels (userId, isAdmin, apiClient) {
 
   /**
    * When public_member_directory is false on the parent group, only active members of that group
-   * (plus admins and super API clients) may load members / stewards / moderators / memberships.
+   * (plus admins) may load members / stewards / moderators / memberships.
    * Anonymous callers are handled by blockGroupMemberEnumerationForAnonymous above.
    */
   function applyPublicMemberDirectoryGuard (relation) {
     if (blockGroupMemberEnumerationForAnonymous) {
       return emptyGroupPeopleRelation(relation)
     }
-    if (!userId || isAdmin || (apiClient && apiClient.super)) {
+    if (!userId || isAdmin) {
       return relation
     }
     const groupId = relation.relatedData.parentId
@@ -300,7 +297,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
       q.whereRaw('false')
       return
     }
-    if (userId && !isAdmin && !(apiClient && apiClient.super)) {
+    if (userId && !isAdmin) {
       q.whereRaw(
         `(
           COALESCE((SELECT (g.settings->>'public_member_directory')::boolean FROM groups g WHERE g.id = ?), false) = true
@@ -746,7 +743,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
           }
         }
       ],
-      filter: nonAdminFilter(apiFilter(personFilter(userId))),
+      filter: nonAdminFilter(personFilter(userId)),
       isDefaultTypeForTable: true,
       fetchMany: ({ boundingBox, first, order, sortBy, offset, search, autocomplete, groupIds, filter, excludeGroupId, requireName }) =>
         searchQuerySet('users', {
@@ -1551,7 +1548,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
         typeDescriptor: g => g.get('type_descriptor') || (g.get('type') ? startCase(g.get('type')) : 'Group'),
         typeDescriptorPlural: g => g.get('type_descriptor_plural') || (g.get('type') ? pluralize(startCase(g.get('type'))) : 'Groups')
       },
-      filter: nonAdminFilter(apiFilter(groupFilter(userId))),
+      filter: nonAdminFilter(groupFilter(userId)),
       fetchMany: ({ allowedInPublic, autocomplete, boundingBox, context, farmQuery, filter, first, groupIds, groupType, nearCoord, offset, onlyMine, order, parentSlugs, search, sortBy, visibility }) =>
         searchQuerySet('groups', {
           allowedInPublic,
@@ -2109,8 +2106,6 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'created_at',
         'criteria',
         'hide_final_results_from_participants',
-        'max_token_allocation',
-        'min_token_allocation',
         'require_budget',
         'show_realtime_submissions',
         'show_realtime_votes',
@@ -2134,6 +2129,8 @@ export default function makeModels (userId, isAdmin, apiClient) {
         canVote: r => r && userId ? r.canUserVote(userId) : false,
         isParticipating: r => r && userId && r.isParticipating(userId),
         joinedAt: r => r && userId ? r.joinedAt(userId) : null,
+        maxTokenAllocation: r => r ? r.allocationLimits().max : 1,
+        minTokenAllocation: r => r ? r.allocationLimits().min : 0,
         // Participants = space members; use cached groups.num_members
         numParticipants: async r => {
           if (!r) return 0

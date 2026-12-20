@@ -9,6 +9,7 @@ const validMessageTypes = [
   'messageUpdated',
   'userTyping',
   'newThread',
+  'fundingRoundVotesUpdated',
   'newNotification',
   'newPost',
   'openJoinRequestCountUpdated',
