@@ -1,4 +1,3 @@
-import { LIVE_ROOMS, hasFeature } from 'config/featureFlags'
 import { hasProFeature } from 'hooks/useProFeature'
 
 export const LIVE_ROOM_POST_TYPE = 'live_room'
@@ -9,7 +8,7 @@ export const LIVE_ROOM_POST_TYPE = 'live_room'
  * only decides what is shown; the server decides again on each request.
  */
 export function groupHasLiveRooms (group) {
-  return hasFeature(LIVE_ROOMS) && hasProFeature(group, 'liveAudioVideo')
+  return hasProFeature(group, 'liveAudioVideo')
 }
 
 /** Whether this post is a live room. */
