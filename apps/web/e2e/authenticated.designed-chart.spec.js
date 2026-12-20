@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { execFileSync } from 'child_process'
+import { answerAiJobQuery, fulfillWithAiJob, isAiJobQuery } from './helpers/aiJobs.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 import { canSeedHyloPro, grantHyloPro, revokeHyloPro } from './helpers/hyloProGrant.js'
 
@@ -66,8 +67,9 @@ test.describe('designed view charts', () => {
     const turns = [chartTurn]
     await page.route('**/noo/graphql', async route => {
       const body = route.request().postData() || ''
+      if (isAiJobQuery(route)) return answerAiJobQuery(route)
       if (!body.includes('DesignGroupViewTurn')) return route.continue()
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { designGroupViewTurn: turns[turns.length - 1] } }) })
+      await fulfillWithAiJob(route, 'designGroupViewTurn', turns[turns.length - 1])
     })
 
     await page.goto(`/groups/${GROUP_SLUG}/design/new`)

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { execFileSync } from 'child_process'
+import { answerAiJobQuery, fulfillWithAiJob, isAiJobQuery } from './helpers/aiJobs.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 import { canSeedHyloPro, grantHyloPro, revokeHyloPro } from './helpers/hyloProGrant.js'
 
@@ -64,8 +65,9 @@ const deleteViews = () => sql(`DELETE FROM group_views WHERE type = 'designed' A
 async function stubDesignTurn (page) {
   await page.route('**/noo/graphql', async route => {
     const body = route.request().postData() || ''
+    if (isAiJobQuery(route)) return answerAiJobQuery(route)
     if (!body.includes('DesignGroupViewTurn')) return route.continue()
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { designGroupViewTurn: turn } }) })
+    await fulfillWithAiJob(route, 'designGroupViewTurn', turn)
   })
 }
 

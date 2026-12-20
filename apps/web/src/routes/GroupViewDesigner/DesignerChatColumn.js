@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import TextareaAutosize from 'react-textarea-autosize'
 import { ArrowLeft, FileText, ImagePlus, Lightbulb, Newspaper, Plus, SendHorizontal, Sparkles } from 'lucide-react'
+import AiJobSlowNotice from 'components/AiJobSlowNotice'
 import Avatar from 'components/Avatar'
 import PostSelector from 'components/PostSelector'
 import { Popover, PopoverContent, PopoverTrigger } from 'components/ui/popover'
@@ -16,6 +17,8 @@ import suggestGroupViews from 'store/actions/suggestGroupViews'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import { isHyloProEnabled } from 'config/featureFlags'
 import getMe from 'store/selectors/getMe'
+import { waitForAiJob } from 'util/aiJob'
+import { runGraphql } from 'util/graphql'
 import { cn } from 'util/index'
 import { NEW_VIEW_ID } from './DesignerSaveButton'
 import {
@@ -102,6 +105,10 @@ export default function DesignerChatColumn () {
     listEnd.current?.scrollIntoView?.({ block: 'end' })
   }, [session.messages.length, session.sending])
 
+  // Design turns and suggestions run in the background on the server; this waits for one. It
+  // carries on if the steward leaves the designer, so the answer is there when they come back.
+  const waitForJob = job => waitForAiJob(dispatch, job, { t, onSlow: () => updateDesignerSession(key, { slow: true }) })
+
   const backUrl = existingView ? groupUrl(groupSlug, `designed/${existingView.id}`) : groupUrl(groupSlug)
   const canChat = !!groupId && session.loaded && !withoutPro && !session.sending && !session.saving && !session.suggesting
 
@@ -124,9 +131,8 @@ export default function DesignerChatColumn () {
       // Storing is best effort otherwise; the answer is stored with the next change
     }
     try {
-      const response = await dispatch(designGroupViewTurn(groupId, messagesForModel(messages), session.design, session.images, session.documents, session.posts.map(post => post.id)))
-      if (response?.error) throw response.payload || new Error(t('Something went wrong. Please try again.'))
-      const result = response?.payload?.data?.designGroupViewTurn
+      const job = await runGraphql(dispatch, designGroupViewTurn(groupId, messagesForModel(messages), session.design, session.images, session.documents, session.posts.map(post => post.id)), 'designGroupViewTurn')
+      const result = await waitForJob(job)
       if (!result?.view) throw new Error(t('Something went wrong. Please try again.'))
       updateDesignerSession(key, current => ({
         messages: [...messages, { role: 'assistant', text: result.reply || t('I updated the page.') }],
@@ -135,12 +141,13 @@ export default function DesignerChatColumn () {
         name: nameAfterTurn(current, result.name),
         dirty: true,
         sending: false,
+        slow: false,
         lastUsage: result.usage || null,
         usageTotal: result.usage ? addDesignUsage(current.usageTotal, result.usage) : current.usageTotal
       }))
     } catch (err) {
       // Take the unanswered message back out so the conversation stays in turns, and give it back to edit
-      updateDesignerSession(key, { messages: session.messages, sending: false, error: errorMessage(err) })
+      updateDesignerSession(key, { messages: session.messages, sending: false, slow: false, error: errorMessage(err) })
       setDraft(message)
     }
   }
@@ -150,18 +157,18 @@ export default function DesignerChatColumn () {
     if (!canChat) return
     updateDesignerSession(key, { suggesting: true, error: null })
     try {
-      const response = await dispatch(suggestGroupViews(groupId))
-      if (response?.error) throw response.payload || new Error(t('Something went wrong. Please try again.'))
-      const result = response?.payload?.data?.suggestGroupViews
+      const job = await runGraphql(dispatch, suggestGroupViews(groupId), 'suggestGroupViews')
+      const result = await waitForJob(job)
       if (!result?.suggestions?.length) throw new Error(t('Something went wrong. Please try again.'))
       updateDesignerSession(key, current => ({
         suggestions: { reply: result.reply || '', items: result.suggestions },
         suggesting: false,
+        slow: false,
         lastUsage: result.usage || null,
         usageTotal: result.usage ? addDesignUsage(current.usageTotal, result.usage) : current.usageTotal
       }))
     } catch (err) {
-      updateDesignerSession(key, { suggesting: false, error: errorMessage(err) })
+      updateDesignerSession(key, { suggesting: false, slow: false, error: errorMessage(err) })
     }
   }
 
@@ -288,6 +295,7 @@ export default function DesignerChatColumn () {
         {session.suggesting && (
           <p className='self-start text-xs text-foreground/60 m-0' role='status'>{t('Looking at your group...')}</p>
         )}
+        {session.slow && (session.sending || session.suggesting) && <AiJobSlowNotice className='self-start' />}
         {session.changedByOther && (
           <p className='text-xs text-foreground/70 m-0 rounded-md border-2 border-accent/40 bg-accent/10 px-2 py-1' role='status' data-testid='designer-changed-by-other'>
             {t('Another steward changed this design, so it has been loaded again with their changes.')}

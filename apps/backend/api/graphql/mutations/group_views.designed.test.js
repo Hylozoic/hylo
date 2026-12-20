@@ -6,6 +6,25 @@ import {
   groupViewDesignSession, saveGroupViewDesignSession, deleteGroupViewDesignSession
 } from './group_views'
 import { buildGroupDigest, describePickedPosts, digestPostIds, postIdsInGroup } from '../../../lib/groupDigest'
+import { getAiJob, runAiJob, startAiJob } from '../../../lib/aiJobs'
+import { runDesignViewTurn } from '../../../lib/aiJobHandlers/designViewTurn'
+import { runSuggestGroupViews } from '../../../lib/aiJobHandlers/suggestGroupViews'
+
+// The AI mutations return a background job. These start it, run it as the worker would, with
+// the model (and anything else in `deps`) replaced, and give back what the steward would get.
+const queued = []
+const startJob = input => startAiJob(input, { enqueue: async data => { queued.push(data) } })
+async function startAndRun (mutation, args, deps, kind, runJob) {
+  const job = await mutation(args, { ...deps, startJob })
+  expect(job).to.deep.include({ kind, status: 'pending', result: null })
+  const data = queued.find(item => item.jobId === job.id)
+  await runAiJob(data, { handlers: { [kind]: (input, context) => runJob(input, context, deps) } })
+  const finished = await getAiJob({ userId: args.userId, id: job.id })
+  if (finished.status === 'failed') throw new Error(finished.error)
+  return finished.result
+}
+const designTurnAndRun = (args, deps) => startAndRun(designGroupViewTurn, args, deps, 'designViewTurn', runDesignViewTurn)
+const suggestAndRun = (args, deps) => startAndRun(suggestGroupViews, args, deps, 'suggestGroupViews', runSuggestGroupViews)
 
 describe('designed views', () => {
   let admin, admin2, member, group
@@ -360,7 +379,7 @@ describe('designed views', () => {
       designTurn: async () => turn,
       ...overrides
     })
-    const run = (userId, args = {}, d = deps()) => designGroupViewTurn({ userId, groupId: group.id, messages, ...args }, d)
+    const run = (userId, args = {}, d = deps()) => designTurnAndRun({ userId, groupId: group.id, messages, ...args }, d)
 
     it('passes the group, the conversation and the checked current design to the model, and saves nothing', async () => {
       let received
@@ -432,6 +451,25 @@ describe('designed views', () => {
       await expect(run(admin.id, {}, deps({ designTurn: async () => { throw new Error('The design took too long') } })))
         .to.be.rejectedWith(/The design could not be made: The design took too long/)
     })
+
+    it('returns a job at once, before the model is asked, and records the turn\'s usage once', async () => {
+      let called = false
+      await bookshelf.knex('usage_events').where('group_id', group.id).del()
+      const job = await designGroupViewTurn({ userId: admin.id, groupId: group.id, messages }, deps({ startJob, designTurn: async () => { called = true; return turn } }))
+      expect(job).to.deep.include({ kind: 'designViewTurn', status: 'pending' })
+      expect(called).to.equal(false)
+
+      const data = queued.find(item => item.jobId === job.id)
+      const usage = { model: 'claude-x', inputTokens: 30, outputTokens: 12 }
+      const handlers = { designViewTurn: (input, context) => runDesignViewTurn(input, context, { designTurn: async () => ({ ...turn, usage }) }) }
+      await runAiJob(data, { handlers })
+      await runAiJob(data, { handlers })
+      expect(await getAiJob({ userId: admin.id, id: job.id })).to.deep.include({ status: 'done' })
+      expect(await getAiJob({ userId: admin2.id, id: job.id })).to.be.null
+      const events = await bookshelf.knex('usage_events').where({ group_id: group.id, feature: 'designed_views' })
+      expect(events).to.have.length(1)
+      expect(Number(events[0].quantity)).to.equal(42)
+    })
   })
 
   describe('buildGroupDigest', () => {
@@ -495,7 +533,7 @@ describe('designed views', () => {
 
     it('sends the group summary to the model and returns its suggestions', async () => {
       let received
-      const out = await suggestGroupViews({ userId: admin.id, groupId: group.id }, deps({ suggestTurn: async request => { received = request; return result } }))
+      const out = await suggestAndRun({ userId: admin.id, groupId: group.id }, deps({ suggestTurn: async request => { received = request; return result } }))
       expect(out).to.deep.equal(result)
       expect(received.groupSummary).to.contain('Group name: Riverside Garden')
       expect(received.groupSummary).to.contain('Members: 86')
@@ -510,6 +548,11 @@ describe('designed views', () => {
       await removePro()
       await expect(suggestGroupViews({ userId: admin.id, groupId: group.id }, d())).to.be.rejectedWith(/part of Hylo Pro/)
       expect(called).to.equal(false)
+    })
+
+    it('reports failed suggestions', async () => {
+      await expect(suggestAndRun({ userId: admin.id, groupId: group.id }, deps({ suggestTurn: async () => { throw new Error('The model ran out of room before finishing') } })))
+        .to.be.rejectedWith(/Suggestions could not be made: The model ran out of room before finishing/)
     })
   })
 })

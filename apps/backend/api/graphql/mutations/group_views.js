@@ -2,16 +2,15 @@ import { GraphQLError } from 'graphql'
 import { notifyGroupUpdated } from './notifyGroupUpdated'
 import { designedViewPostIds, recountPostTypesForView, TextHelpers, validateDesignedView } from '@hylo/shared'
 import {
-  designViewTurnInChildProcess,
   isViewDesignConfigured,
   normalizeDesignDocuments,
   normalizeDesignImages,
-  normalizeDesignMessages,
-  suggestViewsTurnInChildProcess
+  normalizeDesignMessages
 } from '../../../lib/designedViewDesign'
-import { buildGroupDigest, describePickedPosts, digestPostIds, formatGroupDigest, formatPickedPosts, postIdsInGroup } from '../../../lib/groupDigest'
+import { postIdsInGroup } from '../../../lib/groupDigest'
 import { isHyloHostedUrl } from '../../../lib/uploader/rehostRemoteMedia'
-import { recordAiUsage, requireAllowance } from '../../../lib/metering'
+import { requireAllowance } from '../../../lib/metering'
+import { startAiJob } from '../../../lib/aiJobs'
 import RedisClient from '../../services/RedisClient'
 import HyloProService from '../../services/HyloProService'
 import {
@@ -531,15 +530,17 @@ async function withinDesignTurnLimit (groupId) {
 }
 
 /**
- * One turn of the "Design your own view" chat. Saves nothing: returns the AI's
- * reply, the whole page as a designed view, and the token usage and estimated
- * cost. The steward saves the page with createGroupView or updateGroupView.
+ * One turn of the "Design your own view" chat. Saves nothing. The AI takes
+ * longer than a web request may, so this checks the request and returns a
+ * background job at once (lib/aiJobs.js); the job's result is the AI's reply,
+ * the whole page as a designed view, and the token usage and estimated cost
+ * (lib/aiJobHandlers/designViewTurn.js). The steward saves the page with
+ * createGroupView or updateGroupView.
  * Requires the Administration responsibility and the designedViews Pro feature.
  *
- * Cost limits: turns are counted per group per hour here (withinDesignTurnLimit). There is no
- * monthly cost cap (decision Q-26); the per-group token limit coming in #1795 plugs in next to
- * withinDesignTurnLimit, checked before the model call, with the turn's usage (returned below as
- * `usage`, input and output tokens) counted against it afterwards.
+ * Cost limits: turns are counted per group per hour here (withinDesignTurnLimit), and the group's
+ * AI token allowance is checked here, before the job is started; the job records the turn's usage
+ * against it afterwards.
  */
 export async function designGroupViewTurn ({ userId, groupId, messages, currentView, images, documents, postIds }, deps = {}) {
   if (!userId) throw new GraphQLError('No userId passed into function')
@@ -580,35 +581,26 @@ export async function designGroupViewTurn ({ userId, groupId, messages, currentV
 
   await requireAllowance(group.id, 'ai_tokens')
 
-  const digest = await (deps.buildDigest || buildGroupDigest)(group)
-  const pickedPosts = await (deps.describePosts || describePickedPosts)(group.id, postIds || [])
-
-  try {
-    const result = await (deps.designTurn || designViewTurnInChildProcess)({
-      group: { name: group.get('name'), description: group.get('description') || group.get('purpose') || '' },
-      // What the group is for and what it holds, so the page fits it (titles and counts only)
-      groupSummary: formatGroupDigest(digest),
-      // Posts the steward picked to build the page around, and every post the AI may show parts of
-      pickedPostsSummary: formatPickedPosts(pickedPosts),
-      allowedPostIds: [...new Set([...digestPostIds(digest), ...pickedPosts.map(post => post.id)])],
+  return (deps.startJob || startAiJob)({
+    kind: 'designViewTurn',
+    userId,
+    groupId: group.id,
+    input: {
       messages: conversation,
       currentView: current,
       images: availableImages,
-      documents: attachedDocuments
-    })
-    await recordAiUsage({ groupId: group.id, userId, feature: 'designed_views', usage: result?.usage })
-    return result
-  } catch (err) {
-    sails.log.error(`designGroupViewTurn failed for group ${group.id}: ${err.message}`)
-    throw new GraphQLError(`The design could not be made: ${err.message}`)
-  }
+      documents: attachedDocuments,
+      postIds: (postIds || []).map(String)
+    }
+  })
 }
 
 /**
  * Ideas for views that would help a group grow, based on its purpose and what
  * it already holds (see lib/groupDigest.js for exactly what the AI is shown).
- * Returns { reply, suggestions: [{ name, why, prompt }], usage }; each prompt
- * can be sent to designGroupViewTurn as the steward's first message.
+ * Returns a background job (lib/aiJobs.js) whose result is
+ * { reply, suggestions: [{ name, why, prompt }], usage }; each prompt can be
+ * sent to designGroupViewTurn as the steward's first message.
  * Requires the Administration responsibility and the designedViews Pro feature; counts toward the
  * same hourly limit as design turns.
  */
@@ -628,15 +620,7 @@ export async function suggestGroupViews ({ userId, groupId }, deps = {}) {
 
   await requireAllowance(group.id, 'ai_tokens')
 
-  try {
-    const groupSummary = formatGroupDigest(await (deps.buildDigest || buildGroupDigest)(group))
-    const result = await (deps.suggestTurn || suggestViewsTurnInChildProcess)({ groupSummary })
-    await recordAiUsage({ groupId: group.id, userId, feature: 'designed_views', usage: result?.usage })
-    return result
-  } catch (err) {
-    sails.log.error(`suggestGroupViews failed for group ${group.id}: ${err.message}`)
-    throw new GraphQLError(`Suggestions could not be made: ${err.message}`)
-  }
+  return (deps.startJob || startAiJob)({ kind: 'suggestGroupViews', userId, groupId: group.id, input: {} })
 }
 
 const DESIGN_SESSIONS = 'group_view_design_sessions'
