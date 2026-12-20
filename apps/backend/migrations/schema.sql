@@ -1790,7 +1790,19 @@ CREATE TABLE public.hylo_pro_subscriptions (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     refunded_at timestamp with time zone,
-    CONSTRAINT hylo_pro_subscriptions_source_check CHECK (((source)::text = ANY ((ARRAY['stripe'::character varying, 'manual'::character varying])::text[])))
+    tier character varying(16) DEFAULT 'pro'::character varying NOT NULL,
+    features jsonb,
+    amount integer,
+    currency character varying(3),
+    interval_count integer,
+    discount_coupon_id character varying(255),
+    discount_percent_off numeric(7,4),
+    discount_amount_off integer,
+    discount_currency character varying(3),
+    discount_duration character varying(16),
+    discount_ends_at timestamp with time zone,
+    CONSTRAINT hylo_pro_subscriptions_source_check CHECK (((source)::text = ANY ((ARRAY['stripe'::character varying, 'manual'::character varying])::text[]))),
+    CONSTRAINT hylo_pro_subscriptions_tier_check CHECK (((tier)::text = ANY ((ARRAY['pro'::character varying, 'pro_plus'::character varying, 'custom'::character varying])::text[])))
 );
 
 
@@ -3085,6 +3097,160 @@ CREATE SEQUENCE public.skills_users_id_seq
 --
 
 ALTER SEQUENCE public.skills_users_id_seq OWNED BY public.skills_users.id;
+
+
+--
+-- Name: open_collective_orders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.open_collective_orders (
+    id integer NOT NULL,
+    oc_order_id text NOT NULL,
+    oc_account_id text,
+    oc_account_slug text,
+    account_type text,
+    is_incognito boolean DEFAULT false NOT NULL,
+    status text,
+    frequency text,
+    currency text,
+    oc_created_at timestamp with time zone,
+    last_charged_at timestamp with time zone,
+    tags text[],
+    raw jsonb,
+    attributed_group_id bigint,
+    attributed_by_id bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: open_collective_orders_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.open_collective_orders_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: open_collective_orders_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.open_collective_orders_id_seq OWNED BY public.open_collective_orders.id;
+
+
+--
+-- Name: support_intents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.support_intents (
+    id integer NOT NULL,
+    token text NOT NULL,
+    user_id bigint NOT NULL,
+    group_id bigint,
+    oc_order_id text,
+    completed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: support_intents_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.support_intents_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: support_intents_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.support_intents_id_seq OWNED BY public.support_intents.id;
+
+
+--
+-- Name: supporter_grants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.supporter_grants (
+    id integer NOT NULL,
+    user_id bigint,
+    group_id bigint,
+    note text,
+    expires_at timestamp with time zone,
+    granted_by_id bigint,
+    revoked_at timestamp with time zone,
+    revoked_by_id bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT supporter_grants_one_target CHECK (((user_id IS NULL) <> (group_id IS NULL)))
+);
+
+
+--
+-- Name: supporter_grants_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.supporter_grants_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: supporter_grants_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.supporter_grants_id_seq OWNED BY public.supporter_grants.id;
+
+
+--
+-- Name: supporter_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.supporter_links (
+    id integer NOT NULL,
+    user_id bigint NOT NULL,
+    oc_account_id text NOT NULL,
+    oc_account_slug text,
+    method text NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: supporter_links_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.supporter_links_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: supporter_links_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.supporter_links_id_seq OWNED BY public.supporter_links.id;
 
 
 --
@@ -7868,6 +8034,520 @@ CREATE TABLE public.retention_cache (
 
 ALTER TABLE ONLY public.retention_cache
     ADD CONSTRAINT retention_cache_pkey PRIMARY KEY (cache_key);
+
+--
+-- Name: open_collective_orders id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.open_collective_orders ALTER COLUMN id SET DEFAULT nextval('public.open_collective_orders_id_seq'::regclass);
+
+
+--
+-- Name: support_intents id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.support_intents ALTER COLUMN id SET DEFAULT nextval('public.support_intents_id_seq'::regclass);
+
+
+--
+-- Name: supporter_grants id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.supporter_grants ALTER COLUMN id SET DEFAULT nextval('public.supporter_grants_id_seq'::regclass);
+
+
+--
+-- Name: supporter_links id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.supporter_links ALTER COLUMN id SET DEFAULT nextval('public.supporter_links_id_seq'::regclass);
+
+
+--
+-- Name: open_collective_orders open_collective_orders_oc_order_id_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.open_collective_orders
+    ADD CONSTRAINT open_collective_orders_oc_order_id_unique UNIQUE (oc_order_id);
+
+
+--
+-- Name: open_collective_orders open_collective_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.open_collective_orders
+    ADD CONSTRAINT open_collective_orders_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: support_intents support_intents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.support_intents
+    ADD CONSTRAINT support_intents_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: support_intents support_intents_token_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.support_intents
+    ADD CONSTRAINT support_intents_token_unique UNIQUE (token);
+
+
+--
+-- Name: supporter_grants supporter_grants_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.supporter_grants
+    ADD CONSTRAINT supporter_grants_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: supporter_links supporter_links_oc_account_id_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.supporter_links
+    ADD CONSTRAINT supporter_links_oc_account_id_unique UNIQUE (oc_account_id);
+
+
+--
+-- Name: supporter_links supporter_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.supporter_links
+    ADD CONSTRAINT supporter_links_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: open_collective_orders_attributed_group_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX open_collective_orders_attributed_group_id_index ON public.open_collective_orders USING btree (attributed_group_id);
+
+
+--
+-- Name: open_collective_orders_oc_account_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX open_collective_orders_oc_account_id_index ON public.open_collective_orders USING btree (oc_account_id);
+
+
+--
+-- Name: support_intents_user_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX support_intents_user_id_index ON public.support_intents USING btree (user_id);
+
+
+--
+-- Name: supporter_grants_group_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX supporter_grants_group_id_index ON public.supporter_grants USING btree (group_id);
+
+
+--
+-- Name: supporter_grants_user_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX supporter_grants_user_id_index ON public.supporter_grants USING btree (user_id);
+
+
+--
+-- Name: supporter_links_user_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX supporter_links_user_id_index ON public.supporter_links USING btree (user_id);
+
+
+--
+-- Name: open_collective_orders open_collective_orders_attributed_by_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.open_collective_orders
+    ADD CONSTRAINT open_collective_orders_attributed_by_id_foreign FOREIGN KEY (attributed_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: open_collective_orders open_collective_orders_attributed_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.open_collective_orders
+    ADD CONSTRAINT open_collective_orders_attributed_group_id_foreign FOREIGN KEY (attributed_group_id) REFERENCES public.groups(id) ON DELETE SET NULL;
+
+
+--
+-- Name: support_intents support_intents_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.support_intents
+    ADD CONSTRAINT support_intents_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE SET NULL;
+
+
+--
+-- Name: support_intents support_intents_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.support_intents
+    ADD CONSTRAINT support_intents_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: supporter_grants supporter_grants_granted_by_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.supporter_grants
+    ADD CONSTRAINT supporter_grants_granted_by_id_foreign FOREIGN KEY (granted_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: supporter_grants supporter_grants_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.supporter_grants
+    ADD CONSTRAINT supporter_grants_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
+-- Name: supporter_grants supporter_grants_revoked_by_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.supporter_grants
+    ADD CONSTRAINT supporter_grants_revoked_by_id_foreign FOREIGN KEY (revoked_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: supporter_grants supporter_grants_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.supporter_grants
+    ADD CONSTRAINT supporter_grants_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: supporter_links supporter_links_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.supporter_links
+    ADD CONSTRAINT supporter_links_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+--
+-- Name: usage_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.usage_events (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    meter character varying(32) NOT NULL,
+    quantity bigint NOT NULL,
+    feature character varying(48) NOT NULL,
+    user_id bigint,
+    reference character varying(128),
+    cost_usd numeric(14,6),
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    occurred_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+COMMENT ON COLUMN public.usage_events.quantity IS 'In the unit of the meter; negative when something is given back, such as a deleted file';
+
+COMMENT ON COLUMN public.usage_events.feature IS 'What used it, such as group_assistant or designed_views';
+
+COMMENT ON COLUMN public.usage_events.reference IS 'Unique per meter when set, so the same event is never counted twice';
+
+COMMENT ON COLUMN public.usage_events.cost_usd IS 'Estimated cost to Hylo, when known';
+
+CREATE SEQUENCE public.usage_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.usage_events_id_seq OWNED BY public.usage_events.id;
+
+ALTER TABLE ONLY public.usage_events ALTER COLUMN id SET DEFAULT nextval('public.usage_events_id_seq'::regclass);
+
+ALTER TABLE ONLY public.usage_events
+    ADD CONSTRAINT usage_events_meter_reference_unique UNIQUE (meter, reference);
+
+ALTER TABLE ONLY public.usage_events
+    ADD CONSTRAINT usage_events_pkey PRIMARY KEY (id);
+
+CREATE INDEX usage_events_group_id_meter_occurred_at_index ON public.usage_events USING btree (group_id, meter, occurred_at);
+
+ALTER TABLE ONLY public.usage_events
+    ADD CONSTRAINT usage_events_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.usage_events
+    ADD CONSTRAINT usage_events_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: usage_totals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.usage_totals (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    meter character varying(32) NOT NULL,
+    period date NOT NULL,
+    quantity bigint DEFAULT '0'::bigint NOT NULL,
+    notified_percent integer DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.usage_totals_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.usage_totals_id_seq OWNED BY public.usage_totals.id;
+
+ALTER TABLE ONLY public.usage_totals ALTER COLUMN id SET DEFAULT nextval('public.usage_totals_id_seq'::regclass);
+
+ALTER TABLE ONLY public.usage_totals
+    ADD CONSTRAINT usage_totals_group_id_meter_period_unique UNIQUE (group_id, meter, period);
+
+ALTER TABLE ONLY public.usage_totals
+    ADD CONSTRAINT usage_totals_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.usage_totals
+    ADD CONSTRAINT usage_totals_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
+-- Name: usage_allowance_grants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.usage_allowance_grants (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    meter character varying(32) NOT NULL,
+    quantity bigint NOT NULL,
+    period date,
+    granted_by_id bigint,
+    note text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+COMMENT ON COLUMN public.usage_allowance_grants.period IS 'The one period this adds to, or null for every period';
+
+CREATE SEQUENCE public.usage_allowance_grants_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.usage_allowance_grants_id_seq OWNED BY public.usage_allowance_grants.id;
+
+ALTER TABLE ONLY public.usage_allowance_grants ALTER COLUMN id SET DEFAULT nextval('public.usage_allowance_grants_id_seq'::regclass);
+
+ALTER TABLE ONLY public.usage_allowance_grants
+    ADD CONSTRAINT usage_allowance_grants_pkey PRIMARY KEY (id);
+
+CREATE INDEX usage_allowance_grants_group_id_meter_index ON public.usage_allowance_grants USING btree (group_id, meter);
+
+ALTER TABLE ONLY public.usage_allowance_grants
+    ADD CONSTRAINT usage_allowance_grants_granted_by_id_foreign FOREIGN KEY (granted_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.usage_allowance_grants
+    ADD CONSTRAINT usage_allowance_grants_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
+-- Name: live_rooms; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.live_rooms (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    post_id bigint,
+    name character varying(80) NOT NULL,
+    mode character varying(16) DEFAULT 'video'::character varying NOT NULL,
+    speakers character varying(16) DEFAULT 'open'::character varying NOT NULL,
+    topic text DEFAULT ''::text NOT NULL,
+    provider character varying(32) DEFAULT 'cloudflare'::character varying NOT NULL,
+    provider_meeting_id character varying(128),
+    created_by_id bigint,
+    active boolean DEFAULT true NOT NULL,
+    ended_at timestamp with time zone,
+    still_key character varying(255),
+    still_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+COMMENT ON COLUMN public.live_rooms.mode IS '''video'' or ''audio''';
+
+COMMENT ON COLUMN public.live_rooms.speakers IS '''open'' or ''stage''';
+
+CREATE SEQUENCE public.live_rooms_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.live_rooms_id_seq OWNED BY public.live_rooms.id;
+
+ALTER TABLE ONLY public.live_rooms ALTER COLUMN id SET DEFAULT nextval('public.live_rooms_id_seq'::regclass);
+
+ALTER TABLE ONLY public.live_rooms
+    ADD CONSTRAINT live_rooms_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.live_rooms
+    ADD CONSTRAINT live_rooms_post_id_unique UNIQUE (post_id);
+
+CREATE INDEX live_rooms_group_id_active_index ON public.live_rooms USING btree (group_id, active);
+
+ALTER TABLE ONLY public.live_rooms
+    ADD CONSTRAINT live_rooms_created_by_id_foreign FOREIGN KEY (created_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.live_rooms
+    ADD CONSTRAINT live_rooms_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.live_rooms
+    ADD CONSTRAINT live_rooms_post_id_foreign FOREIGN KEY (post_id) REFERENCES public.posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: live_room_recordings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.live_room_recordings (
+    id bigint NOT NULL,
+    room_id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    provider_recording_id character varying(128) NOT NULL,
+    status character varying(16) DEFAULT 'recording'::character varying NOT NULL,
+    storage_key text,
+    mimetype character varying(64),
+    file_size bigint,
+    duration_seconds integer,
+    started_by_id bigint,
+    started_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    stopped_at timestamp with time zone,
+    error text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.live_room_recordings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.live_room_recordings_id_seq OWNED BY public.live_room_recordings.id;
+
+ALTER TABLE ONLY public.live_room_recordings ALTER COLUMN id SET DEFAULT nextval('public.live_room_recordings_id_seq'::regclass);
+
+ALTER TABLE ONLY public.live_room_recordings
+    ADD CONSTRAINT live_room_recordings_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.live_room_recordings
+    ADD CONSTRAINT live_room_recordings_provider_recording_id_unique UNIQUE (provider_recording_id);
+
+CREATE INDEX live_room_recordings_group_id_status_index ON public.live_room_recordings USING btree (group_id, status);
+
+CREATE INDEX live_room_recordings_room_id_status_index ON public.live_room_recordings USING btree (room_id, status);
+
+ALTER TABLE ONLY public.live_room_recordings
+    ADD CONSTRAINT live_room_recordings_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.live_room_recordings
+    ADD CONSTRAINT live_room_recordings_room_id_foreign FOREIGN KEY (room_id) REFERENCES public.live_rooms(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.live_room_recordings
+    ADD CONSTRAINT live_room_recordings_started_by_id_foreign FOREIGN KEY (started_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: live_room_transcripts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.live_room_transcripts (
+    id bigint NOT NULL,
+    room_id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    provider_session_id character varying(128) NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    ended_at timestamp with time zone,
+    lines jsonb DEFAULT '[]'::jsonb NOT NULL,
+    line_count integer DEFAULT 0 NOT NULL,
+    text text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE SEQUENCE public.live_room_transcripts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.live_room_transcripts_id_seq OWNED BY public.live_room_transcripts.id;
+
+ALTER TABLE ONLY public.live_room_transcripts ALTER COLUMN id SET DEFAULT nextval('public.live_room_transcripts_id_seq'::regclass);
+
+ALTER TABLE ONLY public.live_room_transcripts
+    ADD CONSTRAINT live_room_transcripts_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.live_room_transcripts
+    ADD CONSTRAINT live_room_transcripts_provider_session_id_unique UNIQUE (provider_session_id);
+
+CREATE INDEX live_room_transcripts_group_id_started_at_index ON public.live_room_transcripts USING btree (group_id, started_at);
+
+ALTER TABLE ONLY public.live_room_transcripts
+    ADD CONSTRAINT live_room_transcripts_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.live_room_transcripts
+    ADD CONSTRAINT live_room_transcripts_room_id_foreign FOREIGN KEY (room_id) REFERENCES public.live_rooms(id) ON DELETE CASCADE;
+
+
+--
+-- Name: live_room_previews; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.live_room_previews (
+    id bigint NOT NULL,
+    room_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    started_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+CREATE SEQUENCE public.live_room_previews_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.live_room_previews_id_seq OWNED BY public.live_room_previews.id;
+
+ALTER TABLE ONLY public.live_room_previews ALTER COLUMN id SET DEFAULT nextval('public.live_room_previews_id_seq'::regclass);
+
+ALTER TABLE ONLY public.live_room_previews
+    ADD CONSTRAINT live_room_previews_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.live_room_previews
+    ADD CONSTRAINT live_room_previews_room_id_user_id_unique UNIQUE (room_id, user_id);
+
+CREATE INDEX live_room_previews_room_id_expires_at_index ON public.live_room_previews USING btree (room_id, expires_at);
+
+ALTER TABLE ONLY public.live_room_previews
+    ADD CONSTRAINT live_room_previews_room_id_foreign FOREIGN KEY (room_id) REFERENCES public.live_rooms(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.live_room_previews
+    ADD CONSTRAINT live_room_previews_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
 
 --
 -- PostgreSQL database dump complete

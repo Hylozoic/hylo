@@ -55,6 +55,7 @@ export function fetchNotifications (first = 20, offset = 0, resetCount = true) {
                 id
                 name
                 slug
+                avatarUrl
                 homeRoute
                 type
                 parentId
@@ -84,6 +85,8 @@ export function fetchNotifications (first = 20, offset = 0, resetCount = true) {
                 reasons
                 phase
                 reminderType
+                usageMeter
+                usagePercent
               }
               action
               unread
