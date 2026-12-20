@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { execFileSync } from 'child_process'
+import { answerAiJobQuery, fulfillWithAiJob, isAiJobQuery } from './helpers/aiJobs.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 import { canSeedHyloPro, grantHyloPro, revokeHyloPro } from './helpers/hyloProGrant.js'
 
@@ -87,15 +88,10 @@ test.describe('designed views', () => {
   test('designs a page in the chat, saves it to the menu, and opens it again to edit', async ({ page }) => {
     await page.route('**/noo/graphql', async route => {
       const body = route.request().postData() || ''
-      if (body.includes('SuggestGroupViews')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { suggestGroupViews: suggestions } }) })
-      }
+      if (isAiJobQuery(route)) return answerAiJobQuery(route)
+      if (body.includes('SuggestGroupViews')) return fulfillWithAiJob(route, 'suggestGroupViews', suggestions)
       if (!body.includes('DesignGroupViewTurn')) return route.continue()
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: { designGroupViewTurn: turn } })
-      })
+      await fulfillWithAiJob(route, 'designGroupViewTurn', turn)
     })
 
     await page.route('https://uploads.e2e-hylo.test/**', route => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: HERO_SVG }))
@@ -239,8 +235,9 @@ test.describe('designed views', () => {
     }
     await page.route('**/noo/graphql', async route => {
       const body = route.request().postData() || ''
+      if (isAiJobQuery(route)) return answerAiJobQuery(route)
       if (!body.includes('DesignGroupViewTurn')) return route.continue()
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { designGroupViewTurn: canvasTurn } }) })
+      await fulfillWithAiJob(route, 'designGroupViewTurn', canvasTurn)
     })
 
     await page.goto(`/groups/${GROUP_SLUG}/design/new`)
@@ -325,7 +322,7 @@ test.describe('designed views', () => {
       }).then(res => res.json())
       const { data } = await post({ query: 'query ($slug: String) { group(slug: $slug) { id } }', variables: { slug } })
       return post({
-        query: 'mutation ($groupId: ID!, $messages: JSON!) { designGroupViewTurn(groupId: $groupId, messages: $messages) }',
+        query: 'mutation ($groupId: ID!, $messages: JSON!) { designGroupViewTurn(groupId: $groupId, messages: $messages) { id status } }',
         variables: { groupId: data.group.id, messages: [{ role: 'user', text: 'A welcome page' }] }
       })
     }, GROUP_SLUG)

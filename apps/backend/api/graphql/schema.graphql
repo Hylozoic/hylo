@@ -3912,15 +3912,18 @@ type Mutation {
   # design being edited, if any; images is what the steward has uploaded for it, [{ url, name }], and is
   # the only place the page's images can come from; documents is the PDFs they attached, [{ url, name }].
   # postIds is the posts from this Group the steward picked to build the page around.
-  # The AI is shown the attached images and documents so it can read them. Saves nothing: returns { reply, name, view, usage } where name is a suggested menu name, view is the whole
-  # page as building blocks (store it as settings.design of a 'designed' GroupView) and usage holds the
-  # AI model, token counts and estimated cost. Requires the Administration responsibility and the designedViews Hylo Pro feature.
-  designGroupViewTurn(groupId: ID!, messages: JSON!, currentView: JSON, images: JSON, documents: JSON, postIds: [ID]): JSON
+  # The AI is shown the attached images and documents so it can read them. Saves nothing. Returns a background
+  # job at once (ask for it with the aiJob query); its result is { reply, name, view, usage } where name is a
+  # suggested menu name, view is the whole page as building blocks (store it as settings.design of a 'designed'
+  # GroupView) and usage holds the AI model, token counts and estimated cost. Requires the Administration
+  # responsibility and the designedViews Hylo Pro feature.
+  designGroupViewTurn(groupId: ID!, messages: JSON!, currentView: JSON, images: JSON, documents: JSON, postIds: [ID]): AiJob
   # Ideas for views that would help a Group grow, from its purpose, size, post counts and the titles of
-  # recent posts and coming events. Returns { reply, suggestions: [{ name, why, prompt }], usage }; a
-  # suggestion's prompt can be sent to designGroupViewTurn as the first message.
+  # recent posts and coming events. Returns a background job (see aiJob) whose result is
+  # { reply, suggestions: [{ name, why, prompt }], usage }; a suggestion's prompt can be sent to
+  # designGroupViewTurn as the first message.
   # Requires the Administration responsibility and the designedViews Hylo Pro feature.
-  suggestGroupViews(groupId: ID!): JSON
+  suggestGroupViews(groupId: ID!): AiJob
   # Store the shared "Design your own view" session (see Query.groupViewDesignSession), replacing what
   # was there; draft null means the page matches what is saved. version is the session's version the
   # browser last saw (empty if there was none); if another steward has changed it since, the change is

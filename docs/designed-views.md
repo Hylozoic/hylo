@@ -86,7 +86,7 @@ Every design and suggestion turn gets a short summary of the group, built by `ap
 
 ## Suggest views
 
-Before the first message the designer offers **Make some suggestions**: `suggestGroupViews(groupId: ID!): JSON` returns three to five ideas `{ name, why, prompt }` tied to what the summary shows (a post type that has gone quiet, requests outnumbering offers, no starting point for newcomers). "Design this" sends the idea's prompt as the first message and fills in the name. A suggestion call costs about $0.03 and counts toward the hourly limit.
+Before the first message the designer offers **Make some suggestions**: `suggestGroupViews(groupId: ID!): AiJob` returns a background job whose result is three to five ideas `{ name, why, prompt }` tied to what the summary shows (a post type that has gone quiet, requests outnumbering offers, no starting point for newcomers). "Design this" sends the idea's prompt as the first message and fills in the name. A suggestion call costs about $0.03 and counts toward the hourly limit.
 
 ## Where things are
 
@@ -95,7 +95,8 @@ Before the first message the designer offers **Make some suggestions**: `suggest
 | `packages/shared/src/DesignedViewHelpers.js` | The block format, validation and JSON Schema |
 | `apps/backend/lib/designedViewDesign.js` | The design turn and the suggestion turn with Claude, run in a child process |
 | `apps/backend/lib/groupDigest.js` | The summary of a group the AI is given |
-| `apps/backend/api/graphql/mutations/group_views.js` | `designGroupViewTurn`; `createGroupView` / `updateGroupView` validate `settings.design` for `designed` views |
+| `apps/backend/api/graphql/mutations/group_views.js` | `designGroupViewTurn` and `suggestGroupViews` (checks, then a background job); `createGroupView` / `updateGroupView` validate `settings.design` for `designed` views |
+| `apps/backend/lib/aiJobHandlers/designViewTurn.js`, `suggestGroupViews.js` | The background jobs that run a turn or suggestions on the worker (see `lib/aiJobs.js`) |
 | `apps/web/src/components/DesignedView/` | Draws a designed view; loads each live block's list |
 | `apps/web/src/routes/GroupViewDesigner/` | The designer: chat column, canvas and the session they share |
 | `apps/web/src/routes/GroupDesignedView/` | The saved page, as members see it |
@@ -104,9 +105,9 @@ Before the first message the designer offers **Make some suggestions**: `suggest
 
 ## The AI turn
 
-- Mutation: `designGroupViewTurn(groupId: ID!, messages: JSON!, currentView: JSON, images: JSON): JSON`, returning `{ reply, view, usage }`. It saves nothing.
+- Mutation: `designGroupViewTurn(groupId: ID!, messages: JSON!, currentView: JSON, images: JSON): AiJob`. It saves nothing. A turn takes longer than Heroku lets a web request run (30 s), so the mutation checks the request and returns a background job at once; the `worker` dyno runs it, and the designer asks for it with the `aiJob` query every 2 seconds until its result, `{ reply, name, view, usage }`, is ready. The wait carries on if the steward leaves the designer, so the answer is there when they come back to it in the same tab.
 - The browser sends the newest 40 messages and the current design with each message. The model always returns the whole page, which is validated before it reaches the browser.
-- A turn costs about $0.03 and takes about 10 seconds with Claude Opus 5.5. Much of the input is the block schema, which defines leaf blocks once and refers to them: listed twice (top level and inside columns) it is too large for structured output. `GROUP_VIEW_DESIGN_MODEL` on the backend picks another model; `CLAUDE_API_KEY` is required.
+- A turn costs about $0.03 and takes about 10 seconds with Claude Opus 5.5. Much of the input is the block schema, which defines leaf blocks once and refers to them: listed twice (top level and inside columns) it is too large for structured output. `GROUP_VIEW_DESIGN_MODEL` on the backend picks another model; `CLAUDE_API_KEY` is required, on the web and worker processes, and the worker must be running.
 - The designer shows tokens and estimated cost for the last message and for the whole design.
 
 ## Phones

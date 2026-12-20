@@ -38,6 +38,8 @@ function emptySession () {
     dirty: false,
     sending: false,
     saving: false,
+    // True while a design turn or suggestions are taking longer than usual
+    slow: false,
     // "Suggest views": null until asked for, then { reply, items: [{ name, why, prompt }] }
     suggestions: null,
     suggesting: false,
