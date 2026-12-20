@@ -99,6 +99,11 @@ type Query {
   # Find an Activity by ID
   activity(id: ID): Activity
 
+  # A Hylo Pro AI job the current user started (see AiJob), or null once it is
+  # older than an hour, or for anyone else. The web asks every few seconds until
+  # its status is done or failed.
+  aiJob(id: ID!): AiJob
+
   # Check if a user has access to content
   checkContentAccess(
     userId: ID!,
@@ -801,6 +806,23 @@ type AgreementQuerySet {
   total: Int
   hasMore: Boolean
   items: [Agreement]
+}
+
+# Work for a Hylo Pro AI feature, running in the background: AI answers take
+# longer than a web request may. A mutation that starts one returns it at once.
+type AiJob {
+  id: ID
+  # Set when status is failed: why, written for the person who asked
+  error: String
+  # Set when status is failed: AI_JOB_FAILED, AI_JOB_STOPPED (it took too long), or the
+  # code of the error that stopped it, such as USAGE_LIMIT_REACHED
+  errorCode: String
+  # Which feature it is for, e.g. groupThemeImport
+  kind: String
+  # Set when status is done: what the feature made, as that feature's mutation describes
+  result: JSON
+  # pending (waiting for the worker), running, done or failed
+  status: String
 }
 
 # A post attachment, either an image, video or file
