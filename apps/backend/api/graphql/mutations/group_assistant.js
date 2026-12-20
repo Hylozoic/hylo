@@ -644,62 +644,103 @@ async function requireMemberAbility (userId, groupId, ability, deps) {
  * "Catch me up" in a chat room (the "Summarize busy chats" ability): a summary of the chat
  * messages in a group or space since sincePostId (the member's last read message), or from the
  * last day. Only for a space the stewards let the assistant read, and only messages from members
- * who agreed to share. Returns { text, messagesRead, notShared }. Nothing is stored.
+ * who agreed to share. The summary is written in a background job (runChatSummary), since it can
+ * take longer than a web request may: returns the job, whose result is
+ * { text, messagesRead, notShared }. Nothing is stored.
  */
 export async function summarizeGroupChat ({ userId, groupId, sincePostId }, deps = {}) {
   const { group, place, settings } = await requireMemberAbility(userId, groupId, 'summarize', deps)
   if (!settings.readableGroupIds.includes(String(place.id))) throw new GraphQLError('The stewards have not let the assistant read this chat')
+  return (deps.startJob || startAiJob)({
+    kind: 'memberChatSummary',
+    userId,
+    groupId: group.id,
+    input: { placeId: String(place.id), sincePostId: sincePostId ? String(sincePostId) : null }
+  })
+}
+
+/**
+ * The background job behind summarizeGroupChat (lib/aiJobHandlers/memberChatSummary.js).
+ * Checks again that the stewards still let the assistant read the chat, and records the
+ * tokens used once. An empty chat needs no model, so it is never refused for lack of AI
+ * tokens. Returns { text, messagesRead, notShared }.
+ */
+export async function runChatSummary ({ placeId, sincePostId }, { jobId, userId }, deps = {}) {
+  const { group, place } = await assistantGroupFor(placeId)
+  const settings = storedSettings(group)
+  if (!settings.enabled || !settings.summarize || !settings.readableGroupIds.includes(String(place.id))) {
+    throw new Error('The stewards have not let the assistant read this chat')
+  }
   const chat = await fetchChatForSummary({ assistantGroupId: group.id, chatGroupId: place.id, sincePostId })
   if (chat.messages.length === 0) return { text: '', messagesRead: 0, notShared: chat.notShared }
   // Members' requests use the group's AI tokens (a space's are charged to its group). Checked
   // only once there is something to summarize, so an empty chat is never refused for tokens.
   await requireAllowance(group.id, 'ai_tokens')
+  let answer
   try {
-    const answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
+    answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
       kind: 'summary',
       contentSummary: formatChatForSummary({ spaceName: place.get('name') || '', ...chat }),
       allowedPostIds: chat.messages.map(message => message.id)
     })
-    await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage })
-    // The member can read this chat themselves, so the names behind the aliases are no news to them
-    return { text: chat.aliases ? chat.aliases.restore(answer.text) : answer.text, messagesRead: chat.messages.length, notShared: chat.notShared }
   } catch (err) {
-    sails.log.error(`summarizeGroupChat failed for group ${place.id}: ${err.message}`)
-    throw new GraphQLError(`Axl could not answer: ${err.message}`)
+    throw new Error(`Axl could not answer: ${err.message}`)
   }
+  await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage, reference: `ai-job:${jobId}` })
+  // The member can read this chat themselves, so the names behind the aliases are no news to them
+  return { text: chat.aliases ? chat.aliases.restore(answer.text) : answer.text, messagesRead: chat.messages.length, notShared: chat.notShared }
 }
 
 /**
  * A member asks the assistant a question about the group (the "Answer members' questions"
  * ability). Answered from the group's About text, agreements and the posts the stewards let it
- * read, from members who agreed to share; never the member list. Returns
- * { text, posts: [{ id, title }] }: the posts the answer relied on. Nothing is stored.
+ * read, from members who agreed to share; never the member list. The answer is written in a
+ * background job (runGroupQuestion): returns the job, whose result is
+ * { text, posts: [{ id, title }] }, the posts the answer relied on. Nothing is stored.
  */
 export async function askGroupQuestion ({ userId, groupId, text }, deps = {}) {
   const question = typeof text === 'string' ? text.trim() : ''
   if (!question) throw new GraphQLError('Write a question first')
   if (question.length > MAX_ASSISTANT_MESSAGE_LENGTH) throw new GraphQLError(`A question can be up to ${MAX_ASSISTANT_MESSAGE_LENGTH} characters`)
-  const { group, settings } = await requireMemberAbility(userId, groupId, 'answerMembers', deps)
+  const { group } = await requireMemberAbility(userId, groupId, 'answerMembers', deps)
   // Members' requests use the group's AI tokens (a space's are charged to its group)
   await requireAllowance(group.id, 'ai_tokens')
+  return (deps.startJob || startAiJob)({
+    kind: 'memberQuestion',
+    userId,
+    groupId: group.id,
+    input: { question }
+  })
+}
+
+/**
+ * The background job behind askGroupQuestion (lib/aiJobHandlers/memberQuestion.js). Checks
+ * again that the stewards still let the assistant answer members, and records the tokens used
+ * once. Returns { text, posts: [{ id, title }] }.
+ */
+export async function runGroupQuestion ({ question }, { jobId, userId, groupId }, deps = {}) {
+  const group = await Group.find(groupId)
+  if (!group) throw new Error('Group not found')
+  const settings = storedSettings(group)
+  if (!settings.enabled || !settings.answerMembers) throw new Error('The stewards have not turned this on for this group')
   const content = await (deps.fetchContent || fetchAssistantContent)({ group, readableGroupIds: settings.readableGroupIds, includeMembers: false })
   const aliases = content.aliases || memberAliases()
+  let answer
   try {
-    const answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
+    answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
       kind: 'answer',
       contentSummary: formatAssistantContent(content),
       question: aliases.names(question),
       allowedPostIds: content.posts.map(post => post.id)
     })
-    await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage })
-    // The member can read these posts themselves, so the names behind the aliases are no news to them
-    const posts = answer.postIds
-      .map(id => content.posts.find(post => post.id === id))
-      .filter(Boolean)
-      .map(post => ({ id: post.id, title: aliases.restore(post.title || post.text.slice(0, 80)) }))
-    return { text: aliases.restore(answer.text), posts }
   } catch (err) {
-    sails.log.error(`askGroupQuestion failed for group ${group.id}: ${err.message}`)
-    throw new GraphQLError(`Axl could not answer: ${err.message}`)
+    throw new Error(`Axl could not answer: ${err.message}`)
   }
+  await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage, reference: `ai-job:${jobId}` })
+  // The member can read these posts themselves, so the names behind the aliases are no news to them
+  const posts = answer.postIds
+    .map(id => content.posts.find(post => post.id === id))
+    .filter(Boolean)
+    .map(post => ({ id: post.id, title: aliases.restore(post.title || post.text.slice(0, 80)) }))
+  return { text: aliases.restore(answer.text), posts }
 }

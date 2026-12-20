@@ -3751,11 +3751,11 @@ type Mutation {
   # The calling member's own answer to the assistant's data-sharing agreement. Returns { consent }.
   setGroupAssistantConsent(groupId: ID!, accepted: Boolean!): JSON
   # A summary of a group's or space's chat since sincePostId (or the last day), from members who agreed to share.
-  # Returns { text, messagesRead, notShared }.
-  summarizeGroupChat(groupId: ID!, sincePostId: ID): JSON
+  # Written in a background job: the job's result is { text, messagesRead, notShared }.
+  summarizeGroupChat(groupId: ID!, sincePostId: ID): AiJob
   # A member's question about the group, answered from what the stewards let the assistant read.
-  # Returns { text, posts: [{ id, title }] }.
-  askGroupQuestion(groupId: ID!, text: String!): JSON
+  # Written in a background job: the job's result is { text, posts: [{ id, title }] }.
+  askGroupQuestion(groupId: ID!, text: String!): AiJob
   # Create a new Space (a child Group) within a parent Group
   createSpace(
     parentGroupId: ID!,

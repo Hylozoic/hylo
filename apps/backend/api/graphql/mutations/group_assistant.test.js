@@ -2,7 +2,7 @@
 /* global Group, GroupMembership, HyloProSubscription, Queue, bookshelf */
 import { GROUP_ASSISTANT_PRO_FEATURE } from '@hylo/shared'
 import factories from '../../../test/setup/factories'
-import { askGroupAssistant as startAsking, askGroupQuestion, assistantForMember, groupAssistant, markGroupAssistantDraftPosted, runAssistantTurn, saveGroupAssistantVoiceNote, setGroupAssistantConsent, summarizeGroupChat, updateGroupAssistantSettings, updateGroupAssistantVoice } from './group_assistant'
+import { askGroupAssistant as startAsking, askGroupQuestion as startQuestion, assistantForMember, groupAssistant, markGroupAssistantDraftPosted, runAssistantTurn, runChatSummary, runGroupQuestion, saveGroupAssistantVoiceNote, setGroupAssistantConsent, summarizeGroupChat as startSummary, updateGroupAssistantSettings, updateGroupAssistantVoice } from './group_assistant'
 import { getAiJob, runAiJob, startAiJob } from '../../../lib/aiJobs'
 import { fetchAssistantContent, fetchAssistantMembers, formatAssistantContent, memberAliases, summarizeAssistantMembers } from '../../../lib/groupAssistantContent'
 import { assistantTurn, formatThreadForModel, memberAnswer } from '../../../lib/groupAssistant'
@@ -24,6 +24,20 @@ async function askGroupAssistant (args, deps = {}) {
   if (job.status === 'failed') throw new Error(job.error)
   return { messages: [started.messages[0], job.result.message], usage: job.result.usage, job }
 }
+
+// A member's summary or question is written in a job too. These start it, run it as the worker
+// would and give back its result, or reject with its error (and error code) if it failed.
+async function runMemberJob (start, run, kind, args, deps) {
+  const started = await start(args, { ...deps, startJob })
+  expect(started).to.include({ kind, status: 'pending' })
+  const data = queued.find(item => item.jobId === started.id)
+  await runAiJob(data, { handlers: { [kind]: (input, context) => run(input, context, deps) } })
+  const job = await getAiJob({ userId: args.userId, id: started.id })
+  if (job.status === 'failed') throw Object.assign(new Error(job.error), { extensions: { code: job.errorCode } })
+  return job.result
+}
+const summarizeGroupChat = (args, deps = {}) => runMemberJob(startSummary, runChatSummary, 'memberChatSummary', args, deps)
+const askGroupQuestion = (args, deps = {}) => runMemberJob(startQuestion, runGroupQuestion, 'memberQuestion', args, deps)
 
 describe('group assistant', () => {
   let steward, member, group, space, otherSpace, otherGroup, postInGroup, postInSpace, postInOtherSpace, postElsewhere, directMessage
@@ -821,6 +835,9 @@ describe('group assistant', () => {
 
       process.env.USAGE_ALLOWANCE_AI_TOKENS = '1000'
       try {
+        // A question is refused when it is asked; a summary once its job finds something to summarize
+        const refused = await startQuestion({ userId: member.id, groupId: group.id, text: 'Again?' }, { ...memberDeps, startJob }).catch(err => err)
+        expect(refused.extensions.code).to.equal('USAGE_LIMIT_REACHED')
         const summaryError = await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chat.id - 1 }, memberDeps).catch(err => err)
         expect(summaryError.extensions.code).to.equal('USAGE_LIMIT_REACHED')
         const questionError = await askGroupQuestion({ userId: member.id, groupId: group.id, text: 'Again?' }, memberDeps).catch(err => err)
@@ -834,6 +851,37 @@ describe('group assistant', () => {
       } finally {
         delete process.env.USAGE_ALLOWANCE_AI_TOKENS
       }
+    })
+
+    it('writes a member\'s answer in a background job, and counts its tokens once', async () => {
+      await bookshelf.knex('usage_events').where('group_id', group.id).del()
+      const usage = { model: 'm', inputTokens: 40, outputTokens: 10, estimatedCostUsd: 0.001 }
+      let calls = 0
+      const memberDeps = { isConfigured: () => true, withinLimit: async () => true, memberAnswer: async () => { calls++; return { text: 'Saturdays.', postIds: [], usage } } }
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { enabled: true, readableGroupIds: [String(group.id)], answerMembers: true } })
+
+      const started = await startQuestion({ userId: member.id, groupId: group.id, text: 'When?' }, { ...memberDeps, startJob })
+      expect(calls).to.equal(0)
+      expect(await getAiJob({ userId: member.id, id: started.id })).to.include({ status: 'pending' })
+      // Only the member who asked can see it
+      expect(await getAiJob({ userId: steward.id, id: started.id })).to.be.null
+
+      const data = queued.find(item => item.jobId === started.id)
+      const handlers = { memberQuestion: (input, context) => runGroupQuestion(input, context, memberDeps) }
+      await runAiJob(data, { handlers })
+      // Run again (a retried queue job): the answer is already in, and nothing is asked or counted twice
+      await runAiJob(data, { handlers })
+      expect(calls).to.equal(1)
+      expect((await getAiJob({ userId: member.id, id: started.id })).result).to.deep.equal({ text: 'Saturdays.', posts: [] })
+      const events = await bookshelf.knex('usage_events').where({ group_id: group.id, feature: 'member_assistant' })
+      expect(events).to.have.length(1)
+
+      // Turned off after asking: the job says so instead of answering
+      const again = await startQuestion({ userId: member.id, groupId: group.id, text: 'And Sundays?' }, { ...memberDeps, startJob })
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { answerMembers: false } })
+      await runAiJob(queued.find(item => item.jobId === again.id), { handlers })
+      expect(await getAiJob({ userId: member.id, id: again.id })).to.include({ status: 'failed', error: 'The stewards have not turned this on for this group' })
+      expect(calls).to.equal(1)
     })
 
     it('narrows a member answer\'s post ids to the posts it was given', async () => {

@@ -1,10 +1,12 @@
 import React, { useState } from 'react'
-import { useDispatch } from 'react-redux'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import TextareaAutosize from 'react-textarea-autosize'
 import { groupUrl } from '@hylo/navigation'
+import AiJobSlowNotice from 'components/AiJobSlowNotice'
+import useAiJob from 'hooks/useAiJob'
 import { askGroupQuestion } from 'store/actions/groupAssistant'
+import { isAiJobCancelled } from 'util/aiJob'
 import AxlAvatar from './AxlAvatar'
 
 /**
@@ -13,27 +15,24 @@ import AxlAvatar from './AxlAvatar'
  * the posts it used. Nothing is kept: the answer is shown here only.
  */
 export default function AskAxl ({ group }) {
-  const dispatch = useDispatch()
   const { t } = useTranslation()
   const [question, setQuestion] = useState('')
-  const [asking, setAsking] = useState(false)
   const [answer, setAnswer] = useState(null)
   const [error, setError] = useState(null)
+  // Axl answers in a background job on the server
+  const { run, pending: asking, slow } = useAiJob()
 
   const ask = async () => {
     const text = question.trim()
     if (!text || asking) return
-    setAsking(true)
     setError(null)
     try {
-      const response = await dispatch(askGroupQuestion(group.id, text))
-      const result = response?.payload?.data?.askGroupQuestion
-      if (response?.error || !result) throw response?.payload || new Error()
+      const result = await run(askGroupQuestion(group.id, text), 'askGroupQuestion')
+      if (!result) throw new Error()
       setAnswer(result)
     } catch (err) {
+      if (isAiJobCancelled(err)) return
       setError(err?.message || t('Something went wrong. Please try again.'))
-    } finally {
-      setAsking(false)
     }
   }
 
@@ -69,6 +68,7 @@ export default function AskAxl ({ group }) {
           {asking ? t('Asking...') : t('Ask')}
         </button>
       </div>
+      {slow && <AiJobSlowNotice className='mt-2' />}
       {error && <p className='m-0 mt-2 text-xs text-accent' role='alert'>{error}</p>}
       {answer && (
         <div className='mt-3 text-sm leading-relaxed text-foreground/85' data-testid='ask-axl-answer'>
