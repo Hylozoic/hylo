@@ -328,6 +328,7 @@
   "Automatically add group members": "Gruppenmitglieder automatisch hinzufügen",
   "Available": "Verfügbar",
   "Avatar": "Avatar",
+  "Axl could not answer this time. Please ask again.": "Axl konnte diesmal nicht antworten. Bitte frag noch einmal.",
   "Back": "Zurück",
   "Badge or Role required to add a {{submissionDescriptor}}. If not set any member can add.": "Abzeichen oder Rolle erforderlich, um ein {{submissionDescriptor}} hinzuzufügen. Wenn nicht festgelegt, kann jedes Mitglied hinzufügen.",
   "Badge or Role required to vote. If not set any member can vote.": "Abzeichen oder Rolle erforderlich, um abzustimmen. Wenn nicht festgelegt, kann jedes Mitglied abstimmen.",

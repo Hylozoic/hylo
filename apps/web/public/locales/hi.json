@@ -328,6 +328,7 @@
   "Automatically add group members": "समूह के सदस्यों को स्वचालित रूप से जोड़ें",
   "Available": "उपलब्ध",
   "Avatar": "अवतार",
+  "Axl could not answer this time. Please ask again.": "Axl इस बार जवाब नहीं दे सका। कृपया फिर से पूछें।",
   "Back": "वापस",
   "Badge or Role required to add a {{submissionDescriptor}}. If not set any member can add.": "एक {{submissionDescriptor}} जोड़ने के लिए बैज या भूमिका आवश्यक है। यदि सेट नहीं किया गया है, तो कोई भी सदस्य जोड़ सकता है।",
   "Badge or Role required to vote. If not set any member can vote.": "मतदान करने के लिए बैज या भूमिका आवश्यक है। यदि सेट नहीं किया गया है, तो कोई भी सदस्य मतदान कर सकता है।",

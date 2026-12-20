@@ -2,11 +2,28 @@
 /* global Group, GroupMembership, HyloProSubscription, Queue, bookshelf */
 import { GROUP_ASSISTANT_PRO_FEATURE } from '@hylo/shared'
 import factories from '../../../test/setup/factories'
-import { askGroupAssistant, assistantForMember, groupAssistant, markGroupAssistantDraftPosted, saveGroupAssistantVoiceNote, setGroupAssistantConsent, updateGroupAssistantSettings, updateGroupAssistantVoice } from './group_assistant'
+import { askGroupAssistant as startAsking, assistantForMember, groupAssistant, markGroupAssistantDraftPosted, runAssistantTurn, saveGroupAssistantVoiceNote, setGroupAssistantConsent, updateGroupAssistantSettings, updateGroupAssistantVoice } from './group_assistant'
+import { getAiJob, runAiJob, startAiJob } from '../../../lib/aiJobs'
 import { fetchAssistantContent, fetchAssistantMembers, formatAssistantContent, memberAliases, summarizeAssistantMembers } from '../../../lib/groupAssistantContent'
 import { assistantTurn, formatThreadForModel } from '../../../lib/groupAssistant'
 import { addAssistantAgreement, assistantAgreementRowId, assistantConsentFor, consentingMemberIds, groupAssistantAgreementId, setAssistantConsent } from '../../../lib/groupAssistantConsent'
 import makeModels from '../makeModels'
+
+// Asking returns the steward's message and a pending answer, and a job the worker runs. This asks,
+// runs the job as the worker would (with the model and anything else in deps replaced), and gives
+// back what the steward ends up with: { messages: [theirs, the answer], usage, job }. A failed
+// answer rejects with the job's message.
+const queued = []
+const startJob = input => startAiJob(input, { enqueue: async data => { queued.push(data) } })
+async function askGroupAssistant (args, deps = {}) {
+  const started = await startAsking(args, { ...deps, startJob })
+  expect(started.messages.map(m => [m.authorType, m.status])).to.deep.equal([['steward', undefined], ['axl', 'pending']])
+  const data = queued.find(item => item.jobId === started.job.id)
+  await runAiJob(data, { handlers: { groupAssistantTurn: (input, context) => runAssistantTurn(input, context, deps) } })
+  const job = await getAiJob({ userId: args.userId, id: started.job.id })
+  if (job.status === 'failed') throw new Error(job.error)
+  return { messages: [started.messages[0], job.result.message], usage: job.result.usage, job }
+}
 
 describe('group assistant', () => {
   let steward, member, group, space, otherSpace, otherGroup, postInGroup, postInSpace, postInOtherSpace, postElsewhere, directMessage
@@ -343,15 +360,67 @@ describe('group assistant', () => {
       }
     })
 
-    it('keeps the steward message when the answer fails, and refuses empty or huge messages', async () => {
+    it('keeps the steward message when the answer fails, says why in the thread, and refuses empty or huge messages', async () => {
       await turnOn([space.id])
       const failing = { ...deps(null), assistantTurn: async () => { throw new Error('The model declined this request') } }
-      await expect(askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'hello' }, failing)).to.be.rejectedWith(/Axl could not answer/)
+      await expect(askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'hello' }, failing)).to.be.rejectedWith(/Axl could not answer: The model declined this request/)
       const state = await groupAssistant({ userId: steward.id, groupId: group.id })
-      expect(state.messages.map(m => m.text)).to.deep.equal(['hello'])
+      expect(state.messages.map(m => [m.authorType, m.status, m.text])).to.deep.equal([
+        ['steward', undefined, 'hello'],
+        ['axl', 'failed', 'Axl could not answer: The model declined this request']
+      ])
+      // A failed answer is not given to the model with the thread next time
+      const seen = {}
+      await askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'Again' }, deps({ text: 'Hi.', parts: [] }, seen))
+      expect(seen.request.thread.map(m => [m.authorType, m.text])).to.deep.equal([['steward', 'hello']])
       await expect(askGroupAssistant({ userId: steward.id, groupId: group.id, text: '   ' }, deps({}))).to.be.rejectedWith(/Write a message/)
       await expect(askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'x'.repeat(4001) }, deps({}))).to.be.rejectedWith(/up to 4000/)
       await expect(askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'hi' }, { ...deps({}), withinLimit: async () => false })).to.be.rejectedWith(/a lot in the last hour/)
+    })
+
+    it('answers in the background: the message and a pending answer come back at once, for every steward to see', async () => {
+      const second = await factories.user({ name: 'Sol Second' }).save()
+      await second.joinGroup(group, { assignAdministrator: true })
+      await turnOn([space.id])
+      let called = false
+      const started = await startAsking({ userId: steward.id, groupId: group.id, text: 'Anything?' }, { ...deps({ text: 'x', parts: [] }), assistantTurn: async () => { called = true }, startJob })
+      expect(called).to.equal(false)
+      expect(started.job).to.deep.include({ kind: 'groupAssistantTurn', status: 'pending' })
+      expect(started.messages.map(m => [m.authorType, m.status, m.text])).to.deep.equal([['steward', undefined, 'Anything?'], ['axl', 'pending', '']])
+
+      const seenBySecond = await groupAssistant({ userId: second.id, groupId: group.id })
+      expect(seenBySecond.messages.map(m => [m.authorType, m.status])).to.deep.equal([['steward', undefined], ['axl', 'pending']])
+      // Only the steward who asked can ask for the job
+      expect(await getAiJob({ userId: second.id, id: started.job.id })).to.be.null
+
+      const usage = { model: 'm', inputTokens: 40, outputTokens: 2 }
+      await bookshelf.knex('usage_events').where('group_id', group.id).del()
+      const data = queued.find(item => item.jobId === started.job.id)
+      const handlers = { groupAssistantTurn: (input, context) => runAssistantTurn(input, context, deps({ text: 'All quiet.', parts: [], usage })) }
+      await runAiJob(data, { handlers })
+      await runAiJob(data, { handlers })
+      const answered = await groupAssistant({ userId: second.id, groupId: group.id })
+      expect(answered.messages.map(m => [m.authorType, m.status, m.text])).to.deep.equal([['steward', undefined, 'Anything?'], ['axl', undefined, 'All quiet.']])
+      expect(answered.messages[1].id).to.equal(started.messages[1].id)
+      const events = await bookshelf.knex('usage_events').where({ group_id: group.id, feature: 'group_assistant' })
+      expect(events).to.have.length(1)
+      expect(Number(events[0].quantity)).to.equal(42)
+    })
+
+    it('shows an answer whose job stopped as failed, and one that could not be started as failed', async () => {
+      await turnOn([space.id])
+      await bookshelf.knex('group_assistant_messages').insert({ group_id: group.id, author_type: 'axl:pending', text: '', created_at: new Date(Date.now() - 11 * 60 * 1000) })
+      const state = await groupAssistant({ userId: steward.id, groupId: group.id })
+      expect(state.messages.map(m => [m.authorType, m.status, m.text])).to.deep.equal([['axl', 'failed', '']])
+
+      await bookshelf.knex('group_assistant_messages').where('group_id', group.id).del()
+      await expect(startAsking({ userId: steward.id, groupId: group.id, text: 'hello' }, {
+        ...deps({ text: 'x', parts: [] }),
+        startJob: input => startAiJob(input, { enqueue: async () => { throw new Error('Redis is down') } })
+      })).to.be.rejectedWith(/could not be started/)
+      const after = await groupAssistant({ userId: steward.id, groupId: group.id })
+      expect(after.messages.map(m => [m.authorType, m.status])).to.deep.equal([['steward', undefined], ['axl', 'failed']])
+      expect(after.messages[1].text).to.match(/could not be started/)
     })
 
     it('marks a draft posted only for the reply the steward really made', async () => {
