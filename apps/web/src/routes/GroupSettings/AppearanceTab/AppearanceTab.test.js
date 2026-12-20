@@ -4,6 +4,7 @@ import { isHyloProEnabled } from 'config/featureFlags'
 import { UPDATE_GROUP_THEME } from 'store/actions/updateGroupTheme'
 import { IMPORT_GROUP_THEME_FROM_URL } from 'store/actions/importGroupThemeFromUrl'
 import { FETCH_AI_JOB } from 'store/actions/fetchAiJob'
+import { withFakeSocket } from 'util/testing/fakeSocket'
 import { themes, defaultTheme } from '../../../themes'
 import { getMutedTextColor, hexToHslTriple, hslTripleToHex, presetToDraft, prepareThemeForSave, setRoleColor } from 'util/groupThemeEditor'
 import { act } from 'react-dom/test-utils'
@@ -168,7 +169,9 @@ describe('AppearanceTab group theme editor', () => {
     const importButton = () => screen.getByRole('button', { name: 'Import look' })
     const typeUrl = value => fireEvent.change(screen.getByLabelText('Start from a website'), { target: { value } })
 
-    // The mutation starts a background job; asking for the job then gives its result
+    const getFakeSocket = withFakeSocket()
+
+    // The mutation starts a background job; asking for the job then gives `finished`
     const answerWithJob = finished => mockDispatch.mockImplementation(async action => {
       if (action.type === IMPORT_GROUP_THEME_FROM_URL) return { type: action.type, payload: { data: { importGroupThemeFromUrl: { id: 'job-1', status: 'pending' } } } }
       if (action.type === FETCH_AI_JOB) return { type: action.type, payload: { data: { aiJob: { id: 'job-1', ...finished } } } }
@@ -176,7 +179,8 @@ describe('AppearanceTab group theme editor', () => {
     })
 
     it('fills the draft from the suggestion without saving, and shows tokens and cost', async () => {
-      answerWithJob({ status: 'done', result: imported })
+      // Still running when the page first asks; the server then pushes the finished job
+      answerWithJob({ status: 'running' })
       renderTab()
       expect(importButton()).toBeDisabled()
       expect(screen.getByTestId('group-theme-import-usage')).toHaveTextContent('Each import costs about $0.03')
@@ -185,7 +189,9 @@ describe('AppearanceTab group theme editor', () => {
       fireEvent.click(importButton())
 
       expect(await screen.findByRole('button', { name: 'Reading the site...' })).toBeDisabled()
-      await screen.findByText(/This import:/, {}, { timeout: 5000 })
+      await waitFor(() => expect(mockDispatch.mock.calls.map(([call]) => call.type)).toContain(FETCH_AI_JOB))
+      act(() => getFakeSocket().emit('aiJobUpdated', { id: 'job-1', kind: 'groupThemeImport', status: 'done', result: imported, error: null, errorCode: null }))
+      await screen.findByText(/This import:/)
       const action = mockDispatch.mock.calls[0][0]
       expect(action.type).toEqual(IMPORT_GROUP_THEME_FROM_URL)
       expect(action.graphql.variables).toEqual({ groupId: '42', url: 'https://example.org/' })
