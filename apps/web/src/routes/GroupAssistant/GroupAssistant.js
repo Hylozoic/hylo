@@ -7,7 +7,6 @@ import { Lock, SendHorizontal, ShieldCheck, Sparkles } from 'lucide-react'
 import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
 import PostDialog from 'components/PostDialog'
-import { GROUP_ASSISTANT, hasFeature } from 'config/featureFlags'
 import { useViewHeader } from 'contexts/ViewHeaderContext'
 import createComment from 'store/actions/createComment'
 import createPost from 'store/actions/createPost'
@@ -128,7 +127,6 @@ export default function GroupAssistant () {
     setMessages(current => current.map(item => item.id === updated.id ? updated : item))
   }, [dispatch, t])
 
-  if (!hasFeature(GROUP_ASSISTANT)) return null
   if (!group || (!assistant && !loadError)) return <Loading />
 
   const settingsUrl = groupUrl(groupSlug, 'settings/assistant')
