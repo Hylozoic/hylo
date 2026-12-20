@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import { GraphQLError } from 'graphql'
 import RedisClient from '../api/services/RedisClient'
+import { pushToSockets, userRoom } from '../api/services/Websockets'
 
 /**
  * Background jobs for the Hylo Pro AI features. A model call can take a minute
@@ -17,8 +18,13 @@ import RedisClient from '../api/services/RedisClient'
  *      so long model calls never hold up emails and other jobs (see
  *      Queue.aiJob and worker.js). The job does the work, records its usage,
  *      and stores what it made, or a message saying why it failed.
- *   3. The web asks for the job (the aiJob query, getAiJob) every few seconds
- *      until it is done or failed.
+ *   3. When the job starts running, and when it is done or has failed, the
+ *      worker pushes it (as the aiJob query presents it) to the socket room of
+ *      the person who started it, as an aiJobUpdated event (pushAiJob). Only
+ *      that person's own sockets join their room, so nobody else gets it.
+ *      The web waits for that event, and also asks for the job (the aiJob
+ *      query, getAiJob) once at the start and then every 10 seconds as a
+ *      fallback, in case its socket was down when the event was sent.
  *
  * Each kind of job is one file in lib/aiJobHandlers, named after the kind,
  * whose default export does the work: async (input, { jobId, userId, groupId }) => result.
@@ -69,6 +75,20 @@ async function writeState (redis, state) {
   const saved = { ...state, updatedAt: new Date().toISOString() }
   await redis.set(stateKey(state.id), JSON.stringify(saved), 'EX', AI_JOB_TTL_SECONDS)
   return saved
+}
+
+/**
+ * Pushes a job, as presented, to its owner's sockets (see Websockets.js and
+ * the web's util/aiJob.js). Never throws: the web asks for the job anyway if
+ * the push does not arrive.
+ */
+export async function pushAiJob (userId, job, send = pushToSockets) {
+  if (!userId || !job) return
+  try {
+    await send(userRoom(userId), 'aiJobUpdated', job)
+  } catch (err) {
+    sails.log.error(`Could not push AI job ${job.id} to user ${userId}: ${err.message}`)
+  }
 }
 
 /** The first line of an error's message, for the person who asked. */
@@ -139,6 +159,7 @@ export async function startAiJob ({ kind, userId, groupId = null, input = {} }, 
  */
 export async function runAiJob ({ jobId, kind, userId, groupId = null, input = {} }, deps = {}) {
   const redis = deps.redis || RedisClient.create()
+  const push = deps.push || pushAiJob
   if (!ID_PATTERN.test(String(jobId))) throw new Error(`Invalid AI job id "${jobId}"`)
 
   const claimed = await redis.set(claimKey(jobId), '1', 'EX', AI_JOB_TTL_SECONDS, 'NX')
@@ -149,7 +170,7 @@ export async function runAiJob ({ jobId, kind, userId, groupId = null, input = {
 
   const stored = await readState(redis, jobId)
   const base = stored || { id: jobId, kind, userId: String(userId), groupId: groupId == null ? null : String(groupId), createdAt: new Date().toISOString() }
-  await writeState(redis, { ...base, status: 'running' })
+  await push(base.userId, presentAiJob(await writeState(redis, { ...base, status: 'running' })))
 
   let finished
   try {
@@ -162,7 +183,10 @@ export async function runAiJob ({ jobId, kind, userId, groupId = null, input = {
     sails.log.error(`AI job ${jobId} (${kind}) failed for group ${base.groupId}: ${err.message}`)
     finished = { ...base, status: 'failed', error: readableAiJobError(err), errorCode: errorCode(err) }
   }
-  return presentAiJob(await writeState(redis, finished))
+  // Stored before it is pushed, so the aiJob query never returns an older state than the push
+  const presented = presentAiJob(await writeState(redis, finished))
+  await push(base.userId, presented)
+  return presented
 }
 
 /**

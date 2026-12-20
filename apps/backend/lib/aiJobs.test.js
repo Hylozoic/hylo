@@ -11,17 +11,19 @@ import {
   aiJobHandler,
   getAiJob,
   presentAiJob,
+  pushAiJob,
   readableAiJobError,
   runAiJob,
   startAiJob
 } from './aiJobs'
 
 describe('aiJobs', () => {
-  let user, otherUser, group, queued, handlers, calls
+  let user, otherUser, group, queued, handlers, calls, pushes
 
   const enqueue = async data => { queued.push(data) }
   const start = (extra = {}) => startAiJob({ kind: 'testJob', userId: user.id, groupId: group.id, input: { url: 'https://example.org' }, ...extra }, { enqueue, handlers })
-  const runQueued = () => runAiJob(queued[queued.length - 1], { handlers })
+  const push = async (userId, job) => { pushes.push({ userId, job }) }
+  const runQueued = (data = queued[queued.length - 1]) => runAiJob(data, { handlers, push })
 
   before(async () => {
     user = await factories.user().save()
@@ -32,6 +34,7 @@ describe('aiJobs', () => {
   beforeEach(() => {
     queued = []
     calls = []
+    pushes = []
     handlers = {
       testJob: async (input, context) => {
         calls.push({ input, context })
@@ -107,6 +110,59 @@ describe('aiJobs', () => {
     const events = await bookshelf.knex('usage_events').where('group_id', group.id)
     expect(events).to.have.length(1)
     expect(Number(events[0].quantity)).to.equal(15)
+  })
+
+  it('pushes the job to its owner when it starts running and when it is done', async () => {
+    const job = await start()
+    expect(pushes).to.have.length(0)
+    const finished = await runQueued()
+    expect(pushes.map(p => p.userId)).to.deep.equal([String(user.id), String(user.id)])
+    expect(pushes[0].job).to.deep.include({ id: job.id, status: 'running', result: null })
+    // The same shape as the aiJob query, so the web can use it as it is
+    expect(pushes[1].job).to.deep.equal(finished)
+    expect(pushes[1].job).to.deep.equal(await getAiJob({ userId: user.id, id: job.id }))
+  })
+
+  it('pushes a failed job to its owner, with its message and code', async () => {
+    handlers.testJob = async () => { throw new GraphQLError('This group has used all of its AI tokens for this month.', { extensions: { code: 'USAGE_LIMIT_REACHED' } }) }
+    const job = await start()
+    await runQueued()
+    expect(pushes[1]).to.deep.equal({
+      userId: String(user.id),
+      job: { id: job.id, kind: 'testJob', status: 'failed', result: null, error: 'This group has used all of its AI tokens for this month.', errorCode: 'USAGE_LIMIT_REACHED' }
+    })
+  })
+
+  it('pushes only to the person who started the job, whatever the queued data says', async () => {
+    const job = await start()
+    await runQueued({ ...queued[0], userId: String(otherUser.id) })
+    expect(pushes).to.have.length(2)
+    expect(pushes.every(p => p.userId === String(user.id))).to.be.true
+    expect(calls[0].context.userId).to.equal(String(user.id))
+    expect(await getAiJob({ userId: user.id, id: job.id })).to.deep.include({ status: 'done' })
+  })
+
+  it('pushes nothing when the queue hands out a job again', async () => {
+    await start()
+    await runQueued()
+    pushes = []
+    await runQueued()
+    expect(pushes).to.have.length(0)
+  })
+
+  it('sends the push to the owner\'s socket room as aiJobUpdated', async () => {
+    const sent = []
+    const job = { id: 'x', status: 'done' }
+    await pushAiJob(user.id, job, async (...args) => { sent.push(args) })
+    expect(sent).to.deep.equal([[`users/${user.id}`, 'aiJobUpdated', job]])
+  })
+
+  it('still finishes the job when the push fails', async () => {
+    const job = await start()
+    const socketDown = async () => { throw new Error('socket down') }
+    const finished = await runAiJob(queued[0], { handlers, push: (userId, j) => pushAiJob(userId, j, socketDown) })
+    expect(finished).to.deep.include({ id: job.id, status: 'done' })
+    expect(await getAiJob({ userId: user.id, id: job.id })).to.deep.include({ status: 'done' })
   })
 
   it('marks the job failed and says so when it cannot be queued', async () => {
