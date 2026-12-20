@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLib
 import { isHyloProEnabled } from 'config/featureFlags'
 import { UPDATE_GROUP_THEME } from 'store/actions/updateGroupTheme'
 import { IMPORT_GROUP_THEME_FROM_URL } from 'store/actions/importGroupThemeFromUrl'
+import { FETCH_AI_JOB } from 'store/actions/fetchAiJob'
 import { themes, defaultTheme } from '../../../themes'
 import { getMutedTextColor, hexToHslTriple, hslTripleToHex, presetToDraft, prepareThemeForSave, setRoleColor } from 'util/groupThemeEditor'
 import { act } from 'react-dom/test-utils'
@@ -167,8 +168,15 @@ describe('AppearanceTab group theme editor', () => {
     const importButton = () => screen.getByRole('button', { name: 'Import look' })
     const typeUrl = value => fireEvent.change(screen.getByLabelText('Start from a website'), { target: { value } })
 
+    // The mutation starts a background job; asking for the job then gives its result
+    const answerWithJob = finished => mockDispatch.mockImplementation(async action => {
+      if (action.type === IMPORT_GROUP_THEME_FROM_URL) return { type: action.type, payload: { data: { importGroupThemeFromUrl: { id: 'job-1', status: 'pending' } } } }
+      if (action.type === FETCH_AI_JOB) return { type: action.type, payload: { data: { aiJob: { id: 'job-1', ...finished } } } }
+      return { type: action.type, payload: {} }
+    })
+
     it('fills the draft from the suggestion without saving, and shows tokens and cost', async () => {
-      mockDispatch.mockResolvedValue({ type: IMPORT_GROUP_THEME_FROM_URL, payload: { data: { importGroupThemeFromUrl: imported } } })
+      answerWithJob({ status: 'done', result: imported })
       renderTab()
       expect(importButton()).toBeDisabled()
       expect(screen.getByTestId('group-theme-import-usage')).toHaveTextContent('Each import costs about $0.03')
@@ -176,11 +184,13 @@ describe('AppearanceTab group theme editor', () => {
       typeUrl('example.org')
       fireEvent.click(importButton())
 
-      await screen.findByText(/This import:/)
+      expect(await screen.findByRole('button', { name: 'Reading the site...' })).toBeDisabled()
+      await screen.findByText(/This import:/, {}, { timeout: 5000 })
       const action = mockDispatch.mock.calls[0][0]
       expect(action.type).toEqual(IMPORT_GROUP_THEME_FROM_URL)
       expect(action.graphql.variables).toEqual({ groupId: '42', url: 'https://example.org/' })
-      expect(mockDispatch).toHaveBeenCalledTimes(1)
+      expect(mockDispatch.mock.calls.map(([call]) => call.type)).toEqual([IMPORT_GROUP_THEME_FROM_URL, FETCH_AI_JOB])
+      expect(mockDispatch.mock.calls[1][0].graphql.variables).toEqual({ id: 'job-1' })
 
       expect(screen.getByLabelText(/Background/).value).toEqual('#f4f0e8')
       expect(previewStyle().textContent).toContain('--border-width: 1px !important')
@@ -195,14 +205,25 @@ describe('AppearanceTab group theme editor', () => {
     })
 
     it('shows the server error and leaves the draft alone', async () => {
-      mockDispatch.mockResolvedValue({ type: IMPORT_GROUP_THEME_FROM_URL, error: true, payload: new Error('Could not read a theme from that site') })
+      mockDispatch.mockResolvedValue({ type: IMPORT_GROUP_THEME_FROM_URL, error: true, payload: new Error('This group has imported a lot of themes in the last hour.') })
       renderTab()
       typeUrl('https://example.org')
       fireEvent.click(importButton())
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('Could not import a theme: Could not read a theme from that site')
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not import a theme: This group has imported a lot of themes in the last hour.')
       expect(previewStyle()).toBeNull()
       expect(screen.queryByText(/This import:/)).toBeNull()
+    })
+
+    it('shows why the background import failed, and leaves the draft alone', async () => {
+      answerWithJob({ status: 'failed', error: 'Could not read a theme from that site: The page could not be loaded (HTTP 404)', errorCode: 'AI_JOB_FAILED' })
+      renderTab()
+      typeUrl('https://example.org')
+      fireEvent.click(importButton())
+
+      expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toHaveTextContent('Could not import a theme: Could not read a theme from that site: The page could not be loaded (HTTP 404)')
+      expect(previewStyle()).toBeNull()
+      expect(importButton()).toBeEnabled()
     })
   })
 

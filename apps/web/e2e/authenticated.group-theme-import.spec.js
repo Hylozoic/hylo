@@ -1,12 +1,14 @@
 import { test, expect } from '@playwright/test'
+import { answerAiJobQuery, fulfillWithAiJob, isAiJobQuery } from './helpers/aiJobs.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 import { canSeedHyloPro, grantHyloPro, revokeHyloPro } from './helpers/hyloProGrant.js'
 
 /**
  * "Start from a website" in the group theme editor, in a real logged-in
- * session. The import mutation's response is stubbed, so no headless browser or
- * AI model runs: this checks that a suggestion fills the draft without saving
- * and that the token and cost meter shows what the server reported.
+ * session. The import mutation and the background job it starts are stubbed, so
+ * no headless browser or AI model runs: this checks that the page waits for the
+ * job, that its suggestion fills the draft without saving, and that the token
+ * and cost meter shows what the server reported.
  * Requires the E2E seed's Administrator role for the login user on e2e-public-group.
  */
 
@@ -46,14 +48,12 @@ test.describe('group theme import from a website', () => {
   test.afterAll(() => { if (canSeedHyloPro) revokeHyloPro(PRO_NOTE) })
 
   test('fills the draft and shows tokens and cost', async ({ page }) => {
+    // The import starts a background job; the first time the page asks, it is still running
     await page.route('**/noo/graphql', async route => {
       const body = route.request().postData() || ''
+      if (isAiJobQuery(route)) return answerAiJobQuery(route)
       if (!body.includes('ImportGroupThemeFromUrl')) return route.continue()
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: { importGroupThemeFromUrl: suggestion } })
-      })
+      await fulfillWithAiJob(route, 'importGroupThemeFromUrl', suggestion)
     })
 
     await page.goto(`/groups/${GROUP_SLUG}/settings/appearance`)
@@ -65,6 +65,7 @@ test.describe('group theme import from a website', () => {
 
     await page.getByLabel('Start from a website').fill('wikipedia.org')
     await page.getByRole('button', { name: 'Import look' }).click()
+    await expect(page.getByRole('button', { name: 'Reading the site...' })).toBeDisabled()
 
     await expect(page.getByTestId('group-theme-import-summary')).toContainText('Restrained and encyclopedic.', uiTimeout)
     await expect(meter).toContainText('This import: 5,586 input and 260 output tokens, about $0.028')

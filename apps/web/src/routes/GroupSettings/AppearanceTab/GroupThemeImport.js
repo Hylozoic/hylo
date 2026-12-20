@@ -1,8 +1,10 @@
 import React, { useState } from 'react'
-import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { Sparkles } from 'lucide-react'
+import AiJobSlowNotice from 'components/AiJobSlowNotice'
+import useAiJob from 'hooks/useAiJob'
 import importGroupThemeFromUrl from 'store/actions/importGroupThemeFromUrl'
+import { isAiJobCancelled } from 'util/aiJob'
 import { addImportUsage, formatUsd, normalizeImportUrl } from 'util/groupThemeEditor'
 
 // Measured on real imports with the default model (Claude Opus 5.5 at $4 / $20 per
@@ -18,9 +20,9 @@ const TYPICAL_IMPORT = { tokens: 6000, costUsd: 0.03 }
  */
 export default function GroupThemeImport ({ groupId, onImport, disabled = false }) {
   const { t } = useTranslation()
-  const dispatch = useDispatch()
+  // The import runs in the background on the server; this waits for it
+  const { run, pending: loading, slow } = useAiJob()
   const [url, setUrl] = useState('')
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [last, setLast] = useState(null)
   const [session, setSession] = useState({ count: 0, tokens: 0, costUsd: 0, costKnown: true })
@@ -30,20 +32,16 @@ export default function GroupThemeImport ({ groupId, onImport, disabled = false 
   const handleSubmit = async event => {
     event.preventDefault()
     if (!target || loading || disabled) return
-    setLoading(true)
     setError(null)
     try {
-      const response = await dispatch(importGroupThemeFromUrl(groupId, target))
-      if (response?.error) throw response.payload || new Error(t('Something went wrong. Please try again.'))
-      const result = response?.payload?.data?.importGroupThemeFromUrl
+      const result = await run(importGroupThemeFromUrl(groupId, target), 'importGroupThemeFromUrl')
       if (!result?.roles) throw new Error(t('Something went wrong. Please try again.'))
       onImport(result)
       setLast(result)
       if (result.usage) setSession(current => addImportUsage(current, result.usage))
     } catch (err) {
+      if (isAiJobCancelled(err)) return
       setError(t('Could not import a theme: {{message}}', { message: err?.message || String(err) }))
-    } finally {
-      setLoading(false)
     }
   }
 
@@ -81,7 +79,8 @@ export default function GroupThemeImport ({ groupId, onImport, disabled = false 
           {loading ? t('Reading the site...') : t('Import look')}
         </button>
       </form>
-      {loading && <p className='text-xs text-foreground/60 mt-2' role='status'>{t('This usually takes 10 to 20 seconds.')}</p>}
+      {loading && !slow && <p className='text-xs text-foreground/60 mt-2' role='status'>{t('This usually takes 10 to 20 seconds.')}</p>}
+      {loading && slow && <AiJobSlowNotice className='mt-2' />}
       {error && <p className='text-xs text-destructive mt-2' role='alert'>{error}</p>}
       {last && !loading && !error && (
         <p className='text-xs text-foreground/70 mt-2' data-testid='group-theme-import-summary'>
