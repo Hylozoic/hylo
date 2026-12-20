@@ -100,8 +100,9 @@ type Query {
   activity(id: ID): Activity
 
   # A Hylo Pro AI job the current user started (see AiJob), or null once it is
-  # older than an hour, or for anyone else. The web asks every few seconds until
-  # its status is done or failed.
+  # older than an hour, or for anyone else. The finished job is also pushed to its
+  # owner's socket as an aiJobUpdated event; the web asks with this query as a
+  # fallback (see lib/aiJobs.js).
   aiJob(id: ID!): AiJob
 
   # The Group Assistant (Axl) for a group's stewards: { hasPro, configured, settings, spaces: [{ id, name, isGroup }],

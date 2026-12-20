@@ -16,12 +16,16 @@ import { askGroupAssistant, fetchGroupAssistant, markGroupAssistantDraftPosted, 
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import getMe from 'store/selectors/getMe'
 import useProFeature from 'hooks/useProFeature'
-import { AI_JOB_GIVE_UP_MS, AI_JOB_POLL_MS, isAiJobCancelled, waitForAiJob } from 'util/aiJob'
+import { getSocket } from 'client/websockets.js'
+import { AI_JOB_EVENT, AI_JOB_GIVE_UP_MS, isAiJobCancelled, waitForAiJob } from 'util/aiJob'
 import { runGraphql } from 'util/graphql'
 import AssistantMessage from './AssistantMessage'
 import AxlAvatar from './AxlAvatar'
 import AxlTyping from './AxlTyping'
 import { draftAsHtml, stewardNamesLine } from './util'
+
+// How often to load the thread again while it has an answer this page is not waiting for
+export const THREAD_RELOAD_MS = 5000
 
 /**
  * The Group Assistant: a private thread between a group's stewards and Axl,
@@ -83,20 +87,29 @@ export default function GroupAssistant () {
   }, [messages.length, sending])
 
   // An answer another steward asked for, or one asked for before this visit, is still being written:
-  // load the thread again every few seconds until it is in (the server says when one has stopped)
+  // load the thread again until it is in (the server says when one has stopped). An answer this
+  // steward asked for before this visit is pushed to them when it is done, so load it then; one
+  // another steward asked for is pushed only to them, so also load every THREAD_RELOAD_MS
   const answerPending = messages.some(message => message.status === 'pending')
   const waitingForThread = answerPending && !sending
   useEffect(() => {
     if (!waitingForThread || !groupId) return
     const started = Date.now()
+    const reload = () => runGraphql(dispatch, fetchGroupAssistant(groupId), 'groupAssistant')
+      .then(result => { if (result?.messages) setMessages(result.messages) })
+      // Try again next time
+      .catch(() => {})
     const timer = setInterval(() => {
       if (Date.now() - started > AI_JOB_GIVE_UP_MS) return clearInterval(timer)
-      runGraphql(dispatch, fetchGroupAssistant(groupId), 'groupAssistant')
-        .then(result => { if (result?.messages) setMessages(result.messages) })
-        // Try again next time
-        .catch(() => {})
-    }, AI_JOB_POLL_MS)
-    return () => clearInterval(timer)
+      reload()
+    }, THREAD_RELOAD_MS)
+    const socket = getSocket()
+    const onJobUpdated = job => { if (job?.status === 'done' || job?.status === 'failed') reload() }
+    socket.on(AI_JOB_EVENT, onJobUpdated)
+    return () => {
+      clearInterval(timer)
+      socket.off(AI_JOB_EVENT, onJobUpdated)
+    }
   }, [dispatch, groupId, waitingForThread])
 
   const send = useCallback(async text => {

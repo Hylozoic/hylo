@@ -3,6 +3,7 @@ import { graphql, HttpResponse } from 'msw'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
 import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import AiJobSlowNotice from 'components/AiJobSlowNotice'
+import { withFakeSocket } from 'util/testing/fakeSocket'
 import useAiJob from './useAiJob'
 
 const startThing = {
@@ -27,7 +28,41 @@ function Probe ({ options }) {
 }
 
 describe('useAiJob', () => {
-  it('starts the job, shows it working, and gives back the result when it is done', async () => {
+  const getFakeSocket = withFakeSocket()
+
+  it('gives back the result as soon as the server pushes the finished job', async () => {
+    let asked = 0
+    mockGraphqlServer.use(
+      graphql.mutation('StartThing', () => HttpResponse.json({ data: { startThing: { id: 'job-3', status: 'pending' } } })),
+      graphql.query('FetchAiJob', ({ variables }) => {
+        asked += 1
+        return HttpResponse.json({ data: { aiJob: { id: variables.id, status: 'running', result: null, error: null, errorCode: null, kind: 'x' } } })
+      })
+    )
+    // No fallback check would come within the test's time
+    render(<Probe options={{ pollMs: 60 * 1000 }} />)
+    fireEvent.click(screen.getByText('Go'))
+    await waitFor(() => expect(asked).toBe(1))
+    getFakeSocket().emit('aiJobUpdated', { id: 'job-3', status: 'done', result: { text: 'Pushed' }, error: null, errorCode: null, kind: 'x' })
+    await waitFor(() => expect(screen.getByTestId('outcome')).toHaveTextContent('result: Pushed'))
+    expect(screen.queryByText('working')).not.toBeInTheDocument()
+    expect(asked).toBe(1)
+    expect(getFakeSocket().listenerCount('aiJobUpdated')).toBe(0)
+  })
+
+  it('stops listening when the component goes away', async () => {
+    mockGraphqlServer.use(
+      graphql.mutation('StartThing', () => HttpResponse.json({ data: { startThing: { id: 'job-4', status: 'pending' } } })),
+      graphql.query('FetchAiJob', ({ variables }) => HttpResponse.json({ data: { aiJob: { id: variables.id, status: 'running', result: null, error: null, errorCode: null, kind: 'x' } } }))
+    )
+    const { unmount } = render(<Probe options={{ pollMs: 60 * 1000 }} />)
+    fireEvent.click(screen.getByText('Go'))
+    await waitFor(() => expect(getFakeSocket().listenerCount('aiJobUpdated')).toBe(1))
+    unmount()
+    await waitFor(() => expect(getFakeSocket().listenerCount('aiJobUpdated')).toBe(0))
+  })
+
+  it('falls back to asking, and gives back the result when it is done', async () => {
     let asked = 0
     mockGraphqlServer.use(
       graphql.mutation('StartThing', () => HttpResponse.json({ data: { startThing: { id: 'job-1', status: 'pending' } } })),
