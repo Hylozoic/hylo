@@ -1,8 +1,10 @@
 import React from 'react'
 import { graphql, HttpResponse } from 'msw'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
+import { act } from 'react-dom/test-utils'
 import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
-import GroupAssistant from './GroupAssistant'
+import { withFakeSocket } from 'util/testing/fakeSocket'
+import GroupAssistant, { THREAD_RELOAD_MS } from './GroupAssistant'
 
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
@@ -47,6 +49,7 @@ function serve ({ thread = [], ask, jobs }) {
       return HttpResponse.json({ data: { aiJob: next } })
     })
   )
+  return { asked: () => asked }
 }
 
 const ask = async text => {
@@ -55,19 +58,24 @@ const ask = async text => {
 }
 
 describe('GroupAssistant', () => {
-  it('shows Axl writing while the job runs, then its answer', async () => {
-    serve({
+  const getFakeSocket = withFakeSocket()
+
+  it('shows Axl writing while the job runs, then its answer as soon as it is pushed', async () => {
+    const server = serve({
       ask: () => HttpResponse.json({ data: { askGroupAssistant: { messages: [steward, pendingAnswer], job: job('pending') } } }),
-      jobs: [job('running'), job('done', { result: { message: answer, usage: { estimatedCostUsd: 0.03 } } })]
+      jobs: [job('running')]
     })
     render(<GroupAssistant />)
     await ask('Help me with a conflict')
 
     expect(await screen.findByTestId('assistant-typing')).toBeInTheDocument()
-    expect(await screen.findByText('Both people are making points in good faith.', {}, { timeout: 8000 })).toBeInTheDocument()
+    await waitFor(() => expect(server.asked()).toBe(1))
+    act(() => getFakeSocket().emit('aiJobUpdated', job('done', { result: { message: answer, usage: { estimatedCostUsd: 0.03 } } })))
+    expect(await screen.findByText('Both people are making points in good faith.')).toBeInTheDocument()
     expect(screen.queryByTestId('assistant-typing')).not.toBeInTheDocument()
     expect(screen.getByTestId('assistant-usage')).toHaveTextContent('$0.03')
-  }, 15000)
+    expect(server.asked()).toBe(1)
+  })
 
   it('says the answer failed and keeps the steward message when the job fails', async () => {
     serve({
@@ -97,7 +105,7 @@ describe('GroupAssistant', () => {
     expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('What needs me?')
   })
 
-  it('keeps checking the thread for an answer that was still being written when the page opened', async () => {
+  const serveThreadAnsweredOnSecondLoad = () => {
     let loads = 0
     mockGraphqlServer.use(
       graphql.query('GroupAssistant', () => {
@@ -105,10 +113,30 @@ describe('GroupAssistant', () => {
         return HttpResponse.json({ data: { groupAssistant: assistant(loads < 2 ? [steward, pendingAnswer] : [steward, answer]) } })
       })
     )
+    return { loads: () => loads }
+  }
+
+  it('keeps checking the thread for an answer that was still being written when the page opened', async () => {
+    serveThreadAnsweredOnSecondLoad()
     render(<GroupAssistant />)
 
     expect(await screen.findByTestId('assistant-typing')).toBeInTheDocument()
-    expect(await screen.findByText('Both people are making points in good faith.', {}, { timeout: 8000 })).toBeInTheDocument()
+    expect(await screen.findByText('Both people are making points in good faith.', {}, { timeout: THREAD_RELOAD_MS + 5000 })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByTestId('assistant-typing')).not.toBeInTheDocument())
-  }, 15000)
+  }, THREAD_RELOAD_MS + 10000)
+
+  it('loads the thread again at once when one of this steward\'s jobs is pushed as finished', async () => {
+    const server = serveThreadAnsweredOnSecondLoad()
+    render(<GroupAssistant />)
+
+    expect(await screen.findByTestId('assistant-typing')).toBeInTheDocument()
+    await waitFor(() => expect(getFakeSocket().listenerCount('aiJobUpdated')).toBe(1))
+    // Still running: nothing to load yet
+    act(() => getFakeSocket().emit('aiJobUpdated', job('running')))
+    expect(server.loads()).toBe(1)
+    act(() => getFakeSocket().emit('aiJobUpdated', job('done', { result: { message: answer } })))
+    expect(await screen.findByText('Both people are making points in good faith.')).toBeInTheDocument()
+    expect(server.loads()).toBe(2)
+    await waitFor(() => expect(getFakeSocket().listenerCount('aiJobUpdated')).toBe(0))
+  })
 })
