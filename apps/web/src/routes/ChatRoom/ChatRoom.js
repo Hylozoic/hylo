@@ -37,7 +37,6 @@ import fetchForGroup from 'store/actions/fetchForGroup'
 import fetchGroupViews from 'store/actions/fetchGroupViews'
 import fetchPosts from 'store/actions/fetchPosts'
 import ChatCatchUp from 'routes/GroupAssistant/ChatCatchUp'
-import { GROUP_ASSISTANT, hasFeature } from 'config/featureFlags'
 import fetchViewPinnedPosts from 'store/actions/fetchViewPinnedPosts'
 import updateGroupViewUser from 'store/actions/updateGroupViewUser'
 import { FETCH_POSTS, RESP_MANAGE_CONTENT } from 'store/constants'
@@ -839,7 +838,7 @@ export default function ChatRoom (props) {
 
   const { setHeaderDetails } = useViewHeader()
   // "Catch me up": only when the stewards let the Group Assistant summarise this chat
-  const canCatchUp = hasFeature(GROUP_ASSISTANT) && !!group?.assistantForMe?.summarize
+  const canCatchUp = !!group?.assistantForMe?.summarize
   const catchUpSinceId = chatView?.lastReadPostId
   useEffect(() => {
     setHeaderDetails({
