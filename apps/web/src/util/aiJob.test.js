@@ -146,6 +146,14 @@ describe('waitForAiJob, falling back to asking', () => {
     expect(error.code).toBe('AI_JOB_TIMEOUT')
   })
 
+  it('still says it is slow when one check outlasts both limits', async () => {
+    const dispatch = jest.fn(() => new Promise(resolve => setTimeout(() => resolve({ payload: { data: { aiJob: running } } }), 100)))
+    const onSlow = jest.fn()
+    const error = await waitForAiJob(dispatch, { id: 'j1', status: 'pending' }, { t, socket, onSlow, pollMs: 5, slowMs: 20, giveUpMs: 60 }).catch(err => err)
+    expect(onSlow).toHaveBeenCalledTimes(1)
+    expect(error.code).toBe('AI_JOB_TIMEOUT')
+  })
+
   it('stops when cancelled', async () => {
     const dispatch = fakeDispatch([{ id: 'j1', status: 'running' }])
     let cancelled = false

@@ -92,11 +92,12 @@ export async function waitForAiJob (dispatch, job, {
       if (!current) throw jobError(t('This request expired before it finished. Please try again.'), 'AI_JOB_EXPIRED')
 
       const elapsed = Date.now() - started
-      if (elapsed >= giveUpMs) throw jobError(t('This is taking too long. Please try again later.'), 'AI_JOB_TIMEOUT')
+      // Said before giving up, so a slow check that passes both still says it once
       if (!warned && elapsed >= slowMs) {
         warned = true
         if (onSlow) onSlow()
       }
+      if (elapsed >= giveUpMs) throw jobError(t('This is taking too long. Please try again later.'), 'AI_JOB_TIMEOUT')
 
       if (askNow) {
         askNow = false
