@@ -2,6 +2,7 @@ const nock = require('nock')
 const Module = require('module')
 const root = require('root-path')
 require(root('test/setup'))
+const { normalizeLocaleToFull } = require(root('lib/localeHelpers'))
 
 describe('Email', function () {
   describe('reply address', () => {
@@ -111,6 +112,40 @@ describe('Email', function () {
 
       expect(await RealEmail.sendSimpleEmail('someone@example.com', 'tem_x', {})).to.deep.equal({ success: true })
       expect(scope.isDone()).to.equal(true)
+    })
+
+    it('sends task notifications with the Task Notification template', async () => {
+      let body
+      const scope = nock('https://api.sendwithus.com')
+        .post(/.*/, b => { body = b; return true })
+        .reply(200, { success: true })
+      const RealEmail = loadEmailWithRealClient('test_dummy')
+      process.env.NODE_ENV = 'development'
+      delete process.env.DISABLE_EMAIL_SENDING
+
+      const data = {
+        email_settings_url: 'https://www.hylo.com/my/notifications',
+        group_name: 'Gardeners',
+        message: 'Joe assigned you to "Mend the fence"',
+        subject: 'Joe assigned you to "Mend the fence"',
+        task_title: 'Mend the fence',
+        task_url: 'https://www.hylo.com/groups/gardeners/post/1'
+      }
+      const result = await RealEmail.sendTaskNotification({
+        email: 'someone@example.com',
+        locale: 'es',
+        sender: { address: 'reply@example.com', reply_to: 'reply@example.com', name: 'Joe (via Hylo)' },
+        data
+      })
+
+      expect(result).to.deep.equal({ success: true })
+      expect(scope.isDone()).to.equal(true)
+      expect(body.email_id).to.equal('tem_kbQqxKxXh6pJwCFTMjHfym46')
+      expect(body.recipient).to.deep.equal({ address: 'someone@example.com' })
+      expect(body.email_data).to.deep.equal(data)
+      expect(body.locale).to.equal(normalizeLocaleToFull('es'))
+      expect(body.sender.name).to.equal('Joe (via Hylo)')
+      expect(body.sender.reply_to).to.equal('reply@example.com')
     })
   })
 })

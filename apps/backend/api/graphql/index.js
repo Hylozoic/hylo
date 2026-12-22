@@ -101,7 +101,7 @@ export const yoga = createYoga({
     touchLastActiveAt(req)
 
     // Daily visit record for analytics; not awaited and never fails the request
-    if (req.session.userId && !req.api_client) {
+    if (req.session.userId && !req.api_client && !req.api_key) {
       recordActivityDay(bookshelf.knex, {
         userId: req.session.userId,
         groupSlug: parseGroupSlug(req.headers['x-hylo-group-slug']),

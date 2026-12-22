@@ -25,6 +25,33 @@ export function parseAcceptedPostTypes (value) {
 }
 
 /**
+ * Drops project from a brand-new group's accepted types. Existing groups keep it
+ * through lockProjectPostType.
+ * @param {string[]|string|null|undefined} acceptedPostTypes
+ * @returns {string[]|string|null|undefined}
+ */
+export function withoutNewProjectType (acceptedPostTypes) {
+  const types = parseAcceptedPostTypes(acceptedPostTypes)
+  if (types == null) return acceptedPostTypes
+  return types.filter(type => type !== Post.Type.PROJECT)
+}
+
+/**
+ * Keeps project on an update only when this group already accepts it.
+ * A null list accepts every type, so those groups can keep project.
+ * @param {*} existingAccepted - Stored accepted_post_types
+ * @param {string[]|string|null|undefined} nextAccepted - The list being saved
+ * @returns {string[]|string|null|undefined}
+ */
+export function lockProjectPostType (existingAccepted, nextAccepted) {
+  const next = parseAcceptedPostTypes(nextAccepted)
+  if (next == null) return nextAccepted
+  if (!next.includes(Post.Type.PROJECT)) return next
+  if (groupAcceptsPostType(existingAccepted, Post.Type.PROJECT)) return next
+  return next.filter(type => type !== Post.Type.PROJECT)
+}
+
+/**
  * Whether a group's accepted_post_types allow this post type.
  * null = all types. [] = none of the restricted types.
  * Types outside the steward-configured set (chat, action, submission) are always allowed.
@@ -107,7 +134,7 @@ export async function assertGroupsAcceptPostType (groupIds, postType) {
 }
 
 export default function validatePostData (userId, data, { skipMembershipCheck = false } = {}) {
-  const allowedTypes = [Post.Type.ACTION, Post.Type.CHAT, Post.Type.REQUEST, Post.Type.OFFER, Post.Type.DISCUSSION, Post.Type.PROJECT, Post.Type.EVENT, Post.Type.RESOURCE, Post.Type.PROPOSAL, Post.Type.SUBMISSION]
+  const allowedTypes = [Post.Type.ACTION, Post.Type.CHAT, Post.Type.REQUEST, Post.Type.OFFER, Post.Type.DISCUSSION, Post.Type.PROJECT, Post.Type.EVENT, Post.Type.RESOURCE, Post.Type.PROPOSAL, Post.Type.SUBMISSION, Post.Type.TASK]
   if (data.type && !includes(allowedTypes, data.type)) {
     throw new GraphQLError('not a valid type')
   }

@@ -17,6 +17,7 @@ import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
 import { track } from '../../lib/analytics/track'
 import { AnalyticsEvents, LocationHelpers, POST_TYPE_TO_TYPED_VIEW } from '@hylo/shared'
 import HasSettings from './mixins/HasSettings'
+import { lockProjectPostType, withoutNewProjectType } from './post/validatePostData'
 import findOrCreateThread from './post/findOrCreateThread'
 import { finishQueuedChatSpaceConversion } from './space/convertChatSpaceToDiscussion'
 import { groupFilter } from '../graphql/filters'
@@ -1085,6 +1086,10 @@ module.exports = bookshelf.Model.extend(merge({
 
     const attributes = mapValues(pick(changes, whitelist), (v, k) => trimAttrs.includes(k) ? trim(v) : v)
     const saneAttrs = clone(attributes)
+    // Project can stay on, or be turned off, but a group that does not already accept it cannot add it
+    if (Object.prototype.hasOwnProperty.call(saneAttrs, 'accepted_post_types')) {
+      saneAttrs.accepted_post_types = lockProjectPostType(this.get('accepted_post_types'), saneAttrs.accepted_post_types)
+    }
     const wasAutoAdd = this.get('type') === 'space' && !!this.getSetting('auto_add_members')
     const hadMurmurationsProfile = this.hasMurmurationsProfile()
 
@@ -1534,6 +1539,11 @@ module.exports = bookshelf.Model.extend(merge({
     // Convert the GeoJSON boundary into the geometry column's format
     if (!isEmpty(data.geo_shape)) {
       attrs.geo_shape = Group.geoShapeFromGeoJSON(data.geo_shape)
+    }
+
+    // New groups do not get the project post type, even if the client sends it
+    if (attrs.accepted_post_types != null) {
+      attrs.accepted_post_types = withoutNewProjectType(attrs.accepted_post_types)
     }
 
     // XXX: for now groups by default cannot post to public on production
@@ -2115,6 +2125,51 @@ module.exports = bookshelf.Model.extend(merge({
       },
       multiple: true
     }).query()
+  },
+
+  /**
+   * Ids of the groups in the Commons: the one definition used for making a post
+   * public (setupPostAttrs), the Commons listing and search. A group is in the
+   * Commons when allow_in_public is set, and a group's presence in the Commons is
+   * transitive to its spaces: a space is in the Commons when its parent group is.
+   * The web uses the same rule (isInCommons in @hylo/shared).
+   */
+  selectIdsInCommons () {
+    const commonsIds = bookshelf.knex('groups').select('id').where({ active: true, allow_in_public: true })
+    return bookshelf.knex('groups').select('groups.id').where('groups.active', true).where(q => {
+      q.whereIn('groups.id', commonsIds)
+        .orWhere(q2 => q2.where('groups.type', 'space').whereIn('groups.parent_id', commonsIds))
+    })
+  },
+
+  /**
+   * Ids of hidden groups and spaces, and of spaces whose parent group is hidden.
+   * A post in any of them can't be made public (setupPostAttrs) and isn't listed
+   * in the Commons.
+   */
+  selectHiddenIds () {
+    const hiddenIds = bookshelf.knex('groups').select('id').where('visibility', Group.Visibility.HIDDEN)
+    return bookshelf.knex('groups').select('groups.id').where(q => {
+      q.whereIn('groups.id', hiddenIds)
+        .orWhere(q2 => q2.where('groups.type', 'space').whereIn('groups.parent_id', hiddenIds))
+    })
+  },
+
+  /**
+   * Ids of the posts listed in the Commons: public posts in at least one group in
+   * the Commons. A post made public anywhere else can be opened by anyone with its
+   * link, but isn't listed in the Commons. A post in a hidden group or space is
+   * never listed, even one made public before that rule existed.
+   */
+  selectPublicPostIdsInCommons () {
+    return bookshelf.knex('groups_posts')
+      .select('groups_posts.post_id')
+      .join('posts', 'posts.id', 'groups_posts.post_id')
+      .where('posts.is_public', true)
+      .whereIn('groups_posts.group_id', Group.selectIdsInCommons())
+      .whereNotIn('groups_posts.post_id', bookshelf.knex('groups_posts')
+        .select('post_id')
+        .whereIn('group_id', Group.selectHiddenIds()))
   },
 
   /**

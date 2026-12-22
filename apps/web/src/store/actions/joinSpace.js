@@ -29,6 +29,7 @@ export default function joinSpace (spaceId, accessCode, invitationToken) {
             avatarUrl
             acceptedPostTypes
             allowInPublic
+            visibility
           }
           person {
             id

@@ -304,6 +304,7 @@ module.exports = bookshelf.Model.extend(merge({
   },
 
   deactivate: async function (sessionId) {
+    await ApiKey.revokeAllForUser(this.id)
     Queue.classMethod('User', 'clearSessionsFor', { userId: this.id, sessionId })
     return this.save({ active: false })
   },
@@ -331,6 +332,7 @@ module.exports = bookshelf.Model.extend(merge({
     */
 
     await this.deleteUserMedia()
+    await ApiKey.revokeAllForUser(this.id)
     Queue.classMethod('User', 'clearSessionsFor', { userId: this.id, sessionId })
     // TODO RESP: will need to add responsibilies, roles, etc to here, where they are missing (some roles are already handled)
     const query = `

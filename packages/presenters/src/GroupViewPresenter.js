@@ -80,6 +80,13 @@ export const COMMON_VIEWS = {
     postTypes: ['project'],
     defaultSortBy: 'created'
   },
+  tasks: {
+    name: 'Tasks',
+    iconName: 'Layers',
+    defaultViewMode: 'kanban',
+    postTypes: ['task'],
+    defaultSortBy: 'created'
+  },
   'requests-and-offers': {
     name: 'Requests & Offers',
     iconName: 'Request',
@@ -138,6 +145,7 @@ const VIEW_TYPE_TO_LUCIDE_ICON = {
   moderation: 'ShieldCheck',
   page: 'FileText',
   projects: 'Layers',
+  tasks: 'SquareKanban',
   proposals: 'Vote',
   resources: 'PackageOpen',
   'requests-and-offers': 'Heart',
@@ -322,8 +330,9 @@ export const MY_CONTEXT_VIEWS = (profileUrl) => [
   { type: 'locale', context: 'my', icon: 'Languages', name: 'view-my-locale', id: 'view-my-locale', order: 20 },
   { type: 'blocked-users', context: 'my', icon: 'UserX', name: 'view-my-blocked-users', id: 'view-my-blocked-users', order: 21 },
   { type: 'saved-searches', context: 'my', icon: 'Search', name: 'view-my-saved-searches', id: 'view-my-saved-searches', order: 22 },
-  { type: 'account', context: 'my', icon: 'Shield', name: 'view-my-account', id: 'view-my-account', order: 23 },
-  { type: 'logout', name: 'view-my-logout', icon: 'LogOut', id: 'view-my-logout', order: 24 }
+  { type: 'link', name: 'view-my-authorized-apps', link: '/my/authorized-apps', icon: 'KeyRound', id: 'view-my-authorized-apps', order: 23 },
+  { type: 'account', context: 'my', icon: 'Shield', name: 'view-my-account', id: 'view-my-account', order: 24 },
+  { type: 'logout', name: 'view-my-logout', icon: 'LogOut', id: 'view-my-logout', order: 25 }
 ]
 
 /**
@@ -339,11 +348,19 @@ export const MANAGEMENT_CONTEXT_VIEWS = [
   { type: 'link', name: 'view-management-disputes-refunds', link: '/management/paid-content/stripe-analytics', icon: 'Scale', id: 'view-management-disputes-refunds', order: 6 }
 ]
 
-/** Returns static menu views for My Home, Public, or Management contexts. */
-export function getStaticMenuViews ({ isPublicContext, isMyContext, isManagementContext, profileUrl }) {
+/** Static menu views for the Developer portal. */
+export const DEVELOPER_CONTEXT_VIEWS = [
+  { type: 'link', name: 'view-developer-api-keys', link: '/developer/keys', icon: 'KeyRound', id: 'view-developer-api-keys', order: 1 },
+  { type: 'link', name: 'view-developer-oauth-apps', link: '/developer/apps', icon: 'AppWindow', id: 'view-developer-oauth-apps', order: 2 },
+  { type: 'link', name: 'view-developer-docs', link: '/developer/docs', icon: 'BookOpen', id: 'view-developer-docs', order: 3 }
+]
+
+/** Returns static menu views for My Home, Public, Management, or Developer contexts. */
+export function getStaticMenuViews ({ isPublicContext, isMyContext, isManagementContext, isDeveloperContext, profileUrl }) {
   if (isPublicContext) return PUBLIC_CONTEXT_VIEWS
   if (isMyContext) return MY_CONTEXT_VIEWS(profileUrl)
   if (isManagementContext) return MANAGEMENT_CONTEXT_VIEWS
+  if (isDeveloperContext) return DEVELOPER_CONTEXT_VIEWS
   return null
 }
 

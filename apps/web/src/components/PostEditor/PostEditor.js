@@ -4,7 +4,7 @@ import useTour from 'tours/useTour'
 import { POST_EDITOR_TOUR_ID, postEditorTourSteps } from 'tours/postEditorTour'
 import { debounce, get, isEqual, isEmpty, uniqBy, uniqueId } from 'lodash/fp'
 import { TriangleAlert, X } from 'lucide-react'
-import { DateTimeHelpers } from '@hylo/shared'
+import { DateTimeHelpers, publicPostBlocker } from '@hylo/shared'
 import { getLocaleFromLocalStorage } from 'util/locale'
 import React, { useCallback, useMemo, useRef, useEffect, useState, forwardRef, useImperativeHandle } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
@@ -96,12 +96,13 @@ import {
   getLinkPreview,
   getPostEditorDestinationGroups
 } from './PostEditor.store'
-import { MAX_POST_TOPICS } from 'util/constants'
+import { MAX_POST_TITLE_LENGTH, MAX_POST_TOPICS } from 'util/constants'
 import generateTempID from 'util/generateTempId'
 import { setQuerystringParam } from '@hylo/navigation'
 import { isMeetingUrl, sanitizeURL } from 'util/url'
 import isPlayableVideoUrl from 'util/isPlayableVideoUrl'
 import ActionsBar from './ActionsBar'
+import TaskColumnSelectors from './TaskColumnSelectors'
 import insertTextAtSelection from 'util/insertTextAtSelection'
 import HyloHTML from 'components/HyloHTML'
 import useDraft, { hasDraftContent, hasPostDraftPayloadContent } from 'hooks/useDraft'
@@ -154,7 +155,7 @@ function sameGroupId (a, b) {
 }
 
 const emojiOptions = ['', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟', '✅✅', '👍', '👎', '⁉️', '‼️', '❓', '❗', '🚫', '➡️', '🛑', '✅', '🛑🛑', '🌈', '🔴', '🔵', '🟤', '🟣', '🟢', '🟡', '🟠', '⚫', '⚪', '🤷🤷', '📆', '🤔', '❤️', '👏', '🎉', '🔥', '🤣', '😢', '😡', '🤷', '💃🕺', '⛔', '🙏', '👀', '🙌', '💯', '🔗', '🚀', '💃', '🕺', '🫶💯']
-const MAX_TITLE_LENGTH = 80
+const MAX_TITLE_LENGTH = MAX_POST_TITLE_LENGTH
 
 const getGroupNameForId = ormCreateSelector(
   orm,
@@ -184,6 +185,8 @@ const getMyAdminGroups = createSelector(
  * @param {Function} props.onCancel - Callback when cancel is clicked
  * @param {Function} props.onSave - Callback when save is clicked
  * @param {Function} props.afterSave - Callback after post is successfully saved
+ * @param {Function} props.onCarriedContentDeclined - Called when a saved draft is loaded in place of
+ *   text brought along in location.state (newPostTitle / newPostDetails)
  * @param {string} props.selectedLocation - Pre-selected location if any
  */
 
@@ -198,6 +201,7 @@ function PostEditorInner ({
   onCancel,
   onSave,
   afterSave,
+  onCarriedContentDeclined,
   selectedLocation,
   draftId
 }, ref) {
@@ -275,6 +279,17 @@ function PostEditorInner ({
   const viewId = getQuerystringParam('viewId', urlLocation)
 
   const postType = getQuerystringParam('newPostType', urlLocation)
+  // A new task's column, when the editor was opened from a board column (newTaskStatusId in the URL)
+  const newTaskStatusId = getQuerystringParam('newTaskStatusId', urlLocation)
+  // A new post's title brought along from elsewhere (the text typed in a board column's "Add task"),
+  // and its details when that text was too long for a title (HTML)
+  const carriedTitle = !editing && typeof urlLocation?.state?.newPostTitle === 'string' ? urlLocation.state.newPostTitle : ''
+  const carriedDetails = !editing && typeof urlLocation?.state?.newPostDetails === 'string' ? urlLocation.state.newPostDetails : ''
+  const hasCarriedContent = !!(carriedTitle || carriedDetails)
+  const onCarriedContentDeclinedRef = useRef(onCarriedContentDeclined)
+  onCarriedContentDeclinedRef.current = onCarriedContentDeclined
+  // A new task's starting column on each board: { [groupId]: taskStatusId }, filled in by TaskColumnSelectors
+  const [taskColumnChoices, setTaskColumnChoices] = useState({})
   const eventDateParam = getQuerystringParam('eventDate', urlLocation)
   // Prefer explicit newPostType (if still allowed), else top dropdown option (POST_TYPES order)
   const createPostType = (() => {
@@ -425,6 +440,8 @@ function PostEditorInner ({
       type: createPostType,
       votingMethod: VOTING_METHOD_SINGLE,
       ...(inputPost || {}),
+      ...(!inputPost && carriedTitle ? { title: carriedTitle } : {}),
+      ...(!inputPost && carriedDetails ? { details: carriedDetails } : {}),
       // The chat room loads its posts without their groups. A chat only lives in its
       // room's group, which the route gives us, so use that (as the inline chat edit does)
       ...(editing && inputPost?.type === 'chat' && isEmpty(inputPost.groups) && currentGroup ? { groups: [currentGroup] } : {}),
@@ -434,7 +451,7 @@ function PostEditorInner ({
       startTime: typeof inputPost?.startTime === 'string' ? new Date(inputPost.startTime) : (inputPost?.startTime || prefilledEventTimes.startTime),
       endTime: typeof inputPost?.endTime === 'string' ? new Date(inputPost.endTime) : (inputPost?.endTime || prefilledEventTimes.endTime)
     }
-  }, [inputPost?.id, inputPost?.location, inputPost?.locationId, inputPost?.linkPreview?.id, inputPost?.linkPreviewFeatured, createPostType, currentGroup, topic, context, editing, eventDateParam, inputPost?.startTime, inputPost?.endTime, currentTrack?.actionDescriptor, selectedLocation, t])
+  }, [inputPost?.id, inputPost?.location, inputPost?.locationId, inputPost?.linkPreview?.id, inputPost?.linkPreviewFeatured, createPostType, currentGroup, topic, context, editing, eventDateParam, inputPost?.startTime, inputPost?.endTime, currentTrack?.actionDescriptor, selectedLocation, carriedTitle, carriedDetails, t])
 
   const [currentPost, setCurrentPostState] = useState(initialPost)
   const [editorInitialContent, setEditorInitialContent] = useState(initialPost.details || '')
@@ -565,6 +582,19 @@ function PostEditorInner ({
       return
     }
 
+    // Carried text starts the post, unless a draft of a new post of this type was saved: the draft
+    // is loaded instead, and the page the text came from is told (onCarriedContentDeclined), so it
+    // can keep the text (a board column puts it back in its "Add task")
+    if (!editing && hasCarriedContent && !sessionDraft) {
+      if (serverDraft && hasPostDraftPayloadContent(serverDraft)) {
+        onCarriedContentDeclinedRef.current?.()
+        applyPostToEditor(mergeDraftIntoPost({ ...initialPost, title: '', details: '' }, serverDraft, groupOptions))
+        return
+      }
+      applyPostToEditor(initialPost)
+      return
+    }
+
     let mergedPost = mergeDraftIntoPost(initialPost, sessionDraft || serverDraft, groupOptions)
     // Chat edits only restore the body. Type and the other post fields stay as saved.
     if (editing && initialPost.type === 'chat') {
@@ -578,7 +608,7 @@ function PostEditorInner ({
       }
     }
     applyPostToEditor(mergedPost)
-  }, [applyPostToEditor, createPostType, draftContextKey, editing, serverDraftLoaded, groupOptions, initialPost, loadDraftJSON])
+  }, [applyPostToEditor, hasCarriedContent, createPostType, draftContextKey, editing, serverDraftLoaded, groupOptions, initialPost, loadDraftJSON])
 
   useEffect(() => {
     if (editing || !currentGroup?.id) return
@@ -656,6 +686,15 @@ function PostEditorInner ({
       g && currentPost.groups.some((g2) => g2 && sameGroupId(g.id, g2.id))
     )
   }, [currentPost?.groups, groupOptions])
+
+  // A post can be public only when one of its groups is in The Commons (a space is in the Commons
+  // when its parent group is) and none is hidden or a space of a hidden group: the same rule as the
+  // backend, which drops isPublic otherwise. Null when it can be public, else the reason
+  const publicBlocker = useMemo(() => publicPostBlocker(selectedGroups, g => {
+    const parentId = g.parentId || g.parentGroup?.id
+    if (!isSpaceGroup(g) || !parentId) return null
+    return groupOptions.find(p => p && sameGroupId(p.id, parentId)) || g.parentGroup || null
+  }), [groupOptions, selectedGroups])
 
   // Someone other than the creator editing (a group admin the creator allowed, #1727): they can
   // change the content, but only the creator decides where it is posted and who else can edit
@@ -1271,6 +1310,7 @@ function PostEditorInner ({
         }
         break
       case 'project':
+      case 'task':
         if ((donationsLink?.length > 0 && !sanitizeURL(donationsLink)) || (projectManagementLink?.length > 0 && !sanitizeURL(projectManagementLink))) {
           errorMessages.push(t('Donations and project management links must be valid URLs'))
         }
@@ -1374,6 +1414,11 @@ function PostEditorInner ({
         locationId
       })
       const meetingLinkValue = meetingLinkInputRef.current?.value ?? meetingLink
+      // A new task starts in the column chosen on each of its boards
+      const taskPlacements = type === 'task' && !isEditing
+        ? (groups || []).filter(g => g && taskColumnChoices[String(g.id)])
+            .map(g => ({ groupId: g.id, taskStatusId: taskColumnChoices[String(g.id)] }))
+        : undefined
 
       const postToSave = {
         id,
@@ -1397,7 +1442,7 @@ function PostEditorInner ({
         imageAttachments, // For optimistic display of the new post
         imageUrls,
         isAnonymousVote,
-        isPublic: type === 'submission' ? false : isPublic,
+        isPublic: type === 'submission' || publicBlocker ? false : isPublic,
         isStrictProposal,
         linkPreview,
         linkPreviewFeatured,
@@ -1416,6 +1461,7 @@ function PostEditorInner ({
         quorum,
         sendAnnouncement: announcementSelected,
         startTime,
+        taskPlacements,
         timezone,
         title,
         topicNames,
@@ -1463,7 +1509,7 @@ function PostEditorInner ({
       setIsSubmitting(false)
       throw error
     }
-  }, [afterSave, announcementSelected, cancelPendingSave, clearDraft, currentFundingRound?.id, currentPost, currentTrack?.id, currentUser, dispatch, editing, editingPost?.type, editingPost?.creator?.id, fileAttachments, imageAttachments, isEditing, isOtherEditor, onSave, selectedLocation, setIsDirty, showGroupAdminsCanEdit, syncDetailsToCurrentPost, t, i18n?.language, viewId])
+  }, [afterSave, announcementSelected, cancelPendingSave, clearDraft, currentFundingRound?.id, currentPost, currentTrack?.id, currentUser, dispatch, editing, editingPost?.type, editingPost?.creator?.id, fileAttachments, imageAttachments, isEditing, isOtherEditor, onSave, publicBlocker, selectedLocation, setIsDirty, showGroupAdminsCanEdit, syncDetailsToCurrentPost, t, i18n?.language, taskColumnChoices, viewId])
 
   /** Adds an image or file dropped or pasted onto the description as an attachment */
   const handleDroppedAttachment = useCallback((attachment) => {
@@ -1775,9 +1821,9 @@ function PostEditorInner ({
           />
         </div>
       </AttachmentDropZone>
-      {currentPost.type === 'project' && (
-        <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
-          <div className='text-xs text-foreground-muted w-[120px]'>{t('Project Members')}</div>
+      {(currentPost.type === 'task' || currentPost.type === 'project') && (
+        <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2' data-testid='task-assignees-field'>
+          <div className='text-xs text-foreground-muted w-[120px]'>{currentPost.type === 'project' ? t('Project Members') : t('Who’s on it')}</div>
           <div className='w-full'>
             <MemberSelector
               initialMembers={currentPost.members || []}
@@ -1789,6 +1835,15 @@ function PostEditorInner ({
             />
           </div>
         </div>
+      )}
+      {currentPost.type === 'task' && !editing && (
+        <TaskColumnSelectors
+          groups={currentPost.groups}
+          choices={taskColumnChoices}
+          onChange={setTaskColumnChoices}
+          preselectStatusId={newTaskStatusId}
+          readOnly={loading}
+        />
       )}
       {/* <div className='flex w-full items-center bg-input rounded p-1'>
         <div className='text-sm text-foreground/80 whitespace-nowrap mr-4'>{t('Topics')}</div>
@@ -1805,7 +1860,7 @@ function PostEditorInner ({
           <PublicToggle
             togglePublic={togglePublic}
             isPublic={!!currentPost.isPublic}
-            selectedGroups={selectedGroups}
+            blocker={publicBlocker}
           />
         </div>
       )}
@@ -2128,6 +2183,7 @@ function PostEditorInner ({
           )}
         </div>
       )}
+      {/* The donation link, project management link and budget are not offered on tasks for now; legacy projects keep them */}
       {currentPost.type === 'project' && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
           <div className={cn('text-xs text-foreground-muted w-[100px]', { 'text-destructive': !!currentPost.donationsLink && !sanitizeURL(currentPost.donationsLink) })}>{t('Donation Link')}</div>
