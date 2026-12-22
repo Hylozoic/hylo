@@ -188,5 +188,13 @@ export default {
       }
     }
   },
-  plugins: [require('tailwindcss-animate')]
+  plugins: [
+    require('tailwindcss-animate'),
+    // `cq-wide:` applies when the nearest ancestor with `[container-type:inline-size]` is at least 26rem wide.
+    // Use it instead of `sm:` for layouts that depend on the space a component gets, not on the window size
+    // (e.g. the center column is narrow on a tablet with the sidebars open).
+    function ({ addVariant }) {
+      addVariant('cq-wide', '@container (min-width: 26rem)')
+    }
+  ]
 }
