@@ -339,6 +339,26 @@ describe('mutations/group', () => {
       expect(chatView).to.exist
     })
 
+    it('does not turn on project posts for a new group, and will not add them later', async () => {
+      const group = await createGroup(user.id, {
+        name: 'No Project Option',
+        slug: `noproj-${Date.now()}`,
+        accepted_post_types: ['discussion', 'project', 'task']
+      })
+      expect((await Group.find(group.id)).get('accepted_post_types')).to.deep.equal(['discussion', 'task'])
+
+      await updateGroup(user.id, group.id, { acceptedPostTypes: ['discussion', 'project', 'task'] })
+      expect((await Group.find(group.id)).get('accepted_post_types')).to.deep.equal(['discussion', 'task'])
+    })
+
+    it('keeps project posts on a group that already accepts them', async () => {
+      const legacy = await factories.group({ accepted_post_types: JSON.stringify(['discussion', 'project']) }).save()
+      await GroupRole.setupSystemRoles(legacy.id)
+      await legacy.addMembers([user], { assignAdministrator: true })
+      await updateGroup(user.id, legacy.id, { acceptedPostTypes: ['discussion', 'project', 'event'] })
+      expect((await Group.find(legacy.id)).get('accepted_post_types')).to.deep.equal(['discussion', 'project', 'event'])
+    })
+
     it('creates inside a parent group if user can moderate the parent or parent is open', () => {
       const childGroup = { name: 'goose', slug: 'goose', parent_ids: [starterGroup.id] }
       return createGroup(user.id, childGroup)

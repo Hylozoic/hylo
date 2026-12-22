@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [7.2.0] - 2026-12-22 - Tasks
+
+### Added
+- **Tasks**: A new post type, with a kanban board for each group or space that accepts it. A new board starts with To do, In progress, and Complete columns/task statuses. A task posted to several groups has one place per board. Completing a task sets the posts to fulfilled and completes it on every board. To Do versus In Progress is only which column it is in on that board. Notifications are sent when someone is assigned to a task, its status changes, or a task you are on is due tomorrow or today. Tasks are not included in All Activity itself but show in a Task Activity summary card.
+- GraphQL to manage columns, move and assign tasks, choose the starting column on each board (`taskPlacements`), filter by whether a task has a due date, search a board, page a long column, and undo your own completion or reopening. Undo puts the task back in its earlier column and place on every board, including boards of groups you are not in.
+- Adding a Tasks view makes that group accept task posts. A new "project" space template starts with tasks on and opens on its Tasks board. Taking a task in a project space joins the space.
+- Added a self-serve developer portal for personal API keys and Sign in with Hylo setup. People can create their own API keys and OAuth apps from /developer. Keys act as the user who created them, and the old client-credentials super path is removed.
+
+### Changed
+- New groups and space can no longer add the project post type. Existing groups and spaces that accept project posts can still use them. Existing project posts can still be read and edited, and their creator can convert one into a project space. Converted projects appear under a Projects heading in the group menu.
+- Projects views are removed from groups and spaces that have no active project posts, except where that view is the home view, and project posts are turned off for those groups. Removed rows are kept in `group_views_removed_projects`.
+- A post stays public only when at least one of its groups is in the Commons (a space counts when its parent group is) and none of its groups is hidden or a space of a hidden group. `@hylo/shared` has the same rule for the web editor.
+- The calendar window includes a post that has only a start or only an end, such as a task with a due date, when that time falls inside the window.
+
+### Fixed
+- Funding round phase changes each run in their own transaction and re-check the phase under a lock, so one failing round no longer blocks the others. Voting does not open when nobody holds a voter role. A vote in flight can no longer spend the same tokens twice, or land after the voter left, self-voting was turned off, or voting had closed.
+- Fix various funding round issues: Min and max token allocations is back. Joining a group while voting with correct setting gives you votes again. Submissions view uses correct unit term.
+- Two security holes
+
 ## [7.1.16] - 2026-12-12
 
 ### Changed
