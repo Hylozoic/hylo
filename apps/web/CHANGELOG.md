@@ -6,6 +6,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [7.2.0] - 2026-12-22 - Tasks
+
+### Added
+- **Tasks**: A new post type. Any group or space can add a Tasks view, a kanban board, which also lets people post tasks there.
+- Boards start with To do, In progress, and Complete. You can add, rename, reorder, and delete columns, and drag cards between them.
+- Add a task from a column. The field grows as you type, and Enter adds the task. A plus button opens the full editor in that column with what you typed. Text longer than a title opens the editor split into a title and the rest as details.
+- When a task goes to more than one group, pick the column it starts in on each board. Task lists can be filtered by whether they have a due date.
+- Assign people from the task or from a card. Completing or reopening a task, from the card, by dragging it into or out of a done column, or from the post, shows a toast with Undo. Undo puts it back in the column and place it came from.
+- Search a board as you type, from three characters. Long columns have a Load more button. Boards update live while you have them open.
+- A "Today in Tasks" card in All Activity. A new task shows up there rather than as its own card in the stream.
+- A Project space for a larger piece of work. It starts with its own board and opens on that board. Existing project posts stay as they are, and the creator can turn one into a project space. Those spaces appear under Projects in the group menu.
+- Tasks with a location show on the map. Tasks with a due date show on the calendar in the same orange as projects.
+- The All Activity calendar shows every kind of post that has a date, not only events.
+- Added a self-serve developer portal for personal API keys and Sign in with Hylo setup. People can create their own API keys and OAuth apps from /developer which can be found in the ? menu. Keys act as the user who created them.
+
+### Changed
+- Post titles can be up to 144 characters, for every post type.
+- Make Public stays off, and says why, unless the post is in a group in the Commons (or a space of one) and in no hidden group.
+- If you have a saved draft of a new task, the editor loads that draft. Text you had typed in a board column stays in the column.
+
+### Fixed
+- On a funding round that shows votes as they come in, other people see the new total without reloading, and your own update is not counted twice.
+- A post with only a start time or only a due date appears on the calendar at that time.
+
 ## [7.1.16] - 2026-12-12
 
 ### Changed
