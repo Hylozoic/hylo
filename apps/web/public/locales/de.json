@@ -3721,5 +3721,7 @@
   "Your notification settings could not be saved. Please try again.": "Deine Benachrichtigungseinstellungen konnten nicht gespeichert werden. Bitte versuche es erneut.",
   "You can't start a conversation with {{names}}. You can message people in your groups, and people you've messaged or who have messaged you.": "Du kannst keine Unterhaltung mit {{names}} beginnen. Du kannst Personen in deinen Gruppen schreiben sowie Personen, denen du geschrieben hast oder die dir geschrieben haben.",
   "You can't start a conversation with some of these people. You can message people in your groups, and people you've messaged or who have messaged you.": "Du kannst mit einigen dieser Personen keine Unterhaltung beginnen. Du kannst Personen in deinen Gruppen schreiben sowie Personen, denen du geschrieben hast oder die dir geschrieben haben.",
-  "Your message could not be sent. Please try again.": "Deine Nachricht konnte nicht gesendet werden. Bitte versuche es erneut."
+  "Your message could not be sent. Please try again.": "Deine Nachricht konnte nicht gesendet werden. Bitte versuche es erneut.",
+  "Underline": "Unterstreichen",
+  "Strikethrough": "Durchstreichen"
 }
