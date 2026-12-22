@@ -490,6 +490,12 @@ describe('matchNewPostToPostsQuery', () => {
     expect(matchNewPostToPostsQuery(post, { ...groupStream, topic: '456' })).toBe(null)
   })
 
+  it('matches custom views, which filter by topic name', () => {
+    expect(matchNewPostToPostsQuery(post, { ...groupStream, types: ['discussion'], topics: ['garden'] })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(post, { ...groupStream, types: ['discussion'], topics: ['webinar'] })).toBe(null)
+    expect(matchNewPostToPostsQuery({ ...post, topics: [] }, { ...groupStream, types: ['discussion'], topics: ['garden'] })).toBe(null)
+  })
+
   it('only matches the groups the post is in, and parent groups that include child posts', () => {
     const inSpace = { ...post, groups: [{ id: '9', slug: 'space', parentId: '5' }] }
     expect(matchNewPostToPostsQuery(post, { ...groupStream, slug: 'other', groupId: '6' })).toBe(null)

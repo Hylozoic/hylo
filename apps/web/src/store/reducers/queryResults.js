@@ -434,7 +434,8 @@ export function matchNewPostToPostsQuery (post, params, { viewId } = {}) {
   if (!postTypeMatchesQuery(type, params)) return null
 
   const wantedTopics = [params.topic, ...(params.topics || [])].filter(Boolean).map(String)
-  if (wantedTopics.length && !topics.some(t => wantedTopics.includes(String(t.id)))) return null
+  // Topic routes filter by topic id; custom views filter by topic name (as the backend accepts both)
+  if (wantedTopics.length && !topics.some(t => wantedTopics.includes(String(t.id)) || (t.name && wantedTopics.includes(t.name)))) return null
 
   // A task's due date is its end time
   if (params.hasDueDate === true && !endTime) return null
