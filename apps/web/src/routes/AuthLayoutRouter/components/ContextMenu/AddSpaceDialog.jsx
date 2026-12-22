@@ -23,7 +23,7 @@ import SwitchStyled from 'components/SwitchStyled'
 import TagInput from 'components/TagInput'
 import UploadAttachmentButton from 'components/UploadAttachmentButton'
 import UnsavedDraftLeaveDialog from 'components/UnsavedDraftLeaveDialog/UnsavedDraftLeaveDialog'
-import { DEFAULT_SELECTED_POST_TYPES, ACCEPTED_POST_TYPE_PILLS } from 'components/CustomViewForm/customViewFormConstants'
+import { DEFAULT_GROUP_ACCEPTED_POST_TYPES, ACCEPTED_POST_TYPE_PILLS } from 'components/CustomViewForm/customViewFormConstants'
 import { addQuerystringToPath, localSpaceSlug, spaceHomeUrl, spaceUrl } from '@hylo/navigation'
 import { nameToSlug } from 'routes/CreateGroup/slug'
 import { createSpace, createGroupView, updateGroupView } from 'store/actions/groupViews'
@@ -114,7 +114,7 @@ function defaultsForSpaceType (spaceType) {
       }
     default:
       return {
-        postTypes: [...DEFAULT_SELECTED_POST_TYPES],
+        postTypes: [...DEFAULT_GROUP_ACCEPTED_POST_TYPES],
         standardViewTypes: null,
         icon: 'Circle'
       }

@@ -84,7 +84,12 @@ test('create a task, move it with the status chip, and take it', async ({ page }
   const summary = page.getByTestId('task-activity-card')
   await expect(summary).toBeVisible(uiTimeout)
   await expect(summary).toContainText('Today in Tasks')
-  await expect(summary).toContainText(title)
+  // The card lists three entries before "Show N more", and other specs complete tasks today too
+  await expect(async () => {
+    const more = summary.getByRole('button', { name: /Show .+ more/ })
+    if (await more.isVisible()) await more.click()
+    await expect(summary).toContainText(title)
+  }).toPass(uiTimeout)
   await screenshot(page, 'tasks-daily-summary')
 })
 

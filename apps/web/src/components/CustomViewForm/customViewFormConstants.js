@@ -1,4 +1,4 @@
-/** Post type strings selected by default for a new custom view, group, or space. */
+/** Post type strings selected by default for a new custom view. */
 export const DEFAULT_SELECTED_POST_TYPES = [
   'discussion',
   'event',
@@ -9,6 +9,9 @@ export const DEFAULT_SELECTED_POST_TYPES = [
   'request',
   'offer'
 ]
+
+/** Accepted post types for a new group or space. Project stays only where a group already accepts it. */
+export const DEFAULT_GROUP_ACCEPTED_POST_TYPES = DEFAULT_SELECTED_POST_TYPES.filter(type => type !== 'project')
 
 /** Pills in the custom stream form. Request and offer are separate pills. */
 export const CUSTOM_STREAM_POST_TYPE_PILLS = [

@@ -118,15 +118,18 @@ module.exports = {
         qb.whereRaw('(groups.settings -> \'hideExtensionData\')::boolean IS NOT TRUE')
 
         if (farmType !== '') {
-          qb.whereRaw(`group_extensions.data @> '{"types": ["${farmType}"]}'`)
+          qb.whereRaw('group_extensions.data @> ?::jsonb', [JSON.stringify({ types: [farmType] })])
         }
 
         if (productCategories !== '') {
-          qb.whereRaw(`group_extensions.data @> '{"products_categories": ["${productCategories}"]}'`)
+          qb.whereRaw('group_extensions.data @> ?::jsonb', [JSON.stringify({ products_categories: [productCategories] })])
         }
 
         if (certOrManagementPlan !== '') {
-          qb.whereRaw(`group_extensions.data @> '{"management_plans_current_detail": ["${certOrManagementPlan}"]}' OR group_extensions.data @> '{"certifications_current_detail": ["${certOrManagementPlan}"]}'`)
+          qb.whereRaw('(group_extensions.data @> ?::jsonb OR group_extensions.data @> ?::jsonb)', [
+            JSON.stringify({ management_plans_current_detail: [certOrManagementPlan] }),
+            JSON.stringify({ certifications_current_detail: [certOrManagementPlan] })
+          ])
         }
       }
 

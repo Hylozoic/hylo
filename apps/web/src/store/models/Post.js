@@ -212,6 +212,13 @@ export const POST_TYPES = {
     label: 'Resource',
     description: 'Let people know about available resources'
   },
+  project: {
+    primaryColor: [252, 128, 0, 255], // $color-fuchsia-pink;
+    backgroundColor: 'rgba(252, 128, 0, .2)', // $color-prim;
+    map: true,
+    label: 'Project',
+    description: 'Create a project that people can help with'
+  },
   task: {
     primaryColor: [252, 128, 0, 255], // $color-fuchsia-pink;
     backgroundColor: 'rgba(252, 128, 0, .2)', // $color-prim;
