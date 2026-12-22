@@ -20,7 +20,7 @@ const TRACK_VIEWER_EMAIL = 'e2e.track-viewer@hylo.test'
 const PUBLIC_GROUP = 'e2e-public-group'
 const screenshotDir = path.resolve(import.meta.dirname, 'screenshots')
 
-const TAGLINE = 'Regenerative farmer, community organizer and facilitator of local food networks across the whole bioregion, since 2009'
+const TAGLINE = 'Regenerative farmer, community organizer and a facilitator of local food networks across the whole bioregion, since 2009'
 const LONG_SKILL = 'Facilitating participatory decision-making for land trusts'
 const LONG_LEARNING = 'Permaculture design for semi-arid climates and dry gardens'
 const UNBROKEN_SKILL = 'Supercalifragilisticexpialidocious-agroforestry-guild-design'
@@ -114,7 +114,8 @@ test('long tagline and skills display cleanly on the profile', async ({ page }, 
   await saveScreenshot(page, `issue-1842-profile-${testInfo.project.name}.png`, { fullPage: true })
 })
 
-test('long tagline and skills display cleanly on the member card', async ({ page }, testInfo) => {
+test('long tagline and skills display cleanly on the member card', async ({ page, isMobile }, testInfo) => {
+  test.skip(isMobile, 'phones show the members list layout, which has no tagline or skills')
   await page.goto(`/groups/${PUBLIC_GROUP}/members`)
   await waitPastRootSessionLoading(page)
   const card = page.getByTestId('member-card').filter({ hasText: trackViewer.name })
