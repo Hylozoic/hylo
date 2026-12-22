@@ -41,7 +41,9 @@ import {
   LEAVE_PROJECT_PENDING,
   PROCESS_STRIPE_TOKEN_PENDING,
   REACT_ON_POST_PENDING,
+  REACT_ON_COMMENT,
   REACT_ON_COMMENT_PENDING,
+  REACT_ON_POST,
   RECORD_CLICKTHROUGH_PENDING,
   REJECT_GROUP_RELATIONSHIP_INVITE,
   REMOVE_REACT_ON_COMMENT_PENDING,
@@ -120,7 +122,7 @@ import {
 import orm from 'store/models'
 import { DEFAULT_AVATAR, normalizeAcceptedPostTypes } from 'store/models/Group'
 import clearCacheFor from './clearCacheFor'
-import { find, get, values } from 'lodash/fp'
+import { find, findLastIndex, get, isEqual, values } from 'lodash/fp'
 import extractModelsFromAction from '../ModelExtractor/extractModelsFromAction'
 import { isPromise } from 'util/index'
 import { applyGroupViewsOrder, appendGroupViewToMenu, preserveViewLoadedPosts, removeGroupViewFromAllMenus, setGroupViewHiddenInAllMenus, syncAcceptedPostTypesInMenus, updateGroupViewInMenu, updateGroupViewInAllMenus } from 'store/util/groupViewsOrder'
@@ -247,6 +249,34 @@ function snapshotPinnedPost (post) {
   }
 }
 
+/** Takes back the reaction REACT_ON_POST_PENDING / REACT_ON_COMMENT_PENDING added, after the server refused it. */
+function undoFailedReaction (session, type, { postId, commentId, data }) {
+  const me = session.Me.first()
+  const emojiFull = data?.emojiFull
+  if (!me || !emojiFull) return
+  // Only the last match: the one the pending action appended
+  const withoutIt = (reactions = []) => {
+    const index = findLastIndex(r => r.emojiFull === emojiFull && r.user?.id === me.id, reactions)
+    return index === -1 ? reactions : [...reactions.slice(0, index), ...reactions.slice(index + 1)]
+  }
+
+  if (type === REACT_ON_COMMENT) {
+    const comment = session.Comment.withId(commentId)
+    if (comment) comment.update({ commentReactions: withoutIt(comment.commentReactions) })
+    const message = session.Message.withId(commentId)
+    if (message) message.update({ commentReactions: withoutIt(message.commentReactions) })
+    return
+  }
+
+  const post = session.Post.withId(postId)
+  if (!post) return
+  post.update({ postReactions: withoutIt(post.postReactions) })
+  // The pending action completed a not yet completed "react to complete" action post
+  if (post.completionAction === 'reaction' && post.completedAt && isEqual(post.completionResponse, [emojiFull])) {
+    post.update({ completedAt: null, completionResponse: null })
+  }
+}
+
 export default function ormReducer (state = orm.getEmptyState(), action) {
   const session = orm.session(state)
   const { payload, type, meta, error } = action
@@ -258,6 +288,10 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     }
     if (type === ALLOCATE_TOKENS_TO_SUBMISSION) {
       undoFailedVote(session, meta)
+      return session.state
+    }
+    if (type === REACT_ON_POST || type === REACT_ON_COMMENT) {
+      undoFailedReaction(session, type, meta)
       return session.state
     }
     return state
@@ -1621,8 +1655,8 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
       post.update(optimisticUpdate)
 
-      // Mark post as complete if the completion action is to add a reaction
-      if (post.completionAction === 'reaction') {
+      // Mark post as complete if the completion action is to add a reaction (as the server does, only once)
+      if (post.completionAction === 'reaction' && !post.completedAt) {
         post.update({ completedAt: new Date().toISOString(), completionResponse: [emojiFull] })
       }
 

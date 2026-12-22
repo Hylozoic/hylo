@@ -26,6 +26,7 @@ import {
   UPDATE_MEMBERSHIP_NAV_ORDER_PENDING,
   UPDATE_POST,
   UPDATE_POST_PENDING,
+  REACT_ON_COMMENT,
   REACT_ON_POST_PENDING,
   REMOVE_POST_PENDING,
   REMOVE_REACT_ON_POST_PENDING
@@ -156,6 +157,45 @@ describe('on REMOVE_REACT_ON_POST_PENDING', () => {
     })
 
     expect(orm.session(newState).Post.withId('1').postReactions).toEqual([{ emojiFull: '\uD83D\uDC4D' }])
+  })
+})
+
+describe('on a failed REACT_ON_COMMENT', () => {
+  it('takes back only my new reaction on the comment or message', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', name: 'Mary' })
+    const theirs = { emojiFull: '🇧🇷', user: { id: '2', name: 'Pat' } }
+    const mine = { emojiFull: '🇧🇷', user: { id: '1', name: 'Mary' } }
+    session.Comment.create({ id: '5', commentReactions: [theirs, mine] })
+    session.Message.create({ id: '5', commentReactions: [theirs, mine] })
+
+    const newState = ormReducer(session.state, {
+      type: REACT_ON_COMMENT,
+      error: true,
+      payload: new Error('failed'),
+      meta: { commentId: '5', postId: '9', data: { emojiFull: '🇧🇷', entityType: 'comment' } }
+    })
+
+    const newSession = orm.session(newState)
+    expect(newSession.Comment.withId('5').commentReactions).toEqual([theirs])
+    expect(newSession.Message.withId('5').commentReactions).toEqual([theirs])
+  })
+})
+
+describe('on REACT_ON_POST_PENDING for a "react to complete" post', () => {
+  it('keeps an earlier completion, as the server does', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', name: 'Mary' })
+    session.Post.create({ id: '1', postReactions: [], completionAction: 'reaction', completedAt: '2026-01-01T00:00:00.000Z', completionResponse: ['🌱'] })
+
+    const newState = ormReducer(session.state, {
+      type: REACT_ON_POST_PENDING,
+      meta: { postId: '1', data: { emojiFull: '🎉' } }
+    })
+
+    const post = orm.session(newState).Post.withId('1')
+    expect(post.completedAt).toEqual('2026-01-01T00:00:00.000Z')
+    expect(post.completionResponse).toEqual(['🌱'])
   })
 })
 
