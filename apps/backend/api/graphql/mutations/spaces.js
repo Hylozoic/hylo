@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql'
 import { v4 as uuidv4 } from 'uuid'
 import { localSpaceSlug, storedSpaceSlug } from '@hylo/navigation'
+import { lockProjectPostType, withoutNewProjectType } from '../../models/post/validatePostData'
 import InvitationService from '../../services/InvitationService'
 import {
   abandonQueuedConversion,
@@ -80,6 +81,7 @@ export async function createSpace (userId, { parentGroupId, name, slug, accepted
   await GroupRole.assertAssignableRoleIds(requiredRoles)
 
   const finalSlug = await uniqueStoredSpaceSlug(parentGroup.get('slug'), slug, name)
+  const spacePostTypes = withoutNewProjectType(acceptedPostTypes)
   const isPaywalled = Boolean(paywall)
   const spaceVisibility = isPaywalled
     ? Group.Visibility.PROTECTED
@@ -105,7 +107,7 @@ export async function createSpace (userId, { parentGroupId, name, slug, accepted
     slug: finalSlug,
     description,
     icon: icon || null,
-    accepted_post_types: acceptedPostTypes,
+    accepted_post_types: spacePostTypes,
     required_roles: isPaywalled ? null : requiredRoles,
     purpose,
     location,
@@ -134,7 +136,7 @@ export async function createSpace (userId, { parentGroupId, name, slug, accepted
     }, { transacting: trx })
     // No setupSystemRoles / assignAdministrator — spaces inherit roles from the parent
     await space.addMembers([userId], { lastReadAt: new Date(), analyticsSource: GroupMembership.JoinSource.CREATOR }, { transacting: trx })
-    await Group.setupSpaceViews(space.id, acceptedPostTypes, viewTypes, { transacting: trx })
+    await Group.setupSpaceViews(space.id, spacePostTypes, viewTypes, { transacting: trx })
     // A project space can start with its own board columns rather than the defaults
     if (taskStatuses && taskStatuses.length > 0) {
       await seedTaskStatuses(space.id, taskStatuses, { transacting: trx })
@@ -187,7 +189,9 @@ export async function updateSpace (userId, { id, name, slug, acceptedPostTypes, 
       changes.slug = await uniqueSlug(prefixed)
     }
   }
-  if (acceptedPostTypes !== undefined) changes.accepted_post_types = acceptedPostTypes
+  if (acceptedPostTypes !== undefined) {
+    changes.accepted_post_types = lockProjectPostType(space.get('accepted_post_types'), acceptedPostTypes)
+  }
   if (visibility !== undefined) changes.visibility = visibility
   if (accessibility !== undefined) changes.accessibility = accessibility
   if (description !== undefined) changes.description = description
