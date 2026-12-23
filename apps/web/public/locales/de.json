@@ -325,7 +325,6 @@
   "At least one group required": "Mindestens eine Gruppe erforderlich",
   "At least one proposal option required": "Mindestens eine Vorschlagsoption erforderlich",
   "Attach file": "Datei anhängen",
-  "Audio and video rooms in your group’s menu that members can drop into.": "Audio- und Videoräume im Menü deiner Gruppe, in die Mitglieder jederzeit kommen können.",
   "Audio and video rooms to drop into": "Audio- und Videoräume zum Vorbeischauen",
   "Audio room": "Audioraum",
   "Audio room minutes": "Audioraum-Minuten",
@@ -3883,7 +3882,6 @@
   "Thank you for supporting Hylo!": "Danke, dass du Hylo unterstützt!",
   "Your supporter badge is off until you turn it on in your settings.": "Dein Unterstützer-Abzeichen bleibt aus, bis du es in deinen Einstellungen einschaltest.",
   "Go to your Support Hylo settings": "Zu deinen Einstellungen „Hylo unterstützen“",
-  "Go to your rooms": "Zu euren Räumen",
   "Hylo supporter badge": "Hylo-Unterstützer-Abzeichen",
   "Show a supporter badge on this group": "Unterstützer-Abzeichen bei dieser Gruppe zeigen",
   "Only shows that this group supports Hylo, never how much.": "Zeigt nur, dass diese Gruppe Hylo unterstützt, nie wie viel.",
@@ -4003,5 +4001,14 @@
   "Who can share their screen": "Wer den Bildschirm teilen kann",
   "You muted {{name}}": "Du hast {{name}} stummgeschaltet",
   "Your microphone is on": "Dein Mikrofon ist an",
-  "{{name}} asked to share their screen": "{{name}} möchte den Bildschirm teilen"
+  "{{name}} asked to share their screen": "{{name}} möchte den Bildschirm teilen",
+  "Audio and video rooms people can drop into. Each room is a post: make one with Create, choosing Live room, and find them all in your group’s Live rooms view.": "Audio- und Videoräume, in die man spontan kommen kann. Jeder Raum ist ein Beitrag: Erstelle einen über Erstellen und wähle Live-Raum. Alle findest du in der Live-Räume-Ansicht deiner Gruppe.",
+  "Live rooms come with a higher Hylo Pro plan.": "Live-Räume gibt es mit einem höheren Hylo-Pro-Tarif.",
+  "No member of this group is here. The room will close for guests in {{seconds}} seconds unless a member joins.": "Niemand aus dieser Gruppe ist hier. Der Raum schließt für Gäste in {{seconds}} Sekunden, wenn kein Mitglied dazukommt.",
+  "Nobody else from this group is here. Guests from outside the group will have to leave in {{seconds}} seconds unless a member joins.": "Sonst ist niemand aus dieser Gruppe hier. Gäste von außerhalb der Gruppe müssen in {{seconds}} Sekunden gehen, wenn kein Mitglied dazukommt.",
+  "Open the Live rooms view": "Live-Räume-Ansicht öffnen",
+  "Recordings and transcripts": "Aufnahmen und Transkripte",
+  "The room closed to guests because no member of its group was in it.": "Der Raum wurde für Gäste geschlossen, weil kein Mitglied seiner Gruppe darin war.",
+  "You can join this room from 15 minutes before it starts until 15 minutes after it ends, or while a member of its group is in it.": "Du kannst diesem Raum von 15 Minuten vor Beginn bis 15 Minuten nach dem Ende beitreten, oder solange ein Mitglied seiner Gruppe darin ist.",
+  "You can join this room while a member of its group is in it. Try again when one of them is here.": "Du kannst diesem Raum beitreten, solange ein Mitglied seiner Gruppe darin ist. Versuche es wieder, wenn jemand von ihnen da ist."
 }

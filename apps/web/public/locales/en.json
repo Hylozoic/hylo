@@ -340,7 +340,6 @@
   "At least one group required": "At least one group required",
   "At least one proposal option required": "At least one proposal option required",
   "Attach file": "Attach file",
-  "Audio and video rooms in your group’s menu that members can drop into.": "Audio and video rooms in your group’s menu that members can drop into.",
   "Audio and video rooms to drop into": "Audio and video rooms to drop into",
   "Audio room": "Audio room",
   "Audio room minutes": "Audio room minutes",
@@ -3880,7 +3879,6 @@
   "Thank you for supporting Hylo!": "Thank you for supporting Hylo!",
   "Your supporter badge is off until you turn it on in your settings.": "Your supporter badge is off until you turn it on in your settings.",
   "Go to your Support Hylo settings": "Go to your Support Hylo settings",
-  "Go to your rooms": "Go to your rooms",
   "Hylo supporter badge": "Hylo supporter badge",
   "Show a supporter badge on this group": "Show a supporter badge on this group",
   "Only shows that this group supports Hylo, never how much.": "Only shows that this group supports Hylo, never how much.",
@@ -4000,5 +3998,14 @@
   "Who can share their screen": "Who can share their screen",
   "You muted {{name}}": "You muted {{name}}",
   "Your microphone is on": "Your microphone is on",
-  "{{name}} asked to share their screen": "{{name}} asked to share their screen"
+  "{{name}} asked to share their screen": "{{name}} asked to share their screen",
+  "Audio and video rooms people can drop into. Each room is a post: make one with Create, choosing Live room, and find them all in your group’s Live rooms view.": "Audio and video rooms people can drop into. Each room is a post: make one with Create, choosing Live room, and find them all in your group’s Live rooms view.",
+  "Live rooms come with a higher Hylo Pro plan.": "Live rooms come with a higher Hylo Pro plan.",
+  "No member of this group is here. The room will close for guests in {{seconds}} seconds unless a member joins.": "No member of this group is here. The room will close for guests in {{seconds}} seconds unless a member joins.",
+  "Nobody else from this group is here. Guests from outside the group will have to leave in {{seconds}} seconds unless a member joins.": "Nobody else from this group is here. Guests from outside the group will have to leave in {{seconds}} seconds unless a member joins.",
+  "Open the Live rooms view": "Open the Live rooms view",
+  "Recordings and transcripts": "Recordings and transcripts",
+  "The room closed to guests because no member of its group was in it.": "The room closed to guests because no member of its group was in it.",
+  "You can join this room from 15 minutes before it starts until 15 minutes after it ends, or while a member of its group is in it.": "You can join this room from 15 minutes before it starts until 15 minutes after it ends, or while a member of its group is in it.",
+  "You can join this room while a member of its group is in it. Try again when one of them is here.": "You can join this room while a member of its group is in it. Try again when one of them is here."
 }

@@ -9,6 +9,7 @@ import { Switch } from 'components/ui/switch'
 import useProFeature from 'hooks/useProFeature'
 import { fetchGroupLiveRooms, updateLiveRoomSettings } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
+import { groupHasPro } from 'util/liveRooms'
 
 // A choice of one from a few, each a button with a line of help, saved when picked
 function OptionGroup ({ title, help, options, value, onPick, disabled, testId }) {
@@ -132,7 +133,7 @@ export default function LiveRoomsSettingsTab ({ group }) {
         <span className='grid place-items-center w-9 h-9 rounded-lg bg-selected/20 text-selected shrink-0'><Video className='w-5 h-5' /></span>
         <div className='min-w-0'>
           <h2 className='m-0 text-foreground font-bold'>{t('Live rooms')}</h2>
-          <p className='m-0 mt-1 text-sm text-foreground/70'>{t('Audio and video rooms in your group’s menu that members can drop into.')}</p>
+          <p className='m-0 mt-1 text-sm text-foreground/70'>{t('Audio and video rooms people can drop into. Each room is a post: make one with Create, choosing Live room, and find them all in your group’s Live rooms view.')}</p>
         </div>
       </div>
 
@@ -140,7 +141,8 @@ export default function LiveRoomsSettingsTab ({ group }) {
         <div className='flex items-start gap-2 rounded-lg border-2 border-foreground/20 bg-card p-3 text-sm text-foreground/80' data-testid='live-rooms-settings-locked'>
           <Lock className='w-4 h-4 mt-0.5 shrink-0' />
           <span>
-            {t('Live rooms are part of Hylo Pro.')}{' '}
+            {/* A group with Pro on a plan without rooms is told rooms need a higher plan, not Pro itself */}
+            {groupHasPro(group) ? t('Live rooms come with a higher Hylo Pro plan.') : t('Live rooms are part of Hylo Pro.')}{' '}
             <Link to={groupUrl(group.slug, 'settings/billing')} className='font-bold text-accent underline'>{t('See Hylo Pro')}</Link>
           </span>
         </div>
@@ -248,9 +250,14 @@ export default function LiveRoomsSettingsTab ({ group }) {
           </label>
         )}
 
-        <Link to={groupUrl(group.slug, 'rooms')} className='self-start text-sm font-bold text-selected'>
-          {t('Go to your rooms')}
-        </Link>
+        <div className='flex flex-wrap gap-x-4 gap-y-1'>
+          <Link to={groupUrl(group.slug, 'live-rooms')} className='text-sm font-bold text-selected' data-testid='live-rooms-settings-view-link'>
+            {t('Open the Live rooms view')}
+          </Link>
+          <Link to={groupUrl(group.slug, 'rooms')} className='text-sm font-bold text-selected' data-testid='live-rooms-settings-records-link'>
+            {t('Recordings and transcripts')}
+          </Link>
+        </div>
       </div>
 
       {error && <p className='m-0 text-sm text-accent' role='alert'>{error}</p>}

@@ -325,7 +325,6 @@
   "At least one group required": "Au moins un groupe requis",
   "At least one proposal option required": "Au moins une option de proposition requise",
   "Attach file": "Joindre un fichier",
-  "Audio and video rooms in your group’s menu that members can drop into.": "Des salons audio et vidéo dans le menu de votre groupe, où les membres peuvent passer.",
   "Audio and video rooms to drop into": "Des salons audio et vidéo où passer",
   "Audio room": "Salon audio",
   "Audio room minutes": "Minutes de salon audio",
@@ -3884,7 +3883,6 @@
   "Thank you for supporting Hylo!": "Merci de soutenir Hylo !",
   "Your supporter badge is off until you turn it on in your settings.": "Votre badge de soutien reste désactivé tant que vous ne l'activez pas dans vos paramètres.",
   "Go to your Support Hylo settings": "Aller à vos paramètres Soutenir Hylo",
-  "Go to your rooms": "Aller à vos salons",
   "Hylo supporter badge": "Badge de soutien à Hylo",
   "Show a supporter badge on this group": "Afficher un badge de soutien sur ce groupe",
   "Only shows that this group supports Hylo, never how much.": "Indique seulement que ce groupe soutient Hylo, jamais le montant.",
@@ -4004,5 +4002,14 @@
   "Who can share their screen": "Qui peut partager son écran",
   "You muted {{name}}": "Vous avez coupé le micro de {{name}}",
   "Your microphone is on": "Votre micro est allumé",
-  "{{name}} asked to share their screen": "{{name}} demande à partager son écran"
+  "{{name}} asked to share their screen": "{{name}} demande à partager son écran",
+  "Audio and video rooms people can drop into. Each room is a post: make one with Create, choosing Live room, and find them all in your group’s Live rooms view.": "Des salons audio et vidéo où l’on peut passer à tout moment. Chaque salon est une publication : créez-en un avec Créer, en choisissant Salon en direct, et retrouvez-les tous dans la vue Salons en direct de votre groupe.",
+  "Live rooms come with a higher Hylo Pro plan.": "Les salons en direct sont inclus dans une offre Hylo Pro supérieure.",
+  "No member of this group is here. The room will close for guests in {{seconds}} seconds unless a member joins.": "Aucun membre de ce groupe n’est là. Le salon fermera pour les invités dans {{seconds}} secondes si aucun membre ne rejoint.",
+  "Nobody else from this group is here. Guests from outside the group will have to leave in {{seconds}} seconds unless a member joins.": "Personne d’autre de ce groupe n’est là. Les invités extérieurs au groupe devront partir dans {{seconds}} secondes si aucun membre ne rejoint.",
+  "Open the Live rooms view": "Ouvrir la vue Salons en direct",
+  "Recordings and transcripts": "Enregistrements et transcriptions",
+  "The room closed to guests because no member of its group was in it.": "Le salon a fermé pour les invités car aucun membre de son groupe n’y était.",
+  "You can join this room from 15 minutes before it starts until 15 minutes after it ends, or while a member of its group is in it.": "Vous pouvez rejoindre ce salon de 15 minutes avant son début jusqu’à 15 minutes après sa fin, ou tant qu’un membre de son groupe s’y trouve.",
+  "You can join this room while a member of its group is in it. Try again when one of them is here.": "Vous pouvez rejoindre ce salon tant qu’un membre de son groupe s’y trouve. Réessayez quand l’un d’eux sera là."
 }

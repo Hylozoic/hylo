@@ -9,6 +9,7 @@ import { useViewHeader } from 'contexts/ViewHeaderContext'
 import useProFeature from 'hooks/useProFeature'
 import { deleteLiveRoomRecording, fetchGroupLiveRoomRecordings, fetchGroupLiveRooms, fetchLiveRoomRecordingUrl } from 'store/actions/liveRooms'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
+import { groupHasPro } from 'util/liveRooms'
 import TranscriptView, { TranscriptsList } from './Transcripts'
 
 /**
@@ -136,7 +137,8 @@ function RoomRecords ({ group }) {
         <div className='flex items-start gap-2 rounded-lg border-2 border-foreground/20 bg-card p-3 text-sm text-foreground/80' data-testid='live-rooms-locked'>
           <Lock className='w-4 h-4 mt-0.5 shrink-0' />
           <span>
-            {t('Live rooms are part of Hylo Pro.')}{' '}
+            {/* A group with Pro on a plan without rooms is told rooms need a higher plan, not Pro itself */}
+            {groupHasPro(group) ? t('Live rooms come with a higher Hylo Pro plan.') : t('Live rooms are part of Hylo Pro.')}{' '}
             {state.canManage && <Link to={groupUrl(group.slug, 'settings/billing')} className='font-bold text-accent underline'>{t('See Hylo Pro')}</Link>}
           </span>
         </div>

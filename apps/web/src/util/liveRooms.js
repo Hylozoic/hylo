@@ -1,4 +1,4 @@
-import { hasProFeature } from 'hooks/useProFeature'
+import { hasProFeature, PRO_FEATURE_STATES } from 'hooks/useProFeature'
 
 export const LIVE_ROOM_POST_TYPE = 'live_room'
 
@@ -13,3 +13,6 @@ export function groupHasLiveRooms (group) {
 
 /** Whether this post is a live room. */
 export const isLiveRoom = post => post?.type === LIVE_ROOM_POST_TYPE
+
+/** Whether a group has Hylo Pro now, whatever its plan, to say whether rooms need Pro or a higher plan. */
+export const groupHasPro = group => PRO_FEATURE_STATES.includes(group?.proState)

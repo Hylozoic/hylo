@@ -78,12 +78,33 @@ describe('LiveRoomsSettingsTab', () => {
     expect(await screen.findByTestId('live-rooms-screen-share-hosts')).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('without live rooms in the plan, says rooms are part of Hylo Pro', async () => {
+  it('on a Hylo Pro plan without live rooms, says rooms come with a higher plan', async () => {
     const features = { liveAudioVideo: false, recording: false, transcriptions: false }
     answer(features)
     render(<LiveRoomsSettingsTab group={groupWith(features)} />)
 
-    expect(await screen.findByTestId('live-rooms-settings-locked')).toHaveTextContent('Live rooms are part of Hylo Pro.')
+    const locked = await screen.findByTestId('live-rooms-settings-locked')
+    expect(locked).toHaveTextContent('Live rooms come with a higher Hylo Pro plan.')
+    expect(locked.querySelector('a')).toHaveAttribute('href', '/groups/regen-studio/settings/billing')
     expect(screen.getByTestId('live-rooms-enabled')).toBeDisabled()
+  })
+
+  it('without Hylo Pro, says rooms are part of Hylo Pro', async () => {
+    const features = { liveAudioVideo: false, recording: false, transcriptions: false }
+    answer(features)
+    render(<LiveRoomsSettingsTab group={{ ...groupWith(features), proState: 'none' }} />)
+
+    expect(await screen.findByTestId('live-rooms-settings-locked')).toHaveTextContent('Live rooms are part of Hylo Pro.')
+  })
+
+  it('says rooms are posts, found in the Live rooms view, and links there and to recordings and transcripts', async () => {
+    const features = { liveAudioVideo: true, recording: true, transcriptions: true }
+    answer(features)
+    render(<LiveRoomsSettingsTab group={groupWith(features)} />)
+
+    expect(await screen.findByTestId('live-rooms-settings')).toHaveTextContent('Each room is a post')
+    expect(screen.queryByText(/group’s menu/)).not.toBeInTheDocument()
+    expect(screen.getByTestId('live-rooms-settings-view-link')).toHaveAttribute('href', '/groups/regen-studio/live-rooms')
+    expect(screen.getByTestId('live-rooms-settings-records-link')).toHaveAttribute('href', '/groups/regen-studio/rooms')
   })
 })

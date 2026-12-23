@@ -179,11 +179,19 @@ function joinAnswer (roomId, extra = {}) {
   }
 }
 
-async function fakeTheRoom (page, { room = {}, join = {} } = {}) {
+// joinError: a GraphQL error to answer joinLiveRoom with. guests: what checkLiveRoomGuests answers, one after another.
+async function fakeTheRoom (page, { room = {}, join = {}, joinError, guests } = {}) {
   await page.addInitScript(config => { window.__fakeRoom = config }, room)
   await page.route('**/@cloudflare_realtimekit.js*', route => route.fulfill({ contentType: 'application/javascript', body: FAKE_SDK }))
+  const answers = [...(guests || [])]
   await page.route('**/noo/graphql', async route => {
-    if (!(route.request().postData() || '').includes('JoinLiveRoom')) return route.fallback()
+    const body = route.request().postData() || ''
+    if (body.includes('CheckLiveRoomGuests') && guests) {
+      const answer = answers.length > 1 ? answers.shift() : answers[0]
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { checkLiveRoomGuests: answer } }) })
+    }
+    if (!body.includes('JoinLiveRoom')) return route.fallback()
+    if (joinError) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { joinLiveRoom: null }, errors: [joinError] }) })
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { joinLiveRoom: joinAnswer(roomIdOf(), join) } }) })
   })
 }
@@ -359,5 +367,68 @@ test.describe('a live room, laid out', () => {
     await expect(settings.getByTestId('live-rooms-screen-share-hosts')).toHaveAttribute('aria-pressed', 'true', uiTimeout)
     expect(JSON.parse(sql(`SELECT settings->'liveRooms' FROM groups WHERE slug = '${GROUP_SLUG}'`))).toMatchObject({ micOnJoin: 'choice', cameraPrompt: true, screenShare: 'hosts' })
     await page.screenshot({ path: `${SHOTS}/pr-1835-settings-join-defaults.png`, fullPage: true })
+  })
+
+  test('the settings say rooms are posts in the Live rooms view, and a plan without rooms needs a higher one', async ({ page }) => {
+    await page.goto(`/groups/${GROUP_SLUG}/settings/rooms`)
+    await waitPastRootSessionLoading(page)
+    const settings = page.getByTestId('live-rooms-settings')
+    await expect(settings).toContainText('Each room is a post', uiTimeout)
+    await expect(settings.getByTestId('live-rooms-settings-view-link')).toHaveAttribute('href', `/groups/${GROUP_SLUG}/live-rooms`)
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r2-settings-wording.png`, fullPage: true })
+
+    // Pro, on a plan with live rooms taken out
+    sql(`UPDATE hylo_pro_subscriptions SET features = '{"liveAudioVideo": false}'::jsonb WHERE note = '${PRO_NOTE}'`)
+    try {
+      await page.reload()
+      await waitPastRootSessionLoading(page)
+      const locked = page.getByTestId('live-rooms-settings-locked')
+      await expect(locked).toContainText('Live rooms come with a higher Hylo Pro plan.', uiTimeout)
+      await expect(locked.getByRole('link', { name: 'See Hylo Pro' })).toHaveAttribute('href', `/groups/${GROUP_SLUG}/settings/billing`)
+      await page.screenshot({ path: `${SHOTS}/pr-1835-r2-settings-higher-plan.png` })
+    } finally {
+      sql(`UPDATE hylo_pro_subscriptions SET features = NULL WHERE note = '${PRO_NOTE}'`)
+    }
+  })
+
+  test('in a public room with no member left, everyone sees the countdown, and guests are told when it closes to them', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const soon = seconds => new Date(Date.now() + seconds * 1000).toISOString()
+    await fakeTheRoom(page, {
+      room: { people: 2 },
+      join: { role: 'participant', guarded: true, member: false },
+      guests: [{ guarded: true, memberPresent: false, guests: 2, closesAt: soon(45), closed: false }]
+    })
+    const room = await openRoom(page)
+    const warning = room.getByTestId('room-guest-warning')
+    await expect(warning).toContainText('The room will close for guests in', uiTimeout)
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r2-guest-warning.png` })
+  })
+
+  test('a guest whose time is up is told why they left', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await fakeTheRoom(page, {
+      join: { role: 'participant', guarded: true, member: false },
+      guests: [{ guarded: true, memberPresent: false, guests: 0, closesAt: new Date().toISOString(), closed: true }]
+    })
+    await ensurePost(page)
+    await page.goto(`/groups/${GROUP_SLUG}/post/${postId}`)
+    await waitPastRootSessionLoading(page)
+    await page.locator('[data-testid=live-room-media][data-variant=detail]').getByTestId('live-room-join').click()
+    await expect(page.getByTestId('live-room-status')).toContainText('The room closed to guests because no member of its group was in it.', uiTimeout)
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r2-guest-closed.png` })
+  })
+
+  test('a guest turned away from a standing room is told when they can come in', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await fakeTheRoom(page, {
+      joinError: { message: 'This room is open to guests only while a member of its group is in it.', extensions: { code: 'LIVE_ROOM_NEEDS_MEMBER', timed: false } }
+    })
+    await ensurePost(page)
+    await page.goto(`/groups/${GROUP_SLUG}/post/${postId}`)
+    await waitPastRootSessionLoading(page)
+    await page.locator('[data-testid=live-room-media][data-variant=detail]').getByTestId('live-room-join').click()
+    await expect(page.getByTestId('live-room-status')).toContainText('You can join this room while a member of its group is in it.', uiTimeout)
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r2-guest-turned-away.png` })
   })
 })

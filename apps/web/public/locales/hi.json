@@ -325,7 +325,6 @@
   "At least one group required": "कम से कम एक समूह आवश्यक है",
   "At least one proposal option required": "कम से कम एक प्रस्ताव विकल्प आवश्यक है",
   "Attach file": "फ़ाइल संलग्न करें",
-  "Audio and video rooms in your group’s menu that members can drop into.": "आपके समूह के मेनू में ऑडियो और वीडियो रूम, जिनमें सदस्य कभी भी आ सकते हैं।",
   "Audio and video rooms to drop into": "ऑडियो और वीडियो रूम जिनमें आप आ सकते हैं",
   "Audio room": "ऑडियो रूम",
   "Audio room minutes": "ऑडियो रूम मिनट",
@@ -3883,7 +3882,6 @@
   "Thank you for supporting Hylo!": "Hylo का समर्थन करने के लिए धन्यवाद!",
   "Your supporter badge is off until you turn it on in your settings.": "जब तक आप सेटिंग्स में चालू नहीं करते, आपका समर्थक बैज बंद रहेगा।",
   "Go to your Support Hylo settings": "अपनी 'Hylo का समर्थन करें' सेटिंग्स पर जाएँ",
-  "Go to your rooms": "अपने रूम पर जाएँ",
   "Hylo supporter badge": "Hylo समर्थक बैज",
   "Show a supporter badge on this group": "इस समूह पर समर्थक बैज दिखाएँ",
   "Only shows that this group supports Hylo, never how much.": "सिर्फ़ यह दिखाता है कि यह समूह Hylo का समर्थन करता है, कभी यह नहीं कि कितना।",
@@ -4003,5 +4001,14 @@
   "Who can share their screen": "कौन अपनी स्क्रीन शेयर कर सकता है",
   "You muted {{name}}": "आपने {{name}} को म्यूट किया",
   "Your microphone is on": "आपका माइक्रोफ़ोन चालू है",
-  "{{name}} asked to share their screen": "{{name}} ने अपनी स्क्रीन शेयर करने के लिए पूछा"
+  "{{name}} asked to share their screen": "{{name}} ने अपनी स्क्रीन शेयर करने के लिए पूछा",
+  "Audio and video rooms people can drop into. Each room is a post: make one with Create, choosing Live room, and find them all in your group’s Live rooms view.": "ऑडियो और वीडियो रूम जिनमें लोग कभी भी आ सकते हैं। हर रूम एक पोस्ट है: बनाएँ में लाइव रूम चुनकर एक बनाएँ, और सभी रूम अपने समूह के लाइव रूम व्यू में पाएँ।",
+  "Live rooms come with a higher Hylo Pro plan.": "लाइव रूम Hylo Pro के ऊँचे प्लान के साथ आते हैं।",
+  "No member of this group is here. The room will close for guests in {{seconds}} seconds unless a member joins.": "इस समूह का कोई सदस्य यहाँ नहीं है। जब तक कोई सदस्य नहीं जुड़ता, रूम {{seconds}} सेकंड में मेहमानों के लिए बंद हो जाएगा।",
+  "Nobody else from this group is here. Guests from outside the group will have to leave in {{seconds}} seconds unless a member joins.": "इस समूह से कोई और यहाँ नहीं है। जब तक कोई सदस्य नहीं जुड़ता, समूह के बाहर के मेहमानों को {{seconds}} सेकंड में जाना होगा।",
+  "Open the Live rooms view": "लाइव रूम व्यू खोलें",
+  "Recordings and transcripts": "रिकॉर्डिंग और ट्रांसक्रिप्ट",
+  "The room closed to guests because no member of its group was in it.": "रूम मेहमानों के लिए बंद हो गया क्योंकि इसके समूह का कोई सदस्य इसमें नहीं था।",
+  "You can join this room from 15 minutes before it starts until 15 minutes after it ends, or while a member of its group is in it.": "आप इस रूम में इसके शुरू होने से 15 मिनट पहले से इसके खत्म होने के 15 मिनट बाद तक, या जब तक इसके समूह का कोई सदस्य इसमें हो, जुड़ सकते हैं।",
+  "You can join this room while a member of its group is in it. Try again when one of them is here.": "आप इस रूम में तब जुड़ सकते हैं जब इसके समूह का कोई सदस्य इसमें हो। उनमें से किसी के आने पर फिर से कोशिश करें।"
 }
