@@ -116,7 +116,7 @@ const participants = emitter({
   async updatePermissions (ids, patch) { calls.push('permissions:' + ids.join(',') + ':' + JSON.stringify(patch)) },
   async kickAll () {}
 })
-const permissions = emitter({ canProduceScreenshare: config.canShare === false ? 'NOT_ALLOWED' : 'ALLOWED', chatPublic: { canSend: true } })
+const permissions = emitter({ canProduceScreenshare: config.canShare === false ? 'NOT_ALLOWED' : 'ALLOWED', canProduceAudio: config.canSpeak === false ? 'NOT_ALLOWED' : 'ALLOWED', chatPublic: { canSend: true } })
 export default class RealtimeKitClient {
   static async init ({ defaults }) {
     window.__fakeRoomInits = (window.__fakeRoomInits || 0) + 1
@@ -151,6 +151,7 @@ export default class RealtimeKitClient {
         setTimeout(() => {
           participants.emit('activeSpeaker', { peerId: 'p2' })
           for (const peerId of config.asksToShare || []) participants.emit('broadcastedMessage', { type: 'hylo:share', payload: { kind: 'ask', peerId, asked: true } })
+          for (const peerId of config.handsUp || []) participants.emit('broadcastedMessage', { type: 'hylo:hand', payload: { peerId, raised: true } })
         }, 300)
       },
       async leave () {}
@@ -180,9 +181,11 @@ function joinAnswer (roomId, extra = {}) {
   }
 }
 
-// joinError: a GraphQL error to answer joinLiveRoom with. guests: what checkLiveRoomGuests answers, one after another.
+// joinError: a GraphQL error to answer joinLiveRoom with (or a list, answered in turn, then the room).
+// guests: what checkLiveRoomGuests answers, one after another.
 async function fakeTheRoom (page, { room = {}, join = {}, joinError, guests } = {}) {
-  const counts = { joins: 0 }
+  const counts = { joins: 0, knockAnswers: [] }
+  const joinErrors = Array.isArray(joinError) ? [...joinError] : null
   await page.addInitScript(config => { window.__fakeRoom = config }, room)
   await page.route('**/@cloudflare_realtimekit.js*', route => route.fulfill({ contentType: 'application/javascript', body: FAKE_SDK }))
   const answers = [...(guests || [])]
@@ -192,9 +195,16 @@ async function fakeTheRoom (page, { room = {}, join = {}, joinError, guests } = 
       const answer = answers.length > 1 ? answers.shift() : answers[0]
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { checkLiveRoomGuests: answer } }) })
     }
+    if (body.includes('AnswerLiveRoomKnock')) {
+      counts.knockAnswers.push(JSON.parse(body).variables)
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { answerLiveRoomKnock: { success: true } } }) })
+    }
     if (!body.includes('JoinLiveRoom')) return route.fallback()
     counts.joins++
-    if (joinError) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { joinLiveRoom: null }, errors: [joinError] }) })
+    if (joinErrors) {
+      const next = joinErrors.shift()
+      if (next) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { joinLiveRoom: null }, errors: [next] }) })
+    } else if (joinError) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { joinLiveRoom: null }, errors: [joinError] }) })
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { joinLiveRoom: joinAnswer(roomIdOf(), join) } }) })
   })
   return counts
@@ -393,6 +403,107 @@ test.describe('a live room, laid out', () => {
     await expect(room).toBeVisible()
     expect(counts.joins).toBe(1)
     expect(await page.evaluate(() => window.__fakeRoomInits)).toBe(1)
+  })
+
+  test('the post editor sets a room\'s own settings, starting from the group\'s', async ({ page }) => {
+    sql(`UPDATE groups SET settings = COALESCE(settings, '{}'::jsonb) - 'liveRoomOverrides' WHERE slug = '${GROUP_SLUG}'`)
+    await page.goto(`/groups/${GROUP_SLUG}/all?create=post&newPostType=live_room`)
+    await waitPastRootSessionLoading(page)
+    const modal = page.locator('#create-modal-content')
+    await expect(modal.getByTestId('live-room-options')).toBeVisible(uiTimeout)
+    await modal.getByTestId('post-editor-title').fill(`${ROOM_NAME} town hall`)
+    await expect(modal.getByTestId('live-room-settings-toggle')).toContainText('Use the group’s settings')
+    await modal.getByTestId('live-room-settings-toggle').click()
+    await modal.getByTestId('live-room-setting-screenShare').selectOption('hosts')
+    await modal.getByTestId('live-room-setting-micOnJoin').selectOption('muted')
+    await modal.getByTestId('live-room-setting-chat').selectOption('hosts')
+    await expect(modal.getByTestId('live-room-settings-toggle')).toContainText('Changed for this room: 3')
+    await modal.getByTestId('live-room-options').screenshot({ path: `${SHOTS}/pr-1835-r4-editor-room-settings.png` })
+    const saved = page.waitForResponse(res => res.url().includes('/noo/graphql') && (res.request().postData() || '').includes('CreatePost'))
+    await modal.getByTestId('post-editor-submit').click()
+    expect((await (await saved).json()).errors).toBeUndefined()
+    const roomId = sql(`SELECT id FROM live_rooms WHERE name = '${ROOM_NAME} town hall'`)
+    expect(JSON.parse(sql(`SELECT settings->'liveRoomOverrides'->'${roomId}' FROM groups WHERE slug = '${GROUP_SLUG}'`))).toEqual({ screenShare: 'hosts', micOnJoin: 'muted', chat: 'hosts' })
+    sql(`UPDATE posts SET active = false WHERE name = '${ROOM_NAME} town hall'`)
+    sql(`DELETE FROM live_rooms WHERE name = '${ROOM_NAME} town hall'`)
+  })
+
+  test('a guest knocks and waits, and is let in once a member admits them', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const knocking = { message: 'Waiting for someone to let you in', extensions: { code: 'LIVE_ROOM_KNOCKING' } }
+    const counts = await fakeTheRoom(page, { join: { role: 'participant', guarded: true, member: false }, joinError: [knocking, knocking] })
+    await ensurePost(page)
+    await page.goto(`/groups/${GROUP_SLUG}/post/${postId}`)
+    await waitPastRootSessionLoading(page)
+    await page.locator('[data-testid=live-room-media][data-variant=detail]').getByTestId('live-room-join').click()
+    await expect(page.getByTestId('live-room-knocking')).toContainText('Waiting for someone to let you in', uiTimeout)
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r4-knock-guest.png` })
+    // Asked again every few seconds; let in on the third
+    await expect(page.getByTestId('live-room')).toBeVisible({ timeout: 30000 })
+    expect(counts.joins).toBe(3)
+  })
+
+  test('a guest who is turned away is told', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await fakeTheRoom(page, { joinError: { message: 'You were not let into this room this time', extensions: { code: 'LIVE_ROOM_KNOCK_DENIED' } } })
+    await ensurePost(page)
+    await page.goto(`/groups/${GROUP_SLUG}/post/${postId}`)
+    await waitPastRootSessionLoading(page)
+    await page.locator('[data-testid=live-room-media][data-variant=detail]').getByTestId('live-room-join').click()
+    await expect(page.getByTestId('live-room-status')).toContainText('You were not let in this time.', uiTimeout)
+  })
+
+  test('members in the room see who is knocking, and admit or deny them', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const counts = await fakeTheRoom(page, {
+      join: { guarded: true, member: true },
+      guests: [{ guarded: true, memberPresent: true, guests: 0, closesAt: null, closed: false, knock: true, knocks: [{ userId: '901', name: 'Gus Guest' }, { userId: '902', name: 'Vera Visitor' }] }]
+    })
+    const room = await openRoom(page)
+    await expect(room.getByTestId('room-knock')).toHaveCount(2, uiTimeout)
+    await expect(room.getByTestId('room-knocks')).toContainText('Gus Guest wants to join')
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r4-knock-host.png` })
+    await room.getByTestId('room-knock').filter({ hasText: 'Gus Guest' }).getByTestId('room-knock-admit').click()
+    await room.getByTestId('room-knock').filter({ hasText: 'Vera Visitor' }).getByTestId('room-knock-deny').click()
+    await expect(room.getByTestId('room-knock')).toHaveCount(0)
+    expect(counts.knockAnswers).toEqual([{ roomId: roomIdOf(), guestId: '901', admit: true }, { roomId: roomIdOf(), guestId: '902', admit: false }])
+  })
+
+  test('where the room\'s chat is off, the chat says so instead of offering a box', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await ensurePost(page)
+    sql(`UPDATE groups SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{liveRoomOverrides}', jsonb_build_object('${roomIdOf()}', '{"chat": "off"}'::jsonb)) WHERE slug = '${GROUP_SLUG}'`)
+    try {
+      await fakeTheRoom(page, { join: { chat: 'off', canChat: false } })
+      const room = await openRoom(page)
+      await room.getByTestId('room-expand').click()
+      await expect(room.getByTestId('comments-room-chat-closed')).toContainText('Chat is off in this room', uiTimeout)
+      await page.screenshot({ path: `${SHOTS}/pr-1835-r4-chat-off.png` })
+    } finally {
+      sql(`UPDATE groups SET settings = COALESCE(settings, '{}'::jsonb) - 'liveRoomOverrides' WHERE slug = '${GROUP_SLUG}'`)
+    }
+  })
+
+  test('where people ask before speaking, someone raises a hand to ask and a host lets them speak', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await fakeTheRoom(page, { room: { canSpeak: false }, join: { role: 'participant', askToSpeak: true, canSpeak: false } })
+    let room = await openRoom(page)
+    await expect(room.getByTestId('room-mic')).toHaveCount(0)
+    await expect(room.getByTestId('room-hand')).toContainText('Ask to speak')
+    await room.getByTestId('room-hand').click()
+    await expect(room.getByTestId('room-hand')).toContainText('Cancel request')
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r4-ask-to-speak-participant.png` })
+
+    // A host sees the raised hand as a request
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await fakeTheRoom(page, { room: { handsUp: ['p3'] }, join: { askToSpeak: true, canSpeak: true } })
+    room = await openRoom(page)
+    await expect(room.getByTestId('room-speak-request')).toContainText('Ada Okafor asked to speak', uiTimeout)
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r4-ask-to-speak-host.png` })
+    await room.getByTestId('room-speak-allow').click()
+    const calls = await page.evaluate(() => window.__fakeRoomCalls)
+    expect(calls).toContain('permissions:p3:{"media":{"audio":{"canProduce":1}}}')
+    expect(calls).toContain('broadcast:hylo:speak:{"peerId":"p3","allowed":true}')
   })
 
   test('each person picks a layout, which is remembered, and can close the side panel', async ({ page }) => {

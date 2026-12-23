@@ -37,12 +37,13 @@ describe('useFullScreenModal', () => {
     expect(video.play).toHaveBeenCalled()
     expect(document.activeElement).toBe(modal)
     expect(document.body.style.overflow).toBe('hidden')
-    expect(dialog.style.visibility).toBe('hidden')
+    // The post dialog is hidden by a stylesheet rule on this
+    expect(document.body.dataset.liveRoomFullscreen).toBe('open')
 
     rerender({ open: false })
     expect(document.querySelector('[data-testid=live-room-fullscreen]')).toBe(null)
     expect(document.body.style.overflow).toBe('')
-    expect(dialog.style.visibility).toBe('')
+    expect(document.body.dataset.liveRoomFullscreen).toBe(undefined)
   })
 
   it('leaves full screen on Escape, before a post dialog behind it can hear it, but not while a menu is open over it or someone is typing', () => {
