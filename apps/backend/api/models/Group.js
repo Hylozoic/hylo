@@ -18,6 +18,7 @@ import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
 import { track } from '../../lib/analytics/track'
 import { AnalyticsEvents, assertProFeature, isGroupAssistantAgreement, LocationHelpers, POST_TYPE_TO_TYPED_VIEW } from '@hylo/shared'
 import HasSettings from './mixins/HasSettings'
+import { lockProjectPostType, withoutNewProjectType } from './post/validatePostData'
 import findOrCreateThread from './post/findOrCreateThread'
 import { finishQueuedChatSpaceConversion } from './space/convertChatSpaceToDiscussion'
 import { groupFilter } from '../graphql/filters'
@@ -1121,6 +1122,10 @@ module.exports = bookshelf.Model.extend(merge({
 
     const attributes = mapValues(pick(changes, whitelist), (v, k) => trimAttrs.includes(k) ? trim(v) : v)
     const saneAttrs = clone(attributes)
+    // Project can stay on, or be turned off, but a group that does not already accept it cannot add it
+    if (Object.prototype.hasOwnProperty.call(saneAttrs, 'accepted_post_types')) {
+      saneAttrs.accepted_post_types = lockProjectPostType(this.get('accepted_post_types'), saneAttrs.accepted_post_types)
+    }
     const wasAutoAdd = this.get('type') === 'space' && !!this.getSetting('auto_add_members')
     const hadMurmurationsProfile = this.hasMurmurationsProfile()
 
@@ -1604,6 +1609,11 @@ module.exports = bookshelf.Model.extend(merge({
     // Convert the GeoJSON boundary into the geometry column's format
     if (!isEmpty(data.geo_shape)) {
       attrs.geo_shape = Group.geoShapeFromGeoJSON(data.geo_shape)
+    }
+
+    // New groups do not get the project post type, even if the client sends it
+    if (attrs.accepted_post_types != null) {
+      attrs.accepted_post_types = withoutNewProjectType(attrs.accepted_post_types)
     }
 
     // XXX: for now groups by default cannot post to public on production
