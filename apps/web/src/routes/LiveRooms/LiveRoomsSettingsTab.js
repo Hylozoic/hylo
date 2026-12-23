@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Lock, Mic, MicOff, MonitorUp, ShieldCheck, UserCog, Users, Video } from 'lucide-react'
+import { Lock, MessageSquare, MessageSquareOff, Mic, MicOff, MonitorUp, ShieldCheck, UserCog, Users, Video } from 'lucide-react'
 import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
 import { Switch } from 'components/ui/switch'
@@ -122,6 +122,11 @@ export default function LiveRoomsSettingsTab ({ group }) {
     ['unmuted', Mic, t('Unmuted'), t('Everyone comes in with their microphone on, ready to talk.')],
     ['choice', UserCog, t('Each person’s choice'), t('People come in the way they left their microphone in their last room.')]
   ]
+  const chatChoices = [
+    ['on', MessageSquare, t('Everyone can write'), t('Anyone in a room can write in its chat.')],
+    ['hosts', ShieldCheck, t('Only hosts can write'), t('For announcements: the room’s host, stewards and moderators write, and everyone reads.')],
+    ['off', MessageSquareOff, t('Off'), t('Rooms have no chat. What was written before stays.')]
+  ]
   const sharers = [
     ['everyone', MonitorUp, t('Everyone'), t('Anyone in a video room can share their screen.')],
     ['hosts', ShieldCheck, t('Hosts only'), t('The room’s host, stewards and moderators can share. Anyone else asks, and a host can allow them.')]
@@ -216,6 +221,41 @@ export default function LiveRoomsSettingsTab ({ group }) {
             disabled={saving}
             testId='live-rooms-screen-share'
           />
+        )}
+
+        {settings.enabled && (
+          <label className='flex items-center justify-between gap-4 rounded-lg border-2 border-foreground/15 bg-card p-3'>
+            <span className='min-w-0'>
+              <span className='block text-sm font-semibold text-foreground'>{t('People ask before speaking')}</span>
+              <span className='block text-xs text-foreground/60'>{t('In video rooms, people who are not hosts raise a hand, and a host lets them speak. For larger rooms.')}</span>
+            </span>
+            <Switch checked={!!settings.askToSpeak} onCheckedChange={askToSpeak => save({ askToSpeak })} disabled={saving} data-testid='live-rooms-ask-to-speak' aria-label={t('People ask before speaking')} />
+          </label>
+        )}
+
+        {settings.enabled && (
+          <OptionGroup
+            title={t('Chat in rooms')}
+            options={chatChoices}
+            value={settings.chat || 'on'}
+            onPick={chat => save({ chat })}
+            disabled={saving}
+            testId='live-rooms-chat'
+          />
+        )}
+
+        {settings.enabled && (
+          <label className='flex items-center justify-between gap-4 rounded-lg border-2 border-foreground/15 bg-card p-3'>
+            <span className='min-w-0'>
+              <span className='block text-sm font-semibold text-foreground'>{t('Guests knock to come in')}</span>
+              <span className='block text-xs text-foreground/60'>{t('In a room on a public post, people from outside the group wait until a member of the group in the room lets them in.')}</span>
+            </span>
+            <Switch checked={!!settings.knock} onCheckedChange={knock => save({ knock })} disabled={saving} data-testid='live-rooms-knock' aria-label={t('Guests knock to come in')} />
+          </label>
+        )}
+
+        {settings.enabled && (
+          <p className='m-0 text-xs text-foreground/60'>{t('These are the defaults for every room. A room’s host can change them for one room in its post.')}</p>
         )}
 
         {settings.enabled && (

@@ -20,21 +20,25 @@ const TIMEOUT_MS = 15000
  *   role     'host' (a steward: may mute, remove and record) or 'participant';
  *   captions whether what this person says is turned into live captions.
  * A video room's participant may also be kept from sharing their screen until a
- * host allows it, for groups where only hosts share (`share: false`): two more.
+ * host allows it, for rooms where only hosts share (`share: false`), and from
+ * speaking until a host allows it, for rooms where people ask before speaking
+ * (`speak: false`): six more, one for each mix of those and captions.
  * An audio room can also have a stage: hosts speak, and everyone else comes in
  * as a 'listener' who has to ask a host before they can. Those are four more.
  * One more, the viewer, is for the muted look into a live room that its card gives:
  * it can see and hear, cannot be seen or heard, and is not shown to the people in the room.
- * All fifteen are made on the provider's app by ensureProviderRoles.
+ * All nineteen are made on the provider's app by ensureProviderRoles.
  */
 export const LIVE_ROOM_ROLES = ['host', 'participant', 'listener']
 
 // Only a video room's participant can be kept from sharing: a host always may, and nobody shares in an audio room
 const keptFromSharing = ({ mode, role, stage, share = true }) => !share && !stage && mode !== 'audio' && role !== 'host'
+// Likewise only a video room's participant asks before speaking (an audio room has its stage for that)
+const keptFromSpeaking = ({ mode, role, stage, speak = true }) => !speak && !stage && mode !== 'audio' && role !== 'host'
 
-export const providerRoleName = ({ mode, role, captions, stage, share = true }) => stage
+export const providerRoleName = ({ mode, role, captions, stage, share = true, speak = true }) => stage
   ? `hylo_stage_${role === 'host' ? 'host' : 'listener'}${captions ? '_cc' : ''}`
-  : `hylo_${mode === 'audio' ? 'audio' : 'video'}_${role === 'host' ? 'host' : 'member'}${keptFromSharing({ mode, role, stage, share }) ? '_noshare' : ''}${captions ? '_cc' : ''}`
+  : `hylo_${mode === 'audio' ? 'audio' : 'video'}_${role === 'host' ? 'host' : 'member'}${keptFromSharing({ mode, role, stage, share }) ? '_noshare' : ''}${keptFromSpeaking({ mode, role, stage, speak }) ? '_asks' : ''}${captions ? '_cc' : ''}`
 
 // Only its colors are used by the provider's own interface, which Hylo does not show
 const UNUSED_INTERFACE = {
@@ -57,16 +61,18 @@ const UNUSED_INTERFACE = {
 }
 
 /** What the provider is told one role may do. */
-export function providerRoleDefinition ({ mode, role, captions, stage = false, share = true }) {
+export function providerRoleDefinition ({ mode, role, captions, stage = false, share = true, speak = true }) {
   const host = role === 'host'
   const audioOnly = stage || mode === 'audio'
   const seen = audioOnly ? 'NOT_ALLOWED' : 'ALLOWED'
   // Someone kept from sharing can be allowed to by a host, in the room (see can_change_participant_permissions)
   const shares = keptFromSharing({ mode, role, stage, share }) ? 'NOT_ALLOWED' : seen
   // On a stage, a host may speak and a listener may ask to
-  const heard = stage && !host ? 'CAN_REQUEST' : 'ALLOWED'
+  // On a stage, a host may speak and a listener may ask to. Someone who asks before speaking in a
+  // video room cannot until a host allows them, in the room (see can_change_participant_permissions)
+  const heard = stage && !host ? 'CAN_REQUEST' : keptFromSpeaking({ mode, role, stage, speak }) ? 'NOT_ALLOWED' : 'ALLOWED'
   return {
-    name: providerRoleName({ mode, role, captions, stage, share }),
+    name: providerRoleName({ mode, role, captions, stage, share, speak }),
     config: {
       view_type: audioOnly ? 'AUDIO_ROOM' : 'GROUP_CALL',
       media: {
@@ -149,7 +155,9 @@ const allRoleDefinitions = () => [
   providerViewerRoleDefinition(),
   ...['video', 'audio'].flatMap(mode =>
     ['host', 'participant'].flatMap(role => [false, true].map(captions => providerRoleDefinition({ mode, role, captions })))),
-  ...[false, true].map(captions => providerRoleDefinition({ mode: 'video', role: 'participant', captions, share: false })),
+  // A video room's participant who cannot share, cannot speak, or both, until a host allows it
+  ...[[false, true], [true, false], [false, false]].flatMap(([share, speak]) =>
+    [false, true].map(captions => providerRoleDefinition({ mode: 'video', role: 'participant', captions, share, speak }))),
   ...['host', 'listener'].flatMap(role => [false, true].map(captions => providerRoleDefinition({ mode: 'audio', role, captions, stage: true })))
 ]
 
@@ -408,14 +416,15 @@ export async function addProviderViewer ({ meetingId, userId }, deps) {
  * Lets one person into a meeting. Returns { token, participantId }: the token
  * is what their browser joins with. `userId` is recorded with the provider as
  * the participant's own id, so its webhooks can say who was in the room.
- * `share: false` keeps a video room's participant from sharing their screen until a host allows it.
+ * `share: false` keeps a video room's participant from sharing their screen until a host allows it,
+ * and `speak: false` from speaking.
  */
-export async function addProviderParticipant ({ meetingId, userId, name, picture, role, mode = 'video', captions = false, stage = false, share = true }, deps) {
+export async function addProviderParticipant ({ meetingId, userId, name, picture, role, mode = 'video', captions = false, stage = false, share = true, speak = true }, deps) {
   if (!LIVE_ROOM_ROLES.includes(role) || (role === 'listener') !== (stage && role !== 'host')) throw new Error(`Unknown room role "${role}"`)
   const add = () => request('POST', `/meetings/${encodeURIComponent(meetingId)}/participants`, {
     name: String(name || 'Member').slice(0, 80),
     ...(picture ? { picture } : {}),
-    preset_name: providerRoleName({ mode, role, captions, stage, share }),
+    preset_name: providerRoleName({ mode, role, captions, stage, share, speak }),
     custom_participant_id: String(userId),
     token: { expires_on: new Date(Date.now() + JOIN_TOKEN_HOURS * 3600 * 1000).toISOString() }
   }, deps)

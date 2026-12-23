@@ -4,7 +4,7 @@ import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { ArrowDownToLine, Camera, Captions, Check, Circle, Columns2, GalleryHorizontal, Hand, LayoutGrid, Maximize2, Mic, MicOff, Minimize2, MonitorUp, MonitorX, PanelRightClose, PanelRightOpen, PhoneOff, Sparkles, Users, Video, VideoOff, Volume2, X } from 'lucide-react'
 import Loading from 'components/Loading'
-import { endLiveRoom, joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
+import { answerLiveRoomKnock, endLiveRoom, joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
 import useAloneTimeout from './useAloneTimeout'
 import useGuestCheck from './useGuestCheck'
@@ -31,6 +31,7 @@ import { micOnWhenJoining, pickMainPerson, resolveRoomLayout, saveMicOn, savedRo
  */
 
 const MAX_TILES = 11
+const KNOCK_RETRY_SECONDS = 5
 
 // Re-renders when anything about the meeting changes. The meeting object is
 // the state: components read from it directly on each render.
@@ -237,7 +238,40 @@ function useRaisedHands (meeting, onRaised) {
     }
   }, [mine, tell])
 
-  return { hands, mine, toggle }
+  // Puts my hand down, as when a host has answered it
+  const lower = useCallback(() => {
+    setMine(false)
+    tell(false).catch(() => {})
+  }, [tell])
+
+  return { hands, mine, toggle, lower }
+}
+
+const SPEAK_MESSAGE = 'hylo:speak'
+
+// Where people ask before speaking (a video room's askToSpeak), a raised hand is the request: hosts
+// allow it, which the provider then lets that person do (by changing what their role lets them do,
+// in this room), or say not now. Everyone is told the answer by a message the provider passes on.
+function useSpeakRequests (meeting, { enabled, onAnswer }) {
+  const selfId = meeting.self.id
+  const latest = useRef(onAnswer)
+  latest.current = onAnswer
+  useEffect(() => {
+    if (!enabled) return
+    const onMessage = ({ type, payload }) => {
+      if (type === SPEAK_MESSAGE && payload?.peerId === selfId) latest.current?.(!!payload.allowed)
+    }
+    meeting.participants.on('broadcastedMessage', onMessage)
+    return () => meeting.participants.removeListener('broadcastedMessage', onMessage)
+  }, [meeting, enabled, selfId])
+  const tell = (person, allowed) => Promise.resolve(meeting.participants.broadcastMessage(SPEAK_MESSAGE, { peerId: person.id, allowed }))
+  return {
+    allow: async person => {
+      await meeting.participants.updatePermissions([person.id], { media: { audio: { canProduce: PERMISSION_ALLOWED } } })
+      await tell(person, true)
+    },
+    decline: person => tell(person, false)
+  }
 }
 
 const SHARE_MESSAGE = 'hylo:share'
@@ -481,7 +515,7 @@ function LayoutPicker ({ value, onChange }) {
   )
 }
 
-function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, stillKept, takesStill, canRecord, cameraPrompt, canShareScreen, screenShare, guarded, member, onGuestWarning, onLeave, compact, expanded, onToggleExpand, chat }) {
+function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, stillKept, takesStill, canRecord, cameraPrompt, canShareScreen, screenShare, askToSpeak, canSpeak, canChat: canChatHere = true, chatMode = 'on', guarded, member, onGuestWarning, onLeave, compact, expanded, onToggleExpand, chat }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   useMeetingUpdates(meeting)
@@ -519,7 +553,7 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
   const others = meeting.participants.joined.toArray()
   const isAudioRoom = room.mode === 'audio'
   const messages = (meeting.chat?.messages || []).filter(message => message.type === 'text')
-  const canChat = self.permissions?.chatPublic?.canSend !== false
+  const canChat = canChatHere && self.permissions?.chatPublic?.canSend !== false
   const total = others.length + 1
   const isHost = role === 'host'
 
@@ -616,6 +650,17 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
   // In a room on a public post, people from outside the group may stay only while a member is here
   const leaveAsGuest = useCallback(() => onLeave('guests'), [onLeave])
   const guestCheck = useGuestCheck(room.id, guarded, { isGuest: !member, onClosed: leaveAsGuest, onWarning: onGuestWarning })
+  // Where guests knock, the members here see who is waiting, and let them in or not
+  const [answered, setAnswered] = useState(() => new Set())
+  const knocks = (guestCheck.knocks || []).filter(knocker => !answered.has(knocker.userId))
+  const answerKnock = async (knocker, admit) => {
+    setAnswered(previous => new Set(previous).add(knocker.userId))
+    const response = await dispatch(answerLiveRoomKnock(room.id, knocker.userId, admit)).catch(err => ({ error: true, payload: err }))
+    if (response?.error) {
+      setAnswered(previous => { const next = new Set(previous); next.delete(knocker.userId); return next })
+      setNotice(response?.payload?.message || t('Something went wrong. Please try again.'))
+    }
+  }
 
   // Someone left alone for a long time is asked if they are still there, then leaves
   const leaveAlone = useCallback(() => onLeave('alone'), [onLeave])
@@ -625,8 +670,18 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
     const person = meeting.participants.joined.toArray().find(other => other.id === peerId)
     if (person) setNotice(t('{{name}} raised their hand', { name: person.name }))
   }, [meeting, t])
-  const { hands, mine: myHandUp, toggle: toggleHand } = useRaisedHands(meeting, onHandRaised)
+  const { hands, mine: myHandUp, toggle: toggleHand, lower: lowerHand } = useRaisedHands(meeting, onHandRaised)
   const handUp = person => person === self ? myHandUp : hands.has(person.id)
+
+  // Where people ask before speaking, whether I may: what the provider lets me do now, or until it says, the server's answer
+  const providerSpeak = self.permissions?.canProduceAudio
+  const speakAllowed = !askToSpeak || (providerSpeak ? providerSpeak === 'ALLOWED' : !!canSpeak)
+  const onSpeakAnswer = useCallback(allowed => {
+    lowerHand()
+    setNotice(allowed ? t('A host let you speak. You can unmute now.') : t('A host did not let you speak this time'))
+  }, [lowerHand, t])
+  const speakAsks = useSpeakRequests(meeting, { enabled: !!askToSpeak, onAnswer: onSpeakAnswer })
+  const speakRequests = askToSpeak && role === 'host' ? others.filter(person => hands.has(person.id)) : []
 
   const hasStage = isAudioRoom && room.speakers === 'stage'
   const stage = useStage(meeting, hasStage, isHost, setNotice, t)
@@ -959,8 +1014,34 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
           </div>
         )}
 
+        {speakRequests.length > 0 && (
+          <div className='mx-4 mb-2 flex flex-col gap-1.5' data-testid='room-speak-requests'>
+            {speakRequests.map(person => (
+              <div key={person.id} className='flex items-center gap-2 rounded-lg border-2 border-selected/50 bg-card px-3 py-2' data-testid='room-speak-request'>
+                <Hand className='w-4 h-4 text-selected shrink-0' />
+                <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{t('{{name}} asked to speak', { name: person.name })}</span>
+                <button type='button' onClick={() => toggle(() => speakAsks.allow(person))} className='h-8 px-3 rounded-md bg-selected text-white text-xs font-bold' data-testid='room-speak-allow'>{t('Let them speak')}</button>
+                <button type='button' onClick={() => toggle(() => speakAsks.decline(person))} className='h-8 px-3 rounded-md border-2 border-foreground/20 text-xs font-bold text-foreground'>{t('Not now')}</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {knocks.length > 0 && (
+          <div className='mx-4 mb-2 flex flex-col gap-1.5' data-testid='room-knocks'>
+            {knocks.map(knocker => (
+              <div key={knocker.userId} className='flex items-center gap-2 rounded-lg border-2 border-selected/50 bg-card px-3 py-2' data-testid='room-knock'>
+                <Avatar name={knocker.name} picture={knocker.avatarUrl} size={24} />
+                <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{t('{{name}} wants to join', { name: knocker.name })}</span>
+                <button type='button' onClick={() => answerKnock(knocker, true)} className='h-8 px-3 rounded-md bg-selected text-white text-xs font-bold' data-testid='room-knock-admit'>{t('Admit')}</button>
+                <button type='button' onClick={() => answerKnock(knocker, false)} className='h-8 px-3 rounded-md border-2 border-foreground/20 text-xs font-bold text-foreground' data-testid='room-knock-deny'>{t('Deny')}</button>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className='flex flex-wrap justify-center gap-x-1.5 gap-y-2 px-2 sm:px-4 pt-3 pb-4 border-t border-foreground/10'>
-          {stage.onStage && (
+          {stage.onStage && (speakAllowed || self.audioEnabled) && (
             <ControlButton
               icon={self.audioEnabled ? Mic : MicOff}
               label={self.audioEnabled ? t('Mute') : t('Unmute')}
@@ -1022,7 +1103,7 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
           {!hasStage && (
             <ControlButton
               icon={Hand}
-              label={myHandUp ? t('Lower hand') : t('Raise hand')}
+              label={askToSpeak && !speakAllowed ? (myHandUp ? t('Cancel request') : t('Ask to speak')) : (myHandUp ? t('Lower hand') : t('Raise hand'))}
               active={myHandUp}
               testId='room-hand'
               onClick={() => toggle(toggleHand)}
@@ -1114,6 +1195,11 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
               </div>
             ))}
           </div>
+          {panel === 'chat' && !chat && !canChatHere && (
+            <p className='m-0 p-2 border-t border-foreground/10 text-center text-xs font-semibold text-foreground/60' role='status'>
+              {chatMode === 'off' ? t('Chat is off in this room') : t('Only hosts can post here')}
+            </p>
+          )}
           {panel === 'chat' && !chat && canChat && (
             <div className='p-2 border-t border-foreground/10 flex gap-2'>
               <input
@@ -1162,9 +1248,12 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
   const [attempt, setAttempt] = useState(0)
   // Whether this person has been warned that guests are about to be put out, to explain being removed
   const guestWarned = useRef(false)
+  // A guest knocking: asked again every few seconds, showing the waiting screen meanwhile
+  const knocking = useRef(false)
 
   useEffect(() => {
     let cancelled = false
+    let retry = null
     let client = null
     const leaveQuietly = () => { if (client) client.leave().catch(() => {}) }
     const onRoomLeft = ({ state }) => {
@@ -1172,7 +1261,7 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
       setMeeting(null)
       setStatus({ state: 'left', reason: state === 'kicked' && guestWarned.current ? 'guests' : state })
     }
-    setStatus({ state: 'joining' })
+    if (!knocking.current) setStatus({ state: 'joining' })
     setMeeting(null)
 
     ;(async () => {
@@ -1184,8 +1273,9 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
       // The SDK is large, so it is fetched only when someone opens a room
       const { default: RealtimeKitClient } = await import('@cloudflare/realtimekit')
       if (cancelled) return
-      // The microphone starts as the group chose; the camera always starts off
-      const audio = micOnWhenJoining(joined.micOnJoin, joined.role)
+      knocking.current = false
+      // The microphone starts as the group chose (off for someone who has to ask first); the camera always starts off
+      const audio = micOnWhenJoining(joined.micOnJoin, joined.role) && joined.canSpeak !== false
       client = await RealtimeKitClient.init({ authToken: joined.authToken, defaults: { audio, video: false } })
       if (cancelled) return leaveQuietly()
       await client.join()
@@ -1197,15 +1287,25 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
       setTranscriptKept(!!joined.transcriptKept)
       setStill({ kept: !!joined.stillKept, takes: !!joined.takesStill })
       setRole(joined.role)
-      setJoinedWith({ cameraPrompt: !!joined.cameraPrompt, canShareScreen: joined.canShareScreen !== false, screenShare: joined.screenShare === 'hosts' ? 'hosts' : 'everyone', guarded: !!joined.guarded, member: joined.member !== false })
+      setJoinedWith({ cameraPrompt: !!joined.cameraPrompt, canShareScreen: joined.canShareScreen !== false, screenShare: joined.screenShare === 'hosts' ? 'hosts' : 'everyone', guarded: !!joined.guarded, member: joined.member !== false, askToSpeak: !!joined.askToSpeak, canSpeak: joined.canSpeak !== false, canChat: joined.canChat !== false, chatMode: joined.chat || 'on' })
       guestWarned.current = false
       setMeeting(client)
       setStatus({ state: 'joined' })
     })().catch(err => {
       if (cancelled) return
       leaveQuietly()
+      const code = err?.extensions?.code
+      // A guest who knocks waits, and asks again in a few seconds, until a member lets them in
+      if (code === 'LIVE_ROOM_KNOCKING') {
+        knocking.current = true
+        setStatus({ state: 'knocking' })
+        retry = setTimeout(() => setAttempt(count => count + 1), KNOCK_RETRY_SECONDS * 1000)
+        return
+      }
+      knocking.current = false
+      if (code === 'LIVE_ROOM_KNOCK_DENIED') return setStatus({ state: 'error', message: t('You were not let in this time.') })
       // A guest turned away is told why in their own language
-      const needsMember = err?.extensions?.code === 'LIVE_ROOM_NEEDS_MEMBER'
+      const needsMember = code === 'LIVE_ROOM_NEEDS_MEMBER'
       setStatus({
         state: 'error',
         message: needsMember
@@ -1218,6 +1318,7 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
 
     return () => {
       cancelled = true
+      clearTimeout(retry)
       if (client) client.self.removeListener('roomLeft', onRoomLeft)
       leaveQuietly()
     }
@@ -1244,6 +1345,23 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
     alone: t('You left the room because nobody else was there.'),
     guests: t('The room closed to guests because no member of its group was in it.')
   }[status.reason] || t('You left the room.')
+
+  if (status.state === 'knocking') {
+    return (
+      <div className='h-full grid place-items-center p-6 text-center' data-testid='live-room-knocking'>
+        <div>
+          <Loading />
+          <p className='m-0 mt-3 text-sm font-bold text-foreground' role='status'>{t('Waiting for someone to let you in')}</p>
+          <p className='m-0 mt-1 text-xs text-foreground/60'>{t('A member of this group in the room will let you in.')}</p>
+          {onLeft && (
+            <button type='button' onClick={() => { knocking.current = false; onLeft() }} className='mt-4 text-sm font-bold text-selected' data-testid='live-room-knock-cancel'>
+              {t('Stop waiting')}
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className='h-full grid place-items-center p-6 text-center' data-testid='live-room-status'>

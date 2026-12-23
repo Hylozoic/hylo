@@ -4115,6 +4115,9 @@ type Mutation {
   # People from outside the room's group may be in it only while a member is, or within a timed room's window
   # (15 minutes either side). Otherwise closesAt says when they are put out, which asking also does once it passes.
   checkLiveRoomGuests(roomId: ID!): JSON
+  # Where a room on a public post has guests knock: a member of its group lets one in (admit) or turns them away,
+  # for the room's current session. Returns { success }.
+  answerLiveRoomKnock(roomId: ID!, guestId: ID!, admit: Boolean!): JSON
   # Says the caller's look into a room is over, so it stops being left out of the room's count
   endLiveRoomPreview(roomId: ID!): JSON
   # Enroll in a track
@@ -4148,7 +4151,8 @@ type Mutation {
   # A member's invitation only pre-approves joining an Open group.
   # Set acceptAgreements to true if user has accepted agreements during join flow.
   joinGroup(groupId: ID, questionAnswers: [QuestionAnswerInput], accessCode: String, invitationToken: String, acceptAgreements: Boolean): Membership
-  # Returns { room, authToken, role, me, micOnJoin, cameraPrompt, canShareScreen, screenShare, … }: authToken is
+  # Returns { room, authToken, role, me, micOnJoin, cameraPrompt, canShareScreen, screenShare, askToSpeak, canSpeak,
+  # chat, canChat, … }: authToken is
   # for this person's browser to join the room with.
   joinLiveRoom(roomId: ID!): JSON
   # Reactivate a prior membership using still-valid purchased/granted access
@@ -4343,7 +4347,8 @@ type Mutation {
   # Update settings related to a Person following a Topic in a Group. DEPRECATED, use updateTopicFollow instead
   updateGroupTopicFollow(id: ID, data: TopicFollowInput): GenericResult
   # Saves a group's room settings: { enabled, starters: 'stewards' | 'members', captions, recording, keepTranscripts,
-  # micOnJoin: 'muted' | 'unmuted' | 'choice', cameraPrompt, screenShare: 'everyone' | 'hosts' }.
+  # micOnJoin: 'muted' | 'unmuted' | 'choice', cameraPrompt, screenShare: 'everyone' | 'hosts', chat: 'on' | 'off' | 'hosts',
+  # askToSpeak, knock }. A room can set micOnJoin to knock for itself with its post (liveRoomSettings).
   # Stewards only. Turning recording or keepTranscripts on needs that Hylo Pro feature (recording, transcriptions).
   # Returns the same shape as the groupLiveRooms query.
   updateLiveRoomSettings(groupId: ID!, settings: JSON!): JSON
@@ -5482,6 +5487,10 @@ input PostInput {
   liveRoomMode: String
   # For a 'live_room' post: 'open' (anyone in the room may speak, the default) or 'stage' (audio only: hosts speak, the rest ask to)
   liveRoomSpeakers: String
+  # For a 'live_room' post: what its room sets for itself over its group's room settings, any of
+  # { micOnJoin, cameraPrompt, screenShare, chat, askToSpeak, knock }; null or {} uses the group's settings.
+  # Only the post's author or a steward or moderator of the room's group can change it.
+  liveRoomSettings: JSON
   # Full location string
   location: String
   # Id to location object with geocoded location deatils

@@ -5,10 +5,6 @@ import { useEffect, useLayoutEffect, useMemo } from 'react'
 // inside the room (z-100 and up, all drawn after this in the page), so those show over it.
 const MODAL_CLASS = 'fixed inset-0 z-[99] bg-background outline-none'
 
-// A post opened over a view sits in a dialog that is drawn above the page (PostDialog). The room
-// leaves it for full screen, so it is hidden meanwhile rather than left showing through.
-const HIDDEN_WHILE_OPEN = '.PostDialog-Overlay, .PostDialog-Content'
-
 // Menus, popovers and dialogs that can be open over the room, which Escape should close first
 const LAYERED_OVER = '[data-radix-popper-content-wrapper], [data-testid=room-layout-menu], [role=dialog][data-state=open]:not(.PostDialog-Content), [role=alertdialog]'
 
@@ -51,14 +47,14 @@ export default function useFullScreenModal (content, { open, label, onClose }) {
 
     const scroll = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    const hidden = [...document.querySelectorAll(HIDDEN_WHILE_OPEN)].map(element => [element, element.style.visibility])
-    hidden.forEach(([element]) => { element.style.visibility = 'hidden' })
+    // A post dialog behind the room is hidden by a rule on this (css/global/index.scss)
+    document.body.dataset.liveRoomFullscreen = 'open'
     modal.focus({ preventScroll: true })
 
     return () => {
       modal.remove()
       document.body.style.overflow = scroll
-      hidden.forEach(([element, visibility]) => { element.style.visibility = visibility })
+      delete document.body.dataset.liveRoomFullscreen
       // Back to where the person was, once the room is back in its place on the page
       window.requestAnimationFrame(() => {
         if (before && before !== document.body && document.contains(before)) before.focus?.({ preventScroll: true })

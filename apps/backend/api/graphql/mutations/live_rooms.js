@@ -4,6 +4,7 @@ import { addProviderParticipant, addProviderViewer, createProviderMeeting, getPr
 import { canUse, requireAllowance } from '../../../lib/metering'
 import { deleteFromS3, signedPrivateUrl, uploadPrivateStream } from '../../../lib/uploader/storage'
 import HyloProService from '../../services/HyloProService'
+import RedisClient from '../../services/RedisClient'
 
 /**
  * Live rooms (Hylo Pro): audio and video rooms. A live room is a post of type
@@ -104,9 +105,26 @@ export const LIVE_ROOM_STARTERS = ['stewards', 'members']
 //   left it in their last room ('choice', remembered by their browser)
 // cameraPrompt: whether people coming into a video room are asked to turn their camera on
 // screenShare: who may share their screen: 'everyone', or 'hosts' (anyone else asks a host, who can allow it)
+// chat: who may write in a room's chat (its post's comments): 'on' (anyone in it), 'off', or 'hosts'
+//   (only hosts write; everyone reads)
+// askToSpeak: in a video room, people who are not hosts raise a hand and a host lets them speak
+// knock: people from outside the group knock on a room on a public post, and a member lets them in
 export const LIVE_ROOM_MIC_ON_JOIN = ['muted', 'unmuted', 'choice']
 export const LIVE_ROOM_SCREEN_SHARE = ['everyone', 'hosts']
-export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null, micOnJoin: 'muted', cameraPrompt: false, screenShare: 'everyone' }
+export const LIVE_ROOM_CHAT = ['on', 'off', 'hosts']
+export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null, micOnJoin: 'muted', cameraPrompt: false, screenShare: 'everyone', chat: 'on', askToSpeak: false, knock: false }
+
+// The settings one room can set for itself, over its group's: each must be a valid value of its own
+const isBoolean = value => typeof value === 'boolean'
+const ROOM_SETTING_VALID = {
+  micOnJoin: value => LIVE_ROOM_MIC_ON_JOIN.includes(value),
+  cameraPrompt: isBoolean,
+  screenShare: value => LIVE_ROOM_SCREEN_SHARE.includes(value),
+  chat: value => LIVE_ROOM_CHAT.includes(value),
+  askToSpeak: isBoolean,
+  knock: isBoolean
+}
+export const LIVE_ROOM_OVERRIDE_KEYS = Object.keys(ROOM_SETTING_VALID)
 
 /** A group's room settings with every field present and valid; anything else falls back to its default. */
 export function liveRoomSettings (group) {
@@ -121,8 +139,54 @@ export function liveRoomSettings (group) {
     keepTranscriptsSince: typeof input.keepTranscriptsSince === 'string' && !Number.isNaN(Date.parse(input.keepTranscriptsSince)) ? input.keepTranscriptsSince : null,
     micOnJoin: LIVE_ROOM_MIC_ON_JOIN.includes(input.micOnJoin) ? input.micOnJoin : LIVE_ROOM_DEFAULTS.micOnJoin,
     cameraPrompt: typeof input.cameraPrompt === 'boolean' ? input.cameraPrompt : LIVE_ROOM_DEFAULTS.cameraPrompt,
-    screenShare: LIVE_ROOM_SCREEN_SHARE.includes(input.screenShare) ? input.screenShare : LIVE_ROOM_DEFAULTS.screenShare
+    screenShare: LIVE_ROOM_SCREEN_SHARE.includes(input.screenShare) ? input.screenShare : LIVE_ROOM_DEFAULTS.screenShare,
+    chat: LIVE_ROOM_CHAT.includes(input.chat) ? input.chat : LIVE_ROOM_DEFAULTS.chat,
+    askToSpeak: isBoolean(input.askToSpeak) ? input.askToSpeak : LIVE_ROOM_DEFAULTS.askToSpeak,
+    knock: isBoolean(input.knock) ? input.knock : LIVE_ROOM_DEFAULTS.knock
   }
+}
+
+/**
+ * What one room sets for itself over its group's settings: only the keys it overrides, each valid
+ * (anything else is left out). Kept in the room's group's settings, under liveRoomOverrides and the
+ * room's id, so a room needs no column of its own.
+ */
+export function liveRoomOverrides (group, roomId) {
+  const all = (group.get('settings') || {}).liveRoomOverrides
+  const stored = all && typeof all === 'object' ? all[String(roomId)] : null
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+  return Object.fromEntries(LIVE_ROOM_OVERRIDE_KEYS.filter(key => key in stored && ROOM_SETTING_VALID[key](stored[key])).map(key => [key, stored[key]]))
+}
+
+/** A room's settings: its group's, with whatever the room sets for itself over them. */
+export function roomSettingsFor (group, roomId) {
+  return { ...liveRoomSettings(group), ...liveRoomOverrides(group, roomId) }
+}
+
+// A room's own settings as they arrive with its post (liveRoomSettings): null or {} means "use the
+// group's settings"; otherwise only known keys with valid values
+function cleanRoomOverrides (input) {
+  if (input === null || input === undefined) return {}
+  if (typeof input !== 'object' || Array.isArray(input)) throw new GraphQLError('Invalid room settings')
+  const clean = {}
+  for (const [key, value] of Object.entries(input)) {
+    if (value === null || value === undefined) continue
+    if (!ROOM_SETTING_VALID[key]) throw new GraphQLError(`Invalid room settings: ${key} is not a room setting`)
+    if (!ROOM_SETTING_VALID[key](value)) throw new GraphQLError(`Invalid room settings: ${key} has an invalid value`)
+    clean[key] = value
+  }
+  return clean
+}
+
+// Saves (or, when empty, clears) one room's own settings, in one statement that touches nothing else
+async function saveRoomOverrides (groupId, roomId, overrides, { transacting } = {}) {
+  const key = String(roomId)
+  const value = Object.keys(overrides).length
+    ? bookshelf.knex.raw("COALESCE(settings->'liveRoomOverrides', '{}'::jsonb) || jsonb_build_object(?::text, ?::jsonb)", [key, JSON.stringify(overrides)])
+    : bookshelf.knex.raw("COALESCE(settings->'liveRoomOverrides', '{}'::jsonb) - ?::text", [key])
+  await bookshelf.knex('groups').where('id', groupId)
+    .modify(q => { if (transacting) q.transacting(transacting) })
+    .update({ settings: bookshelf.knex.raw("jsonb_set(COALESCE(settings, '{}'::jsonb), '{liveRoomOverrides}', ?)", [value]), updated_at: new Date() })
 }
 
 const requireEnabled = group => {
@@ -251,7 +315,7 @@ export function setPresenceSource (source) {
  * { memberPresent, guests: [userId], lastMemberLeftAt, sessionStartedAt }.
  */
 async function guestsIn (row, { fresh = false } = {}) {
-  const empty = { memberPresent: false, guests: [], lastMemberLeftAt: null, sessionStartedAt: null }
+  const empty = { memberPresent: false, guests: [], lastMemberLeftAt: null, sessionId: null, sessionStartedAt: null }
   if (!row.provider_meeting_id || row.ended_at) return empty
   if (!presenceSource && !isLiveRoomProviderConfigured()) return empty
   const known = presences.get(row.provider_meeting_id)
@@ -277,6 +341,7 @@ async function guestsIn (row, { fresh = false } = {}) {
     memberPresent: here.some(person => members.has(String(person.userId))),
     guests: [...new Set(here.filter(person => !members.has(String(person.userId))).map(person => String(person.userId)))],
     lastMemberLeftAt,
+    sessionId: presence.sessionId || null,
     sessionStartedAt: presence.startedAt
   }
 }
@@ -308,15 +373,72 @@ async function enforceGuestRule (row, post, deps = {}) {
   return { guarded: true, memberPresent: false, guests: 0, closesAt: policy.closesAt.toISOString(), closed: true }
 }
 
+// Knocking: where a room says so (settings.knock), someone from outside the group knocks, and a
+// member of the group in the room lets them in or not. Kept in Redis, not at the provider: nobody is
+// given a token before they are let in. Who is waiting is kept for the room; who was let in or turned
+// away, for the provider's session (one stretch of the room being in use), so a room that empties
+// and fills again asks again.
+const KNOCK_FRESH_SECONDS = 30
+const KNOCK_ANSWER_HOURS = 12
+const knocksKey = roomId => `liveroom:${roomId}:knocks`
+const answerKey = (roomId, sessionId, answer) => `liveroom:${roomId}:session:${sessionId}:${answer}`
+
+async function knockAnswerFor (roomId, sessionId, userId) {
+  if (!sessionId) return null
+  const redis = RedisClient.create()
+  if (await redis.sismember(answerKey(roomId, sessionId, 'admitted'), String(userId))) return 'admitted'
+  if (await redis.sismember(answerKey(roomId, sessionId, 'denied'), String(userId))) return 'denied'
+  return null
+}
+
+async function knock (roomId, user) {
+  const redis = RedisClient.create()
+  await redis.hset(knocksKey(roomId), String(user.id), JSON.stringify({ name: user.name || '', avatarUrl: user.avatarUrl || null, at: Date.now() }))
+  await redis.expire(knocksKey(roomId), 3600)
+}
+
+// Who is knocking now: those who asked in the last half minute (a waiting browser asks again every few seconds)
+async function waitingKnocks (roomId) {
+  const all = await RedisClient.create().hgetall(knocksKey(roomId))
+  return Object.entries(all || {})
+    .map(([userId, value]) => { try { return { userId, ...JSON.parse(value) } } catch (err) { return null } })
+    .filter(knocker => knocker && Date.now() - knocker.at < KNOCK_FRESH_SECONDS * 1000)
+    .sort((a, b) => a.at - b.at)
+    .map(({ userId, name, avatarUrl }) => ({ userId, name, avatarUrl }))
+}
+
+/**
+ * A member of the room's group, in a room on a public post that has guests knock, lets one in
+ * (admit) or turns them away, for the room's current session. Returns { success }.
+ */
+export async function answerLiveRoomKnock ({ userId, roomId, guestId, admit }) {
+  const { row, post, group } = await roomForViewer(userId, roomId)
+  if (!post.get('is_public') || !roomSettingsFor(group, row.id).knock) throw new GraphQLError('Nobody knocks on this room')
+  if (!(await GroupMembership.hasActiveMembership(userId, group))) throw new GraphQLError('Only members of this group can let people in')
+  if (!/^[1-9][0-9]{0,18}$/.test(String(guestId))) throw new GraphQLError('Invalid person')
+  const { sessionId } = await guestsIn(row, { fresh: true })
+  if (!sessionId) throw new GraphQLError('Nobody is in this room')
+  const redis = RedisClient.create()
+  const key = answerKey(row.id, sessionId, admit ? 'admitted' : 'denied')
+  await redis.sadd(key, String(guestId))
+  await redis.expire(key, KNOCK_ANSWER_HOURS * 3600)
+  await redis.hdel(knocksKey(row.id), String(guestId))
+  return { success: true }
+}
+
 /**
  * For everyone in a room on a public post, every few seconds: whether guests may stay, and when
  * they will be put out if no member of the group comes back ({ guarded, memberPresent, closesAt,
- * closed }). Asking also puts the guests out once their time is up; the scheduler does the same
+ * closed }), and where guests knock, who is waiting to be let in (knocks, for members). Asking also puts the guests out once their time is up; the scheduler does the same
  * for rooms nobody is asking about (enforceLiveRoomGuestsSafely).
  */
 export async function checkLiveRoomGuests ({ userId, roomId }, deps = {}) {
-  const { row, post } = await roomForViewer(userId, roomId)
-  return enforceGuestRule(row, post, deps)
+  const { row, post, group } = await roomForViewer(userId, roomId)
+  const result = await enforceGuestRule(row, post, deps)
+  if (!result.guarded || !roomSettingsFor(group, row.id).knock) return result
+  // Where guests knock, the members in the room see who is waiting
+  const member = await GroupMembership.hasActiveMembership(userId, group)
+  return { ...result, knock: true, knocks: member ? await waitingKnocks(row.id) : [] }
 }
 
 /** The guest rule for every room on a public post that may have people in it, for the scheduler. Never throws. */
@@ -355,7 +477,44 @@ export async function liveRoomForPost (post, deps = {}) {
   const row = await roomOfPost(post.id)
   if (!row) return null
   const { id, mode, speakers, endedAt } = presentRoom(row)
-  return { id, mode, speakers, endedAt, stillUrl: await stillUrlFor(row, deps), ...(await recordsFor(row, deps.userId)), ...(await statusOf(row, post)) }
+  const group = await Group.find(row.group_id)
+  const settings = group ? roomSettingsFor(group, row.id) : LIVE_ROOM_DEFAULTS
+  return {
+    id,
+    mode,
+    speakers,
+    endedAt,
+    // What this room sets for itself over its group's settings (for its post's editor), and who may write in its chat
+    settings: group ? liveRoomOverrides(group, row.id) : {},
+    chat: settings.chat,
+    canChat: deps.userId ? await canChatIn({ row, post, group, settings }, deps.userId) : false,
+    stillUrl: await stillUrlFor(row, deps),
+    ...(await recordsFor(row, deps.userId)),
+    ...(await statusOf(row, post))
+  }
+}
+
+// Whether someone may write in a room's chat, which is its post's comments: anyone, nobody, or its hosts
+async function canChatIn ({ row, post, group, settings }, userId) {
+  if (settings.chat === 'on') return true
+  if (settings.chat === 'off' || !group) return false
+  return hostsRoom(userId, { post, group })
+}
+
+/**
+ * Refuses a comment on a live room post whose room has its chat off, or open only to its hosts.
+ * A live room's chat is its post's comments, so this is checked where comments are made.
+ * Does nothing for any other post.
+ */
+export async function assertCanChatInLiveRoom (userId, post) {
+  if (!post || post.get('type') !== LIVE_ROOM_POST_TYPE) return
+  const row = await roomOfPost(post.id)
+  if (!row) return
+  const group = await Group.find(row.group_id)
+  if (!group) return
+  const settings = roomSettingsFor(group, row.id)
+  if (await canChatIn({ row, post, group, settings }, userId)) return
+  throw new GraphQLError(settings.chat === 'off' ? 'Chat is off in this room' : 'Only the hosts of this room can write in its chat', { extensions: { code: 'LIVE_ROOM_CHAT_CLOSED', chat: settings.chat } })
 }
 
 // The room's latest recording and kept transcript, for a member of the room's group, who is who
@@ -479,7 +638,18 @@ export async function saveLiveRoomForPost (post, params, { transacting, userId }
   const existing = await roomOfPost(post.id, { transacting })
   const name = (post.get('name') || '').trim().slice(0, MAX_NAME_LENGTH) || 'Live room'
   const query = bookshelf.knex('live_rooms').modify(q => { if (transacting) q.transacting(transacting) })
+  // The room's own settings, when they were sent (liveRoomSettings): checked before anything is saved
+  const overrides = params.liveRoomSettings !== undefined ? cleanRoomOverrides(params.liveRoomSettings) : null
   if (existing) {
+    if (overrides) {
+      // Only whoever made the post, or a steward or moderator of the room's group, sets how its room works
+      const group = await Group.find(existing.group_id)
+      const changes = JSON.stringify(overrides) !== JSON.stringify(liveRoomOverrides(group, existing.id))
+      if (changes && userId && String(post.get('user_id')) !== String(userId) && !(await isModerator(userId, group))) {
+        throw new GraphQLError('Only the host of a room, or a steward or moderator of its group, can change its settings')
+      }
+      if (changes) await saveRoomOverrides(existing.group_id, existing.id, overrides, { transacting })
+    }
     await query.where('id', existing.id).update({ name, ...roomOptions(params, existing), updated_at: new Date() })
     return existing.id
   }
@@ -491,8 +661,10 @@ export async function saveLiveRoomForPost (post, params, { transacting, userId }
   const [row] = await query
     .insert({ group_id: group.id, post_id: post.id, name, ...roomOptions(params), created_by_id: post.get('user_id') })
     .returning('id')
+  const roomId = row.id || row
+  if (overrides && Object.keys(overrides).length) await saveRoomOverrides(group.id, roomId, overrides, { transacting })
   await addLiveRoomsViewOnce(groupIds[0], group.id, { transacting })
-  return row.id || row
+  return roomId
 }
 
 // "Live rooms" joins the menu of the place a first room is posted in, so people can find it. Once:
@@ -566,13 +738,16 @@ export async function updateLiveRoomSettings ({ userId, groupId, settings }) {
   if (input.micOnJoin !== undefined && !LIVE_ROOM_MIC_ON_JOIN.includes(input.micOnJoin)) throw new GraphQLError(`Invalid room settings: micOnJoin must be one of ${LIVE_ROOM_MIC_ON_JOIN.join(', ')}`)
   if (input.cameraPrompt !== undefined && typeof input.cameraPrompt !== 'boolean') throw new GraphQLError('Invalid room settings: cameraPrompt must be true or false')
   if (input.screenShare !== undefined && !LIVE_ROOM_SCREEN_SHARE.includes(input.screenShare)) throw new GraphQLError(`Invalid room settings: screenShare must be one of ${LIVE_ROOM_SCREEN_SHARE.join(', ')}`)
+  if (input.chat !== undefined && !LIVE_ROOM_CHAT.includes(input.chat)) throw new GraphQLError(`Invalid room settings: chat must be one of ${LIVE_ROOM_CHAT.join(', ')}`)
+  if (input.askToSpeak !== undefined && !isBoolean(input.askToSpeak)) throw new GraphQLError('Invalid room settings: askToSpeak must be true or false')
+  if (input.knock !== undefined && !isBoolean(input.knock)) throw new GraphQLError('Invalid room settings: knock must be true or false')
 
   if (input.recording === true) await requireLiveRoomFeature(group, 'recording')
   if (input.keepTranscripts === true) await requireLiveRoomFeature(group, 'transcriptions')
 
   const before = liveRoomSettings(group)
   const next = { ...before }
-  for (const key of ['enabled', 'starters', 'captions', 'recording', 'keepTranscripts', 'micOnJoin', 'cameraPrompt', 'screenShare']) {
+  for (const key of ['enabled', 'starters', 'captions', 'recording', 'keepTranscripts', 'micOnJoin', 'cameraPrompt', 'screenShare', 'chat', 'askToSpeak', 'knock']) {
     if (input[key] !== undefined) next[key] = input[key]
   }
   // There is nothing to keep without captions
@@ -680,6 +855,9 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
   if ((await statusOf(row, post)).status === 'ended') throw new GraphQLError('This room has ended')
   // Nobody new comes in once the group's minutes are used up; people already in a room stay
   await requireAllowance(group.id, METER_FOR_MODE[row.mode] || METER_FOR_MODE.video)
+  // The group's settings, with whatever this room sets for itself
+  const settings = roomSettingsFor(group, row.id)
+  const user = await bookshelf.knex('users').where('id', userId).first('name', 'avatar_url')
   // Someone from outside the group, in a room on a public post: only with a member there, or in a timed room's window
   const member = await GroupMembership.hasActiveMembership(userId, group)
   if (!member && post.get('is_public')) {
@@ -689,6 +867,16 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
       throw new GraphQLError(policy.timed
         ? 'This room is open to guests from 15 minutes before it starts until 15 minutes after it ends, or while a member of its group is in it.'
         : 'This room is open to guests only while a member of its group is in it.', { extensions: { code: 'LIVE_ROOM_NEEDS_MEMBER', timed: policy.timed } })
+    }
+    // Where guests knock, no token until a member has let them in during this session
+    if (settings.knock) {
+      const answer = await knockAnswerFor(row.id, presence.sessionId, userId)
+      if (answer === 'denied') throw new GraphQLError('You were not let into this room this time', { extensions: { code: 'LIVE_ROOM_KNOCK_DENIED' } })
+      if (answer !== 'admitted') {
+        await knock(row.id, { id: userId, name: user?.name, avatarUrl: /^https:\/\//.test(user?.avatar_url || '') ? user.avatar_url : null })
+        throw new GraphQLError('Waiting for someone to let you in', { extensions: { code: 'LIVE_ROOM_KNOCKING' } })
+      }
+      await RedisClient.create().hdel(knocksKey(row.id), String(userId))
     }
   }
 
@@ -708,7 +896,6 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
     row = await bookshelf.knex('live_rooms').where('id', row.id).first()
   }
 
-  const user = await bookshelf.knex('users').where('id', userId).first('name', 'avatar_url')
   const mode = row.mode === 'audio' ? 'audio' : 'video'
   const stage = mode === 'audio' && row.speakers === 'stage'
   const steward = await isSteward(userId, group)
@@ -716,9 +903,11 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
   const hosts = await hostsRoom(userId, found)
   // On a stage, everyone who is not a host listens until a host lets them up
   const role = hosts ? 'host' : stage ? 'listener' : 'participant'
-  const settings = liveRoomSettings(group)
-  // Where only hosts share their screens, anyone else asks a host first
+  // Where only hosts share their screens, anyone else asks a host first; where people ask before
+  // speaking (video rooms), anyone else raises a hand and a host lets them speak
   const share = hosts || settings.screenShare === 'everyone'
+  const askToSpeak = mode === 'video' && settings.askToSpeak
+  const speak = hosts || !askToSpeak
   // Captions stop when the group's caption time is used up; the room itself carries on
   const captions = liveRoomSettings(group).captions && (await canUse(group.id, 'caption_seconds')).allowed
   const features = await liveRoomFeatures(group)
@@ -733,7 +922,8 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
       mode,
       captions,
       stage,
-      share
+      share,
+      speak
     })
   } catch (err) {
     sails.log.error(`joinLiveRoom failed for room ${row.id}: ${err.message}`)
@@ -765,6 +955,11 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
     cameraPrompt: mode === 'video' && settings.cameraPrompt,
     canShareScreen: mode === 'video' && share,
     screenShare: settings.screenShare,
+    askToSpeak,
+    canSpeak: speak,
+    // Who may write in the room's chat (its post's comments): 'on', 'off' or 'hosts'
+    chat: settings.chat,
+    canChat: settings.chat === 'on' || (settings.chat === 'hosts' && hosts),
     me: { id: String(userId), name: user?.name || '' }
   }
 }
