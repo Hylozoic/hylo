@@ -119,6 +119,7 @@ const participants = emitter({
 const permissions = emitter({ canProduceScreenshare: config.canShare === false ? 'NOT_ALLOWED' : 'ALLOWED', chatPublic: { canSend: true } })
 export default class RealtimeKitClient {
   static async init ({ defaults }) {
+    window.__fakeRoomInits = (window.__fakeRoomInits || 0) + 1
     const selfTrack = canvasTrack('You', '#444444')
     const self = emitter({
       id: 'self',
@@ -181,6 +182,7 @@ function joinAnswer (roomId, extra = {}) {
 
 // joinError: a GraphQL error to answer joinLiveRoom with. guests: what checkLiveRoomGuests answers, one after another.
 async function fakeTheRoom (page, { room = {}, join = {}, joinError, guests } = {}) {
+  const counts = { joins: 0 }
   await page.addInitScript(config => { window.__fakeRoom = config }, room)
   await page.route('**/@cloudflare_realtimekit.js*', route => route.fulfill({ contentType: 'application/javascript', body: FAKE_SDK }))
   const answers = [...(guests || [])]
@@ -191,9 +193,37 @@ async function fakeTheRoom (page, { room = {}, join = {}, joinError, guests } = 
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { checkLiveRoomGuests: answer } }) })
     }
     if (!body.includes('JoinLiveRoom')) return route.fallback()
+    counts.joins++
     if (joinError) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { joinLiveRoom: null }, errors: [joinError] }) })
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { joinLiveRoom: joinAnswer(roomIdOf(), join) } }) })
   })
+  return counts
+}
+
+// Full screen is on top of everything: it fills the viewport, and what is drawn at its centre and
+// corners belongs to it (nothing of the post, its dialog, the navigation or the menu shows through)
+async function expectFullScreenOnTop (page) {
+  const modal = page.getByTestId('live-room-fullscreen')
+  await expect(modal).toBeVisible(uiTimeout)
+  await expect(modal).toHaveAttribute('role', 'dialog')
+  await expect(modal).toHaveAttribute('aria-modal', 'true')
+  await expect(modal).toHaveAttribute('aria-label', ROOM_NAME)
+  const viewport = page.viewportSize()
+  expect(await modal.boundingBox()).toMatchObject({ x: 0, y: 0, width: viewport.width, height: viewport.height })
+  const onTop = await page.evaluate(({ width, height }) => {
+    const modal = document.querySelector('[data-testid=live-room-fullscreen]')
+    return [[width / 2, height / 2], [2, 2], [width - 3, 2], [2, height - 3], [width - 3, height - 3]]
+      .map(([x, y]) => ({ x, y, inside: !!modal?.contains(document.elementFromPoint(x, y)), what: document.elementFromPoint(x, y)?.className?.toString().slice(0, 60) }))
+  }, viewport)
+  expect(onTop.filter(point => !point.inside)).toEqual([])
+}
+
+// Whether something opened from inside full screen is drawn above it, at its own centre
+async function expectAbove (page, locator) {
+  await expect(locator).toBeVisible(uiTimeout)
+  const box = await locator.boundingBox()
+  const handle = await locator.elementHandle()
+  expect(await page.evaluate(({ el, x, y }) => el.contains(document.elementFromPoint(x, y)), { el: handle, x: box.x + box.width / 2, y: box.y + box.height / 2 })).toBe(true)
 }
 
 let postId
@@ -285,6 +315,84 @@ test.describe('a live room, laid out', () => {
     // Escape leaves full screen
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('live-room-expanded')).toHaveCount(0)
+  })
+
+  test('full screen from the post dialog in the Live rooms view is a modal over everything, and the call carries on', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const counts = await fakeTheRoom(page, { room: { sharer: 'p3', asksToShare: ['p4'] } })
+    await ensurePost(page)
+    await page.goto(`/groups/${GROUP_SLUG}/live-rooms`)
+    await waitPastRootSessionLoading(page)
+    await page.getByTestId('post-card').filter({ hasText: ROOM_NAME }).first().getByTestId('live-room-join').click()
+    const dialog = page.locator('.PostDialog-Content')
+    await expect(dialog).toBeVisible(uiTimeout)
+    await dialog.locator('[data-testid=live-room-media][data-variant=detail]').getByTestId('live-room-join').click()
+    const room = page.getByTestId('live-room')
+    await expect(room).toBeVisible(uiTimeout)
+    // The room's element and the shared screen's video, marked, to show they are the same ones after
+    // going full screen and back: moved, never drawn again
+    await room.evaluate(element => { element.dataset.e2eMark = 'kept' })
+    await room.getByTestId('room-screen-share').locator('video').evaluate(video => { video.dataset.e2eMark = 'kept' })
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r3-dialog-before.png` })
+    const bodyOverflow = await page.evaluate(() => document.body.style.overflow)
+
+    await room.getByTestId('room-expand').click()
+    await expectFullScreenOnTop(page)
+    await expect(page.getByTestId('live-room-fullscreen').getByTestId('live-room')).toBeVisible()
+    // Focus moved into it, and the page behind does not scroll
+    expect(await page.evaluate(() => document.querySelector('[data-testid=live-room-fullscreen]').contains(document.activeElement))).toBe(true)
+    expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden')
+    await expect(room.getByTestId('room-share-request')).toBeVisible(uiTimeout)
+    await expect(room.getByTestId('room-screen-share').locator('video[data-e2e-mark=kept]')).toHaveCount(1)
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r3-dialog-fullscreen.png` })
+
+    // What opens from inside full screen is drawn above it
+    await room.getByTestId('room-layout').click()
+    await expectAbove(page, room.getByTestId('room-layout-menu'))
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r3-fullscreen-layout-menu.png` })
+    await room.getByTestId('room-layout-grid').click()
+    await room.getByTestId('room-panel-people').click()
+    await expectAbove(page, room.getByTestId('room-person').filter({ hasText: 'Maria Alcantara' }).getByTestId('room-mute-person'))
+    await room.getByTestId('room-panel-chat').click()
+    await room.getByTestId('comment-toolbar-toggle').click()
+    await room.getByTestId('editor-toolbar-emoji-button').click()
+    await expectAbove(page, page.getByTestId('editor-toolbar-emoji-button-picker'))
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r3-fullscreen-emoji-picker.png` })
+    await page.keyboard.press('Escape')
+
+    // The exit button leaves full screen; the call was never joined again and its media were kept
+    await page.getByTestId('live-room-fullscreen').getByTestId('room-expand').click()
+    await expect(page.getByTestId('live-room-fullscreen')).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    // The page's own scrolling is as it was
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe(bodyOverflow)
+    expect(counts.joins).toBe(1)
+    expect(await page.evaluate(() => window.__fakeRoomInits)).toBe(1)
+    await expect(page.locator('[data-testid=live-room][data-e2e-mark=kept]')).toHaveCount(1)
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r3-dialog-after.png` })
+
+    // Escape leaves full screen without closing the post dialog (and the call in it)
+    await room.getByTestId('room-expand').click()
+    await expectFullScreenOnTop(page)
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('live-room-fullscreen')).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    await expect(room).toBeVisible()
+    expect(counts.joins).toBe(1)
+  })
+
+  test('full screen from the room post\'s own page is a modal over everything, and Escape leaves it', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const counts = await fakeTheRoom(page, {})
+    const room = await openRoom(page)
+    await room.getByTestId('room-expand').click()
+    await expectFullScreenOnTop(page)
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r3-post-page-fullscreen.png` })
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('live-room-fullscreen')).toHaveCount(0)
+    await expect(room).toBeVisible()
+    expect(counts.joins).toBe(1)
+    expect(await page.evaluate(() => window.__fakeRoomInits)).toBe(1)
   })
 
   test('each person picks a layout, which is remembered, and can close the side panel', async ({ page }) => {
