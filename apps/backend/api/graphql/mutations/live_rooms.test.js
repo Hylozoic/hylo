@@ -1,9 +1,10 @@
 /* eslint-disable no-unused-expressions */
 /* global GroupRole, HyloProSubscription, MemberGroupRole, Post, bookshelf */
 import factories from '../../../test/setup/factories'
+import { createComment } from './comment'
 import createPost from '../../models/post/createPost'
 import updatePost from '../../models/post/updatePost'
-import { checkLiveRoomGuests, endLiveRoom, endLiveRoomPreview, enforceLiveRoomGuestsSafely, forgetLiveRoomStill, groupLiveRooms, guestPolicy, joinLiveRoom, liveRoomForPost, liveRoomStatus, previewLiveRoom, saveLiveRoomStill, setLiveCountSource, setPresenceSource, updateLiveRoomSettings } from './live_rooms'
+import { answerLiveRoomKnock, assertCanChatInLiveRoom, checkLiveRoomGuests, endLiveRoom, endLiveRoomPreview, enforceLiveRoomGuestsSafely, forgetLiveRoomStill, groupLiveRooms, guestPolicy, joinLiveRoom, liveRoomForPost, liveRoomOverrides, liveRoomStatus, previewLiveRoom, saveLiveRoomStill, setLiveCountSource, setPresenceSource, updateLiveRoomSettings } from './live_rooms'
 import { addProviderParticipant, addProviderViewer, createProviderMeeting, getProviderPresence, kickProviderParticipants, providerRoleDefinition, providerRoleName, providerViewerRoleDefinition } from '../../../lib/liveRoomProvider'
 
 describe('live rooms', () => {
@@ -202,7 +203,7 @@ describe('live rooms', () => {
     const asMember = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
     expect(asMember).to.include({ authToken: 'join-token', role: 'participant', canRecord: false })
     expect(asMember.me).to.deep.equal({ id: String(member.id), name: 'Ned Member' })
-    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: false, stage: false, share: true })
+    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: false, stage: false, share: true, speak: true })
 
     // Whoever made the post hosts its room; recording stays with stewards
     expect(await joinLiveRoom({ userId: author.id, roomId: room.id }, deps(seen))).to.include({ role: 'host', canRecord: false })
@@ -398,7 +399,7 @@ describe('live rooms', () => {
     await expect(open({}, member.id)).to.be.rejectedWith(/Only stewards/)
 
     const opened = await change({ starters: 'members' })
-    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null, micOnJoin: 'muted', cameraPrompt: false, screenShare: 'everyone' })
+    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null, micOnJoin: 'muted', cameraPrompt: false, screenShare: 'everyone', chat: 'on', askToSpeak: false, knock: false })
     expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.true
     expect((await open({}, member.id)).room.status).to.equal('open')
 
@@ -434,6 +435,69 @@ describe('live rooms', () => {
     // An audio room has no camera to ask for and no screen to share
     const audio = await open({ liveRoomMode: 'audio' })
     expect(await joinLiveRoom({ userId: member.id, roomId: audio.room.id }, deps(seen))).to.include({ cameraPrompt: false, canShareScreen: false })
+  })
+
+  describe('a room\'s own settings', () => {
+    it('keeps only what a room sets for itself, over its group\'s settings, and joins with the two together', async () => {
+      await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { micOnJoin: 'unmuted', starters: 'members' } })
+      // A town hall: hosts-only sharing and everyone muted
+      const { post, room } = await open({ liveRoomSettings: { screenShare: 'hosts', micOnJoin: 'muted', chat: null } }, author.id)
+      const fresh = await Group.find(group.id)
+      expect(liveRoomOverrides(fresh, room.id)).to.deep.equal({ screenShare: 'hosts', micOnJoin: 'muted' })
+      expect((await liveRoomForPost(await Post.find(post.id), { userId: member.id })).settings).to.deep.equal({ screenShare: 'hosts', micOnJoin: 'muted' })
+      const seen = {}
+      expect(await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))).to.include({ micOnJoin: 'muted', screenShare: 'hosts', canShareScreen: false })
+      expect(seen.participant.share).to.be.false
+
+      // Group settings saved later keep the room's own; an empty set goes back to the group's
+      await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { cameraPrompt: true } })
+      expect(liveRoomOverrides(await Group.find(group.id), room.id)).to.deep.equal({ screenShare: 'hosts', micOnJoin: 'muted' })
+      await updatePost(author.id, post.id, { name: 'Town hall', group_ids: [group.id], liveRoomSettings: {} })
+      expect(liveRoomOverrides(await Group.find(group.id), room.id)).to.deep.equal({})
+      expect(await joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.include({ micOnJoin: 'unmuted', screenShare: 'everyone' })
+    })
+
+    it('lets only the post\'s author, or a steward or moderator, change a room\'s settings, and only to valid values', async () => {
+      const { post } = await open({}, steward.id)
+      await expect(updatePost(steward.id, post.id, { name: 'x', group_ids: [group.id], liveRoomSettings: { chat: 'loud' } })).to.be.rejectedWith(/chat has an invalid value/)
+      await expect(updatePost(steward.id, post.id, { name: 'x', group_ids: [group.id], liveRoomSettings: { maxPeople: 4 } })).to.be.rejectedWith(/maxPeople is not a room setting/)
+      // A moderator can
+      await updatePost(moderator.id, post.id, { name: 'Main Studio', group_ids: [group.id], liveRoomSettings: { chat: 'hosts' } }).catch(err => {
+        // Editing someone else's post may itself be refused; the room's settings must not be the reason
+        expect(err.message).not.to.match(/change its settings/)
+      })
+    })
+  })
+
+  it('closes a room\'s chat, or opens it only to its hosts, where comments are made', async () => {
+    const context = { pubSub: { publish: () => {} } }
+    await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { starters: 'members' } })
+    const { post, room } = await open({ liveRoomSettings: { chat: 'off' } }, author.id)
+    await expect(createComment(member.id, { postId: post.id, text: 'hello' }, context)).to.be.rejectedWith(/Chat is off in this room/)
+    await expect(createComment(steward.id, { postId: post.id, text: 'hello' }, context)).to.be.rejectedWith(/Chat is off in this room/)
+    expect((await joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).canChat).to.be.false
+
+    await bookshelf.knex('groups').where('id', group.id).update({ settings: JSON.stringify({ liveRoomOverrides: { [room.id]: { chat: 'hosts' } } }) })
+    const error = await createComment(member.id, { postId: post.id, text: 'hello' }, context).catch(err => err)
+    expect(error.message).to.match(/Only the hosts of this room/)
+    expect(error.extensions).to.include({ code: 'LIVE_ROOM_CHAT_CLOSED', chat: 'hosts' })
+    await assertCanChatInLiveRoom(author.id, await Post.find(post.id))
+    await assertCanChatInLiveRoom(moderator.id, await Post.find(post.id))
+    expect((await liveRoomForPost(await Post.find(post.id), { userId: member.id })).canChat).to.be.false
+    expect((await liveRoomForPost(await Post.find(post.id), { userId: author.id })).canChat).to.be.true
+    expect(await joinLiveRoom({ userId: author.id, roomId: room.id }, deps())).to.include({ chat: 'hosts', canChat: true })
+  })
+
+  it('has people ask before speaking in a video room where the room says so: hosts speak, anyone else joins unable to', async () => {
+    const { room } = await open({ liveRoomSettings: { askToSpeak: true } })
+    const seen = {}
+    expect(await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))).to.include({ askToSpeak: true, canSpeak: false })
+    expect(seen.participant.speak).to.be.false
+    expect(await joinLiveRoom({ userId: moderator.id, roomId: room.id }, deps(seen))).to.include({ askToSpeak: true, canSpeak: true })
+    expect(seen.participant.speak).to.be.true
+    // An audio room has its stage for that
+    const audio = await open({ liveRoomMode: 'audio', liveRoomSettings: { askToSpeak: true } })
+    expect(await joinLiveRoom({ userId: member.id, roomId: audio.room.id }, deps(seen))).to.include({ askToSpeak: false, canSpeak: true })
   })
 
   describe('guests in a room on a public post', () => {
@@ -508,6 +572,39 @@ describe('live rooms', () => {
       kicked.length = 0
       expect(await enforceLiveRoomGuestsSafely({ kick })).to.include({ closed: 1 })
       expect(kicked).to.have.length(1)
+    })
+
+    it('has guests knock where the room says so, and gives them no token until a member lets them in', async () => {
+      const { room } = await publicRoom({ liveRoomSettings: { knock: true } })
+      const presence = () => [{ userId: String(member.id), joinedAt: ago(5), leftAt: null }]
+      setPresenceSource(async () => ({ sessionId: `s-${room.id}`, startedAt: ago(30), people: presence() }))
+      const seen = {}
+      const knocking = await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps(seen)).catch(err => err)
+      expect(knocking.extensions.code).to.equal('LIVE_ROOM_KNOCKING')
+      expect(seen.participant).to.equal(undefined)
+
+      // Members in the room see who is knocking; the guest does not see the list
+      const forMember = await checkLiveRoomGuests({ userId: member.id, roomId: room.id }, { kick: async () => {} })
+      expect(forMember.knock).to.be.true
+      expect(forMember.knocks.map(k => k.userId)).to.deep.equal([String(outsider.id)])
+      expect((await checkLiveRoomGuests({ userId: outsider.id, roomId: room.id }, { kick: async () => {} })).knocks).to.deep.equal([])
+      await expect(answerLiveRoomKnock({ userId: outsider.id, roomId: room.id, guestId: outsider.id, admit: true })).to.be.rejectedWith(/Only members/)
+
+      await answerLiveRoomKnock({ userId: member.id, roomId: room.id, guestId: outsider.id, admit: true })
+      expect((await checkLiveRoomGuests({ userId: member.id, roomId: room.id }, { kick: async () => {} })).knocks).to.deep.equal([])
+      expect(await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps(seen))).to.include({ role: 'participant' })
+
+      // Let in for this session only: a new session asks again
+      setPresenceSource(async () => ({ sessionId: `s2-${room.id}`, startedAt: ago(1), people: presence() }))
+      expect((await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps()).catch(err => err)).extensions.code).to.equal('LIVE_ROOM_KNOCKING')
+      await answerLiveRoomKnock({ userId: member.id, roomId: room.id, guestId: outsider.id, admit: false })
+      expect((await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps()).catch(err => err)).extensions.code).to.equal('LIVE_ROOM_KNOCK_DENIED')
+
+      // Knocking only matters while guests may come in at all
+      inRoom([{ userId: String(member.id), joinedAt: ago(5), leftAt: ago(1) }])
+      expect((await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps()).catch(err => err)).extensions.code).to.equal('LIVE_ROOM_NEEDS_MEMBER')
+      // Members never knock
+      expect((await joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).role).to.equal('participant')
     })
 
     it('changes nothing for a room on a post only members can see', async () => {
@@ -585,6 +682,14 @@ describe('live rooms', () => {
       expect(providerRoleName({ mode: 'audio', role: 'participant', captions: false, share: false })).to.equal('hylo_audio_member')
     })
 
+    it('has a video participant role that cannot speak until a host allows it', () => {
+      const asks = providerRoleDefinition({ mode: 'video', role: 'participant', captions: false, speak: false })
+      expect(asks.name).to.equal('hylo_video_member_asks')
+      expect(asks.permissions.media).to.deep.equal({ audio: { can_produce: 'NOT_ALLOWED' }, video: { can_produce: 'ALLOWED' }, screenshare: { can_produce: 'ALLOWED' } })
+      expect(providerRoleName({ mode: 'video', role: 'participant', captions: true, share: false, speak: false })).to.equal('hylo_video_member_noshare_asks_cc')
+      expect(providerRoleName({ mode: 'video', role: 'host', captions: false, speak: false })).to.equal('hylo_video_host')
+    })
+
     it('has stage roles: a host who may speak and let others up, a listener who may ask', () => {
       const host = providerRoleDefinition({ mode: 'audio', role: 'host', captions: false, stage: true })
       expect(host.name).to.equal('hylo_stage_host')
@@ -627,7 +732,7 @@ describe('live rooms', () => {
       }
       const joined = await addProviderParticipant({ meetingId: 'm-9', userId: 7, name: 'Ned', role: 'participant', mode: 'audio' }, { fetchImpl })
       expect(joined.token).to.equal('join-2')
-      expect(calls.filter(call => call === 'POST /presets')).to.have.length(14)
+      expect(calls.filter(call => call === 'POST /presets')).to.have.length(18)
       expect(calls.filter(call => call === 'PATCH /presets/x1')).to.have.length(1)
       expect(calls[calls.length - 1]).to.equal('POST /meetings/m-9/participants')
     })
