@@ -10,7 +10,7 @@ jest.mock('react-redux', () => ({
   useDispatch: () => mockDispatch
 }))
 
-const settings = { enabled: true, starters: 'stewards', captions: true, recording: true, keepTranscripts: true, keepTranscriptsSince: null, micOnJoin: 'muted', cameraPrompt: false, screenShare: 'everyone' }
+const settings = { enabled: true, starters: 'stewards', captions: true, recording: true, keepTranscripts: true, keepTranscriptsSince: null, micOnJoin: 'muted', cameraPrompt: false, screenShare: 'everyone', chat: 'on', askToSpeak: false, knock: false }
 
 // What the groupLiveRooms query answers, for a group whose plan has these features
 function answer (features) {
@@ -76,6 +76,23 @@ describe('LiveRoomsSettingsTab', () => {
     await userEvent.click(screen.getByTestId('live-rooms-screen-share-hosts'))
     expect(saved()).toEqual({ screenShare: 'hosts' })
     expect(await screen.findByTestId('live-rooms-screen-share-hosts')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('lets a steward choose the chat, asking before speaking and knocking for every room', async () => {
+    const features = { liveAudioVideo: true, recording: true, transcriptions: true }
+    answer(features)
+    render(<LiveRoomsSettingsTab group={groupWith(features)} />)
+    expect(await screen.findByTestId('live-rooms-chat-on')).toHaveAttribute('aria-pressed', 'true')
+
+    const saved = () => mockDispatch.mock.calls[mockDispatch.mock.calls.length - 1][0].graphql.variables.settings
+    mockDispatch.mockResolvedValue({ payload: { data: { updateLiveRoomSettings: { features, settings: { ...settings, chat: 'hosts' } } } } })
+    await userEvent.click(screen.getByTestId('live-rooms-chat-hosts'))
+    expect(saved()).toEqual({ chat: 'hosts' })
+    expect(await screen.findByTestId('live-rooms-chat-hosts')).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByTestId('live-rooms-ask-to-speak'))
+    expect(saved()).toEqual({ askToSpeak: true })
+    await userEvent.click(screen.getByTestId('live-rooms-knock'))
+    expect(saved()).toEqual({ knock: true })
   })
 
   it('on a Hylo Pro plan without live rooms, says rooms come with a higher plan', async () => {

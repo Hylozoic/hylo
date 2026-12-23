@@ -430,6 +430,8 @@ function PostEditorInner ({
       // A live room post's room: video or audio, and whether listeners ask to speak
       liveRoomMode: inputPost?.liveRoom?.mode || 'video',
       liveRoomSpeakers: inputPost?.liveRoom?.speakers || 'open',
+      // What the room sets for itself over its group's room settings; {} uses the group's
+      liveRoomSettings: inputPost?.liveRoom?.settings || {},
       meetingLink: '',
       proposalOptions: [],
       quorum: 0,
@@ -1356,6 +1358,7 @@ function PostEditorInner ({
         skipLinkPreview,
         liveRoomMode,
         liveRoomSpeakers,
+        liveRoomSettings,
         locationId,
         meetingLink,
         members,
@@ -1427,6 +1430,7 @@ function PostEditorInner ({
         // Only a live room has these; only an audio room can have a stage
         liveRoomMode: type === 'live_room' ? liveRoomMode : undefined,
         liveRoomSpeakers: type === 'live_room' ? (liveRoomMode === 'audio' ? liveRoomSpeakers : 'open') : undefined,
+        liveRoomSettings: type === 'live_room' ? (liveRoomSettings || {}) : undefined,
         meetingLink: sanitizeURL(meetingLinkValue?.trim()),
         memberIds,
         pending: true, // For optimistic display of the new post
@@ -2099,6 +2103,7 @@ function PostEditorInner ({
         <LiveRoomOptions
           mode={currentPost.liveRoomMode}
           speakers={currentPost.liveRoomSpeakers}
+          settings={currentPost.liveRoomSettings}
           disabled={loading}
           onChange={change => setCurrentPost(prev => ({ ...prev, ...change }))}
         />

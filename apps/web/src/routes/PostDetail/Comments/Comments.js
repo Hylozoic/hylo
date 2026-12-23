@@ -58,6 +58,13 @@ const Comments = ({
   ), [dispatch, post.id, cursor])
 
   const isChat = layout === 'chat'
+  // A live room's chat is its post's comments, which the room may close, or open only to its hosts
+  const roomChatClosed = post?.liveRoom && post.liveRoom.canChat === false
+  const roomChatNotice = roomChatClosed && (
+    <p className='m-0 py-2 text-center text-xs font-semibold text-foreground/60' role='status' data-testid='comments-room-chat-closed'>
+      {post.liveRoom.chat === 'off' ? t('Chat is off in this room') : t('Only hosts can post here')}
+    </p>
+  )
   const chatList = useRef(null)
   // Whether the reader is at the newest comment; scrolling up to read turns following off
   const following = useRef(true)
@@ -160,13 +167,15 @@ const Comments = ({
           <div className='min-h-full flex flex-col justify-end pt-2'>{thread}</div>
         </div>
         <div className='CommentFormWrapper relative shrink-0 w-full px-2 pt-1 pb-1 border-t border-foreground/10'>
-          <CommentForm
-            ref={commentFormRef}
-            currentUser={currentUser}
-            createComment={createComment}
-            groupIds={groupIds}
-            postId={post.id}
-          />
+          {roomChatNotice || (
+            <CommentForm
+              ref={commentFormRef}
+              currentUser={currentUser}
+              createComment={createComment}
+              groupIds={groupIds}
+              postId={post.id}
+            />
+          )}
           <PeopleTyping className={cn(classes.peopleTyping)} />
         </div>
       </div>
@@ -177,13 +186,15 @@ const Comments = ({
     <div className={classes.comments} ref={ref}>
       {thread}
       <div className={cn('CommentFormWrapper bg-transparent relative bottom-0 w-full px-4 pb-0 z-10')} style={style}>
-        <CommentForm
-          ref={commentFormRef}
-          currentUser={currentUser}
-          createComment={createComment}
-          groupIds={groupIds}
-          postId={post.id}
-        />
+        {roomChatNotice || (
+          <CommentForm
+            ref={commentFormRef}
+            currentUser={currentUser}
+            createComment={createComment}
+            groupIds={groupIds}
+            postId={post.id}
+          />
+        )}
         <PeopleTyping className={cn(classes.peopleTyping)} />
       </div>
     </div>

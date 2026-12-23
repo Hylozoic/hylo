@@ -53,6 +53,17 @@ describe('useGuestCheck', () => {
     expect(onClosed).toHaveBeenCalled()
   })
 
+  it('gives a member who is waiting to be let in, where guests knock, and asks more often', async () => {
+    mockDispatch.mockResolvedValue(answer({ guarded: true, memberPresent: true, closesAt: null, closed: false, knock: true, knocks: [{ userId: '9', name: 'Gus Guest' }] }))
+    const { result } = renderHook(() => useGuestCheck('5', true, { isGuest: false }))
+    await settle()
+    expect(result.current.knocks).toEqual([{ userId: '9', name: 'Gus Guest' }])
+    const asked = mockDispatch.mock.calls.length
+    await act(async () => { jest.advanceTimersByTime(5000) })
+    await settle()
+    expect(mockDispatch.mock.calls.length).toBeGreaterThan(asked)
+  })
+
   it('stops the countdown when a member comes back', async () => {
     mockDispatch.mockResolvedValue(answer({ guarded: true, memberPresent: false, closesAt: '2026-12-18T12:00:40Z', closed: false }))
     const { result } = renderHook(() => useGuestCheck('5', true, { isGuest: false }))

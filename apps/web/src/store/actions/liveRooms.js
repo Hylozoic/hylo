@@ -274,3 +274,19 @@ export function checkLiveRoomGuests (roomId) {
     meta: { roomId }
   }
 }
+
+export const ANSWER_LIVE_ROOM_KNOCK = 'ANSWER_LIVE_ROOM_KNOCK'
+
+/** A member in a room lets someone who is knocking in (admit), or turns them away. payload.data.answerLiveRoomKnock: { success }. */
+export function answerLiveRoomKnock (roomId, guestId, admit) {
+  return {
+    type: ANSWER_LIVE_ROOM_KNOCK,
+    graphql: {
+      query: `mutation AnswerLiveRoomKnock ($roomId: ID!, $guestId: ID!, $admit: Boolean!) {
+        answerLiveRoomKnock(roomId: $roomId, guestId: $guestId, admit: $admit)
+      }`,
+      variables: { roomId, guestId, admit }
+    },
+    meta: { roomId, guestId }
+  }
+}
