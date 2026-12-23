@@ -2,11 +2,12 @@
 import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
-import { ArrowDownToLine, Camera, Captions, Check, Circle, Columns2, GalleryHorizontal, Hand, LayoutGrid, Maximize2, Mic, MicOff, Minimize2, MonitorUp, MonitorX, PanelRightClose, PanelRightOpen, PhoneOff, Sparkles, Video, VideoOff, Volume2, X } from 'lucide-react'
+import { ArrowDownToLine, Camera, Captions, Check, Circle, Columns2, GalleryHorizontal, Hand, LayoutGrid, Maximize2, Mic, MicOff, Minimize2, MonitorUp, MonitorX, PanelRightClose, PanelRightOpen, PhoneOff, Sparkles, Users, Video, VideoOff, Volume2, X } from 'lucide-react'
 import Loading from 'components/Loading'
 import { endLiveRoom, joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
 import useAloneTimeout from './useAloneTimeout'
+import useGuestCheck from './useGuestCheck'
 import useRoomStill from './useRoomStill'
 import { micOnWhenJoining, pickMainPerson, resolveRoomLayout, saveMicOn, savedRoomLayout, saveRoomLayout } from './roomLayout'
 
@@ -473,7 +474,7 @@ function LayoutPicker ({ value, onChange }) {
   )
 }
 
-function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, stillKept, takesStill, canRecord, cameraPrompt, canShareScreen, screenShare, onLeave, compact, expanded, onToggleExpand, chat }) {
+function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, stillKept, takesStill, canRecord, cameraPrompt, canShareScreen, screenShare, guarded, member, onGuestWarning, onLeave, compact, expanded, onToggleExpand, chat }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   useMeetingUpdates(meeting)
@@ -604,6 +605,10 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
     setRecordingBusy(false)
     if (response?.error) setNotice(response?.payload?.message || t('Something went wrong. Please try again.'))
   }
+
+  // In a room on a public post, people from outside the group may stay only while a member is here
+  const leaveAsGuest = useCallback(() => onLeave('guests'), [onLeave])
+  const guestCheck = useGuestCheck(room.id, guarded, { isGuest: !member, onClosed: leaveAsGuest, onWarning: onGuestWarning })
 
   // Someone left alone for a long time is asked if they are still there, then leaves
   const leaveAlone = useCallback(() => onLeave('alone'), [onLeave])
@@ -784,6 +789,17 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
             )}
           </span>
         </div>
+
+        {guestCheck.secondsLeft !== null && (
+          <div role='alert' className='mx-4 mt-3 flex items-start gap-2 rounded-lg border-2 border-accent/60 bg-card px-3 py-2' data-testid='room-guest-warning'>
+            <Users className='w-4 h-4 mt-0.5 text-accent shrink-0' />
+            <span className='flex-1 min-w-0 text-sm font-semibold'>
+              {member
+                ? t('Nobody else from this group is here. Guests from outside the group will have to leave in {{seconds}} seconds unless a member joins.', { seconds: guestCheck.secondsLeft })
+                : t('No member of this group is here. The room will close for guests in {{seconds}} seconds unless a member joins.', { seconds: guestCheck.secondsLeft })}
+            </span>
+          </div>
+        )}
 
         {askCamera && !self.videoEnabled && (
           <div className='mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border-2 border-selected/50 bg-card px-3 py-2' data-testid='room-camera-prompt'>
@@ -1137,6 +1153,8 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
   const [joinedWith, setJoinedWith] = useState({})
   const [status, setStatus] = useState({ state: 'joining' })
   const [attempt, setAttempt] = useState(0)
+  // Whether this person has been warned that guests are about to be put out, to explain being removed
+  const guestWarned = useRef(false)
 
   useEffect(() => {
     let cancelled = false
@@ -1145,7 +1163,7 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
     const onRoomLeft = ({ state }) => {
       if (cancelled) return
       setMeeting(null)
-      setStatus({ state: 'left', reason: state })
+      setStatus({ state: 'left', reason: state === 'kicked' && guestWarned.current ? 'guests' : state })
     }
     setStatus({ state: 'joining' })
     setMeeting(null)
@@ -1154,7 +1172,7 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
       const response = await dispatch(joinLiveRoom(roomId))
       const joined = response?.payload?.data?.joinLiveRoom
       if (cancelled) return
-      if (response?.error || !joined) throw new Error(response?.payload?.message || t('You could not join this room.'))
+      if (response?.error || !joined) throw Object.assign(new Error(response?.payload?.message || t('You could not join this room.')), { extensions: response?.payload?.extensions })
 
       // The SDK is large, so it is fetched only when someone opens a room
       const { default: RealtimeKitClient } = await import('@cloudflare/realtimekit')
@@ -1172,13 +1190,23 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
       setTranscriptKept(!!joined.transcriptKept)
       setStill({ kept: !!joined.stillKept, takes: !!joined.takesStill })
       setRole(joined.role)
-      setJoinedWith({ cameraPrompt: !!joined.cameraPrompt, canShareScreen: joined.canShareScreen !== false, screenShare: joined.screenShare === 'hosts' ? 'hosts' : 'everyone' })
+      setJoinedWith({ cameraPrompt: !!joined.cameraPrompt, canShareScreen: joined.canShareScreen !== false, screenShare: joined.screenShare === 'hosts' ? 'hosts' : 'everyone', guarded: !!joined.guarded, member: joined.member !== false })
+      guestWarned.current = false
       setMeeting(client)
       setStatus({ state: 'joined' })
     })().catch(err => {
       if (cancelled) return
       leaveQuietly()
-      setStatus({ state: 'error', message: err?.message || String(err) })
+      // A guest turned away is told why in their own language
+      const needsMember = err?.extensions?.code === 'LIVE_ROOM_NEEDS_MEMBER'
+      setStatus({
+        state: 'error',
+        message: needsMember
+          ? (err.extensions.timed
+              ? t('You can join this room from 15 minutes before it starts until 15 minutes after it ends, or while a member of its group is in it.')
+              : t('You can join this room while a member of its group is in it. Try again when one of them is here.'))
+          : err?.message || String(err)
+      })
     })
 
     return () => {
@@ -1190,23 +1218,24 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
 
   const leave = useCallback(async reason => {
     if (meeting) await meeting.leave().catch(() => {})
-    // Someone taken out for being alone is told why, and can come straight back
-    if (reason === 'alone') {
+    // Someone taken out for being alone, or as a guest with no member here, is told why
+    if (reason === 'alone' || reason === 'guests') {
       setMeeting(null)
-      setStatus({ state: 'left', reason: 'alone' })
+      setStatus({ state: 'left', reason })
       return
     }
     if (onLeft) onLeft(reason)
   }, [meeting, onLeft])
 
-  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} role={role} host={host} {...joinedWith} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} stillKept={still.kept} takesStill={still.takes} canRecord={canRecord} onLeave={leave} compact={compact} expanded={expanded} onToggleExpand={onToggleExpand} chat={chat} />
+  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} role={role} host={host} {...joinedWith} onGuestWarning={warned => { guestWarned.current = warned }} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} stillKept={still.kept} takesStill={still.takes} canRecord={canRecord} onLeave={leave} compact={compact} expanded={expanded} onToggleExpand={onToggleExpand} chat={chat} />
 
   const leftMessage = {
     kicked: t('You were removed from the room.'),
     ended: t('This room was ended.'),
     disconnected: t('You were disconnected from the room.'),
     failed: t('You were disconnected from the room.'),
-    alone: t('You left the room because nobody else was there.')
+    alone: t('You left the room because nobody else was there.'),
+    guests: t('The room closed to guests because no member of its group was in it.')
   }[status.reason] || t('You left the room.')
 
   return (

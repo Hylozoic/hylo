@@ -254,3 +254,23 @@ export function joinLiveRoom (roomId) {
     meta: { roomId }
   }
 }
+
+export const CHECK_LIVE_ROOM_GUESTS = 'CHECK_LIVE_ROOM_GUESTS'
+
+/**
+ * For a room on a public post, every few seconds while in it. payload.data.checkLiveRoomGuests:
+ * { guarded, memberPresent, guests, closesAt, closed }. closesAt is when people from outside the
+ * group will be put out because no member of it is in the room.
+ */
+export function checkLiveRoomGuests (roomId) {
+  return {
+    type: CHECK_LIVE_ROOM_GUESTS,
+    graphql: {
+      query: `mutation CheckLiveRoomGuests ($roomId: ID!) {
+        checkLiveRoomGuests(roomId: $roomId)
+      }`,
+      variables: { roomId }
+    },
+    meta: { roomId }
+  }
+}

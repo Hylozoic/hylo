@@ -688,7 +688,7 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
     if (!policy.open) {
       throw new GraphQLError(policy.timed
         ? 'This room is open to guests from 15 minutes before it starts until 15 minutes after it ends, or while a member of its group is in it.'
-        : 'This room is open to guests only while a member of its group is in it.', { extensions: { code: 'LIVE_ROOM_NEEDS_MEMBER' } })
+        : 'This room is open to guests only while a member of its group is in it.', { extensions: { code: 'LIVE_ROOM_NEEDS_MEMBER', timed: policy.timed } })
     }
   }
 
