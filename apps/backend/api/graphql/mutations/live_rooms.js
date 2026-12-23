@@ -1,8 +1,8 @@
 /* global bookshelf, Group, GroupMembership, GroupView, Post, Responsibility, sails */
 import { GraphQLError } from 'graphql'
-import { addProviderParticipant, addProviderViewer, createProviderMeeting, getProviderLiveCount, isLiveRoomProviderConfigured } from '../../../lib/liveRoomProvider'
+import { addProviderParticipant, addProviderViewer, createProviderMeeting, getProviderLiveCount, getProviderPresence, isLiveRoomProviderConfigured, kickProviderParticipants } from '../../../lib/liveRoomProvider'
 import { canUse, requireAllowance } from '../../../lib/metering'
-import { signedPrivateUrl, uploadPrivateStream } from '../../../lib/uploader/storage'
+import { deleteFromS3, signedPrivateUrl, uploadPrivateStream } from '../../../lib/uploader/storage'
 import HyloProService from '../../services/HyloProService'
 
 /**
@@ -18,13 +18,22 @@ import HyloProService from '../../services/HyloProService'
  *   LIVE_ROOM_PRO_FEATURES), and the room's minutes come out of its allowance.
  * - Stewards of that group decide whether it has rooms at all, and whether
  *   any member may make one or only stewards (groups.settings.liveRooms).
- * - A room's hosts are whoever made the post and the stewards of its group.
- *   A host can end the room.
+ * - A room's hosts are whoever made the post and the stewards and moderators
+ *   (manage content) of its group. A host can end the room, mute anyone (who
+ *   can unmute again), stop anyone's screen share, and allow someone to share
+ *   where only hosts may.
  * - A video room's hosts' browsers send a picture of the room now and then, which
  *   the post shows once the room is over. It is a photo of people, so it is a
  *   private file, and everyone coming into the room is told it is kept.
  * - A join token is asked for on each join, for the person joining. The
  *   browser never sees the provider's API token.
+ * - A room on a public post can be seen by people outside its group (guests),
+ *   but it is the group's room, on the group's minutes. Guests may be in it only
+ *   while a member of the room's group is, or, for a room with a start and end
+ *   time, from 15 minutes before it starts until 15 minutes after it ends. When
+ *   that stops being so, everyone in the room is warned, and a minute later the
+ *   guests are put out of it (see checkLiveRoomGuests). The room itself stays,
+ *   for members to come back to.
  */
 
 export const HYLO_PRO_REQUIRED_FOR_ROOMS = 'Live rooms are part of Hylo Pro. This group needs Hylo Pro to use them.'
@@ -64,6 +73,9 @@ async function requireMember (userId, groupId) {
 }
 
 const isSteward = (userId, group) => GroupMembership.hasResponsibility(userId, group, Responsibility.constants.RESP_ADMINISTRATION)
+// Stewards and those who look after the group's content (Moderators) both keep order in its rooms
+const isModerator = async (userId, group) =>
+  (await isSteward(userId, group)) || GroupMembership.hasResponsibility(userId, group, Responsibility.constants.RESP_MANAGE_CONTENT)
 
 /**
  * Throws unless the group has live rooms' Pro feature `key` (one of LIVE_ROOM_PRO_FEATURES):
@@ -88,7 +100,13 @@ export const LIVE_ROOM_STARTERS = ['stewards', 'members']
 // keepTranscripts: what the captions heard is kept for the group's members to read and search
 //   afterwards. Needs captions. keepTranscriptsSince is when it was last turned on: only rooms
 //   that began after that are kept, so nobody's words are kept from a room where they were not told.
-export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null }
+// micOnJoin: whether people come into a room with their microphone 'muted', 'unmuted', or as they
+//   left it in their last room ('choice', remembered by their browser)
+// cameraPrompt: whether people coming into a video room are asked to turn their camera on
+// screenShare: who may share their screen: 'everyone', or 'hosts' (anyone else asks a host, who can allow it)
+export const LIVE_ROOM_MIC_ON_JOIN = ['muted', 'unmuted', 'choice']
+export const LIVE_ROOM_SCREEN_SHARE = ['everyone', 'hosts']
+export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null, micOnJoin: 'muted', cameraPrompt: false, screenShare: 'everyone' }
 
 /** A group's room settings with every field present and valid; anything else falls back to its default. */
 export function liveRoomSettings (group) {
@@ -100,7 +118,10 @@ export function liveRoomSettings (group) {
     captions: typeof input.captions === 'boolean' ? input.captions : LIVE_ROOM_DEFAULTS.captions,
     recording: typeof input.recording === 'boolean' ? input.recording : LIVE_ROOM_DEFAULTS.recording,
     keepTranscripts: typeof input.keepTranscripts === 'boolean' ? input.keepTranscripts : LIVE_ROOM_DEFAULTS.keepTranscripts,
-    keepTranscriptsSince: typeof input.keepTranscriptsSince === 'string' && !Number.isNaN(Date.parse(input.keepTranscriptsSince)) ? input.keepTranscriptsSince : null
+    keepTranscriptsSince: typeof input.keepTranscriptsSince === 'string' && !Number.isNaN(Date.parse(input.keepTranscriptsSince)) ? input.keepTranscriptsSince : null,
+    micOnJoin: LIVE_ROOM_MIC_ON_JOIN.includes(input.micOnJoin) ? input.micOnJoin : LIVE_ROOM_DEFAULTS.micOnJoin,
+    cameraPrompt: typeof input.cameraPrompt === 'boolean' ? input.cameraPrompt : LIVE_ROOM_DEFAULTS.cameraPrompt,
+    screenShare: LIVE_ROOM_SCREEN_SHARE.includes(input.screenShare) ? input.screenShare : LIVE_ROOM_DEFAULTS.screenShare
   }
 }
 
@@ -188,6 +209,142 @@ const statusOf = async (row, post) => {
   return { liveCount, status: liveRoomStatus({ endedAt: row.ended_at, startTime: post.get('start_time'), endTime: post.get('end_time'), liveCount }) }
 }
 
+// Guests and a room on a public post (see the rules at the top of this file)
+export const GUEST_WINDOW_MINUTES = 15
+export const GUEST_GRACE_SECONDS = 60
+
+/**
+ * Whether guests may be in a room now: { open, closesAt }. open while a member of the room's group
+ * is in it, or, for a timed room, within its window. Otherwise closesAt is when the guests are put
+ * out: a minute after the last member left, or after the window closed, whichever was later (or
+ * after the session began, if neither is known). The same answer every time it is asked, so every
+ * browser counts down to the same moment.
+ */
+export function guestPolicy ({ startTime, endTime, memberPresent, lastMemberLeftAt, sessionStartedAt, now = new Date() }) {
+  const timed = !!(startTime && endTime)
+  const windowMs = GUEST_WINDOW_MINUTES * 60 * 1000
+  const opensAt = timed ? new Date(startTime).getTime() - windowMs : null
+  const shutsAt = timed ? new Date(endTime).getTime() + windowMs : null
+  const at = now.getTime()
+  const inWindow = timed && at >= opensAt && at <= shutsAt
+  if (memberPresent || inWindow) return { open: true, timed, closesAt: null }
+  const since = Math.max(
+    lastMemberLeftAt ? new Date(lastMemberLeftAt).getTime() : 0,
+    timed && at > shutsAt ? shutsAt : 0
+  ) || (sessionStartedAt ? new Date(sessionStartedAt).getTime() : at)
+  return { open: false, timed, closesAt: new Date(since + GUEST_GRACE_SECONDS * 1000) }
+}
+
+// Who is in each room, from the provider, remembered for a few seconds like the live count
+const PRESENCE_SECONDS = 10
+const presences = new Map()
+let presenceSource = null
+
+/** For tests: what answers "who is in this meeting" in place of the provider, and forgets what was remembered. */
+export function setPresenceSource (source) {
+  presenceSource = source
+  presences.clear()
+}
+
+/**
+ * Who is in a room now, split into the room's group's members and guests:
+ * { memberPresent, guests: [userId], lastMemberLeftAt, sessionStartedAt }.
+ */
+async function guestsIn (row, { fresh = false } = {}) {
+  const empty = { memberPresent: false, guests: [], lastMemberLeftAt: null, sessionStartedAt: null }
+  if (!row.provider_meeting_id || row.ended_at) return empty
+  if (!presenceSource && !isLiveRoomProviderConfigured()) return empty
+  const known = presences.get(row.provider_meeting_id)
+  let presence
+  if (!fresh && known && known.until > Date.now()) {
+    presence = known.presence
+  } else {
+    presence = await (presenceSource || getProviderPresence)({ meetingId: row.provider_meeting_id })
+    presences.set(row.provider_meeting_id, { presence, until: Date.now() + PRESENCE_SECONDS * 1000 })
+  }
+  if (!presence) return empty
+  const ids = [...new Set(presence.people.map(person => String(person.userId)))]
+  const members = new Set(ids.length === 0
+    ? []
+    : (await bookshelf.knex('group_memberships').where({ group_id: row.group_id, active: true }).whereIn('user_id', ids).select('user_id')).map(m => String(m.user_id)))
+  const here = presence.people.filter(person => !person.leftAt)
+  const lastMemberLeftAt = presence.people
+    .filter(person => person.leftAt && members.has(String(person.userId)))
+    .map(person => person.leftAt)
+    .sort()
+    .pop() || null
+  return {
+    memberPresent: here.some(person => members.has(String(person.userId))),
+    guests: [...new Set(here.filter(person => !members.has(String(person.userId))).map(person => String(person.userId)))],
+    lastMemberLeftAt,
+    sessionStartedAt: presence.startedAt
+  }
+}
+
+/**
+ * The guest rule for one room (on a public post): { guarded, memberPresent, guests, closesAt, closed }.
+ * Once a room's minute of warning is up, its guests are put out of the provider's meeting, here.
+ * Nothing changes for a room on a post only members can see (guarded: false).
+ */
+async function enforceGuestRule (row, post, deps = {}) {
+  if (!post.get('is_public')) return { guarded: false }
+  const now = (deps.now || (() => new Date()))()
+  const presence = await guestsIn(row)
+  if (presence.guests.length === 0) return { guarded: true, memberPresent: presence.memberPresent, guests: 0, closesAt: null, closed: false }
+  const policy = guestPolicy({ startTime: post.get('start_time'), endTime: post.get('end_time'), ...presence, now })
+  if (policy.open) return { guarded: true, memberPresent: presence.memberPresent, guests: presence.guests.length, closesAt: null, closed: false }
+  if (now < policy.closesAt) return { guarded: true, memberPresent: false, guests: presence.guests.length, closesAt: policy.closesAt.toISOString(), closed: false }
+  // Asked again before putting anyone out, in case a member has just come in
+  const latest = await guestsIn(row, { fresh: true })
+  if (latest.memberPresent || latest.guests.length === 0) return { guarded: true, memberPresent: latest.memberPresent, guests: latest.guests.length, closesAt: null, closed: false }
+  try {
+    await (deps.kick || kickProviderParticipants)({ meetingId: row.provider_meeting_id, userIds: latest.guests })
+  } catch (err) {
+    sails.log.error(`Could not put guests out of room ${row.id}: ${err.message}`)
+    return { guarded: true, memberPresent: false, guests: latest.guests.length, closesAt: policy.closesAt.toISOString(), closed: false }
+  }
+  presences.delete(row.provider_meeting_id)
+  liveCounts.delete(row.provider_meeting_id)
+  return { guarded: true, memberPresent: false, guests: 0, closesAt: policy.closesAt.toISOString(), closed: true }
+}
+
+/**
+ * For everyone in a room on a public post, every few seconds: whether guests may stay, and when
+ * they will be put out if no member of the group comes back ({ guarded, memberPresent, closesAt,
+ * closed }). Asking also puts the guests out once their time is up; the scheduler does the same
+ * for rooms nobody is asking about (enforceLiveRoomGuestsSafely).
+ */
+export async function checkLiveRoomGuests ({ userId, roomId }, deps = {}) {
+  const { row, post } = await roomForViewer(userId, roomId)
+  return enforceGuestRule(row, post, deps)
+}
+
+/** The guest rule for every room on a public post that may have people in it, for the scheduler. Never throws. */
+export async function enforceLiveRoomGuestsSafely (deps = {}) {
+  if (!presenceSource && !isLiveRoomProviderConfigured()) return null
+  try {
+    const rows = await bookshelf.knex('live_rooms')
+      .join('posts', 'posts.id', 'live_rooms.post_id')
+      .where({ 'live_rooms.active': true, 'posts.active': true, 'posts.is_public': true })
+      .whereNull('live_rooms.ended_at')
+      .whereNotNull('live_rooms.provider_meeting_id')
+      .select('live_rooms.*')
+    let closed = 0
+    for (const row of rows) {
+      try {
+        const result = await enforceGuestRule(row, await Post.find(row.post_id), deps)
+        if (result.closed) closed++
+      } catch (err) {
+        sails.log.error(`Guest check failed for room ${row.id}: ${err.message}`)
+      }
+    }
+    return { rooms: rows.length, closed }
+  } catch (err) {
+    sails.log.error(`Live room guest checks failed: ${err.message}`)
+    return null
+  }
+}
+
 /**
  * What a live room post says about its room, for anyone who can see the post:
  * { id, mode, speakers, status, liveCount, endedAt, stillUrl }, or null for any other post.
@@ -260,6 +417,24 @@ export async function saveLiveRoomStill ({ userId, roomId, image }, deps = {}) {
   }
   await bookshelf.knex('live_rooms').where('id', row.id).update({ still_key: key, still_at: new Date(), updated_at: new Date() })
   return { saved: true }
+}
+
+/**
+ * Deletes the kept picture of a room whose post was deleted (Post.deactivate queues this): it is a
+ * photo of people, kept only for the post to show. Returns { deleted }. Leaves the room's record
+ * pointing at nothing if the file was already gone.
+ */
+export async function forgetLiveRoomStill (postId, deps = {}) {
+  const row = await bookshelf.knex('live_rooms').where('post_id', postId).whereNotNull('still_key').first()
+  if (!row) return { deleted: false }
+  try {
+    await (deps.deleteFile || deleteFromS3)(row.still_key)
+  } catch (err) {
+    sails.log.error(`Deleting the picture of room ${row.id} failed: ${err.message}`)
+    return { deleted: false }
+  }
+  await bookshelf.knex('live_rooms').where('id', row.id).update({ still_key: null, still_at: null, updated_at: new Date() })
+  return { deleted: true }
 }
 
 // The room's options as they arrive with a post: liveRoomMode and liveRoomSpeakers.
@@ -371,7 +546,8 @@ export async function groupLiveRooms ({ userId, groupId }) {
 }
 
 /**
- * Saves a group's room settings: { enabled, starters, captions, recording, keepTranscripts }.
+ * Saves a group's room settings: { enabled, starters, captions, recording, keepTranscripts,
+ * micOnJoin, cameraPrompt, screenShare }.
  * Stewards only; fields left out keep their value. Turning recording or keepTranscripts on
  * needs that feature in the group's Hylo Pro plan; turning anything off never does.
  * Returns the same shape as groupLiveRooms.
@@ -387,13 +563,16 @@ export async function updateLiveRoomSettings ({ userId, groupId, settings }) {
   if (input.recording !== undefined && typeof input.recording !== 'boolean') throw new GraphQLError('Invalid room settings: recording must be true or false')
 
   if (input.keepTranscripts !== undefined && typeof input.keepTranscripts !== 'boolean') throw new GraphQLError('Invalid room settings: keepTranscripts must be true or false')
+  if (input.micOnJoin !== undefined && !LIVE_ROOM_MIC_ON_JOIN.includes(input.micOnJoin)) throw new GraphQLError(`Invalid room settings: micOnJoin must be one of ${LIVE_ROOM_MIC_ON_JOIN.join(', ')}`)
+  if (input.cameraPrompt !== undefined && typeof input.cameraPrompt !== 'boolean') throw new GraphQLError('Invalid room settings: cameraPrompt must be true or false')
+  if (input.screenShare !== undefined && !LIVE_ROOM_SCREEN_SHARE.includes(input.screenShare)) throw new GraphQLError(`Invalid room settings: screenShare must be one of ${LIVE_ROOM_SCREEN_SHARE.join(', ')}`)
 
   if (input.recording === true) await requireLiveRoomFeature(group, 'recording')
   if (input.keepTranscripts === true) await requireLiveRoomFeature(group, 'transcriptions')
 
   const before = liveRoomSettings(group)
   const next = { ...before }
-  for (const key of ['enabled', 'starters', 'captions', 'recording', 'keepTranscripts']) {
+  for (const key of ['enabled', 'starters', 'captions', 'recording', 'keepTranscripts', 'micOnJoin', 'cameraPrompt', 'screenShare']) {
     if (input[key] !== undefined) next[key] = input[key]
   }
   // There is nothing to keep without captions
@@ -424,9 +603,9 @@ async function roomForViewer (userId, roomId) {
   return { row, post, group }
 }
 
-// A room's hosts are the stewards of its group and whoever made the post
+// A room's hosts are whoever made the post and the stewards and moderators of its group
 const hostsRoom = async (userId, { post, group }) =>
-  String(post.get('user_id')) === String(userId) || isSteward(userId, group)
+  String(post.get('user_id')) === String(userId) || isModerator(userId, group)
 
 /**
  * Ends a room for good: nobody new can come in, and it shows as past. For the room's hosts.
@@ -489,7 +668,7 @@ export async function endLiveRoomPreview ({ userId, roomId }) {
 /**
  * Lets the caller into a room. Returns { room, authToken, role, me, … }: the token is for
  * their browser to join the provider's meeting with, as a host if they made the post or are
- * a steward of the room's group. Anyone who can see the post may come in.
+ * a steward or moderator of the room's group. Anyone who can see the post may come in.
  */
 export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
   const found = await roomForViewer(userId, roomId)
@@ -501,6 +680,17 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
   if ((await statusOf(row, post)).status === 'ended') throw new GraphQLError('This room has ended')
   // Nobody new comes in once the group's minutes are used up; people already in a room stay
   await requireAllowance(group.id, METER_FOR_MODE[row.mode] || METER_FOR_MODE.video)
+  // Someone from outside the group, in a room on a public post: only with a member there, or in a timed room's window
+  const member = await GroupMembership.hasActiveMembership(userId, group)
+  if (!member && post.get('is_public')) {
+    const presence = await guestsIn(row, { fresh: true })
+    const policy = guestPolicy({ startTime: post.get('start_time'), endTime: post.get('end_time'), ...presence })
+    if (!policy.open) {
+      throw new GraphQLError(policy.timed
+        ? 'This room is open to guests from 15 minutes before it starts until 15 minutes after it ends, or while a member of its group is in it.'
+        : 'This room is open to guests only while a member of its group is in it.', { extensions: { code: 'LIVE_ROOM_NEEDS_MEMBER', timed: policy.timed } })
+    }
+  }
 
   if (!row.provider_meeting_id) {
     // The meeting at the provider is made when the first person comes in, so a room scheduled
@@ -522,9 +712,13 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
   const mode = row.mode === 'audio' ? 'audio' : 'video'
   const stage = mode === 'audio' && row.speakers === 'stage'
   const steward = await isSteward(userId, group)
-  const hosts = steward || String(post.get('user_id')) === String(userId)
+  // Hosts may mute people, stop anyone's screen share and end the room
+  const hosts = await hostsRoom(userId, found)
   // On a stage, everyone who is not a host listens until a host lets them up
   const role = hosts ? 'host' : stage ? 'listener' : 'participant'
+  const settings = liveRoomSettings(group)
+  // Where only hosts share their screens, anyone else asks a host first
+  const share = hosts || settings.screenShare === 'everyone'
   // Captions stop when the group's caption time is used up; the room itself carries on
   const captions = liveRoomSettings(group).captions && (await canUse(group.id, 'caption_seconds')).allowed
   const features = await liveRoomFeatures(group)
@@ -538,7 +732,8 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
       role,
       mode,
       captions,
-      stage
+      stage,
+      share
     })
   } catch (err) {
     sails.log.error(`joinLiveRoom failed for room ${row.id}: ${err.message}`)
@@ -558,7 +753,18 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
     canRecord: steward && features.recording && liveRoomSettings(group).recording,
     // A video room's picture is kept for its post: everyone coming in is told, and a host's browser takes it
     stillKept: mode === 'video',
+    // A room on a public post can have guests from outside the group, so everyone's browser
+    // checks on them (checkLiveRoomGuests) and shows the warning when they are about to be put out
+    guarded: !!post.get('is_public'),
+    member,
     takesStill: mode === 'video' && hosts,
+    // How this person comes in, as the group's stewards chose: their microphone 'muted', 'unmuted',
+    // or as they left it last time ('choice'); whether a video room asks them to turn their camera on;
+    // and whether they may share their screen now, or have to ask a host first
+    micOnJoin: settings.micOnJoin,
+    cameraPrompt: mode === 'video' && settings.cameraPrompt,
+    canShareScreen: mode === 'video' && share,
+    screenShare: settings.screenShare,
     me: { id: String(userId), name: user?.name || '' }
   }
 }

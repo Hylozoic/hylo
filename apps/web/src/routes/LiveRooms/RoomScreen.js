@@ -2,20 +2,28 @@
 import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
-import { ArrowDownToLine, Camera, Captions, Circle, Hand, Maximize2, Mic, MicOff, Minimize2, MonitorUp, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
+import { ArrowDownToLine, Camera, Captions, Check, Circle, Columns2, GalleryHorizontal, Hand, LayoutGrid, Maximize2, Mic, MicOff, Minimize2, MonitorUp, MonitorX, PanelRightClose, PanelRightOpen, PhoneOff, Sparkles, Users, Video, VideoOff, Volume2, X } from 'lucide-react'
 import Loading from 'components/Loading'
 import { endLiveRoom, joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
 import useAloneTimeout from './useAloneTimeout'
+import useGuestCheck from './useGuestCheck'
 import useRoomStill from './useRoomStill'
+import { micOnWhenJoining, pickMainPerson, resolveRoomLayout, saveMicOn, savedRoomLayout, saveRoomLayout } from './roomLayout'
 
 /**
- * One live room: a video grid or an audio stage, the controls, and a side
- * panel with the room's chat and who is here.
+ * One live room: video (laid out as each person picks: see roomLayout.js) or an
+ * audio stage, the controls, and a side panel with the room's chat and who is
+ * here, which can be closed to give the room more space.
  *
  * A room belongs to a live room post, which is what shows this: small inside
- * the post (`compact`, no side panel), or filling the view (`expanded`), where
- * the side panel's chat is the post's comments (`chat`).
+ * the post (`compact`, no side panel), or filling the whole screen (`expanded`),
+ * where the side panel's chat is the post's comments (`chat`). On a phone the
+ * side panel opens over the room.
+ *
+ * Hosts (whoever made the post, and the group's stewards and moderators) can mute
+ * anyone, who can unmute again, and stop anyone's screen share. Where the group
+ * lets only hosts share their screens, anyone else asks a host first.
  *
  * The server decides who may come in (joinLiveRoom) and hands back a token for
  * this person alone. The media itself goes through the provider's SDK, which
@@ -30,7 +38,8 @@ function useMeetingUpdates (meeting) {
   const [, bump] = useReducer(count => count + 1, 0)
   useEffect(() => {
     if (!meeting) return
-    const sources = [meeting.self, meeting.participants, meeting.participants?.joined, meeting.chat, meeting.meta, meeting.recording, meeting.stage].filter(Boolean)
+    // What this person may do can change in the room too (a host allows them to share their screen)
+    const sources = [meeting.self, meeting.self?.permissions, meeting.participants, meeting.participants?.joined, meeting.chat, meeting.meta, meeting.recording, meeting.stage].filter(source => source?.addListener)
     sources.forEach(source => source.addListener('*', bump))
     return () => sources.forEach(source => source.removeListener('*', bump))
   }, [meeting])
@@ -88,25 +97,61 @@ function RemoteAudio ({ track, onBlocked }) {
   return <audio ref={ref} autoPlay />
 }
 
-function VideoTile ({ person, isSelf, speaking, label, hand }) {
+// What a host can do to someone else in the room, on their tile and in the people list
+function HostActions ({ person, onMute, onStopShare, onDark }) {
+  const { t } = useTranslation()
+  if (!person.audioEnabled && !person.screenShareEnabled) return null
+  const button = cn('grid place-items-center w-7 h-7 rounded-full', onDark ? 'bg-neutral-900/70 text-white hover:bg-neutral-900/90' : 'bg-foreground/10 text-foreground hover:bg-foreground/20')
+  return (
+    <span className='inline-flex items-center gap-1'>
+      {person.audioEnabled && (
+        <button type='button' onClick={event => { event.stopPropagation(); onMute(person) }} className={button} title={t('Mute {{name}}', { name: person.name })} aria-label={t('Mute {{name}}', { name: person.name })} data-testid='room-mute-person'>
+          <MicOff className='w-3.5 h-3.5' />
+        </button>
+      )}
+      {person.screenShareEnabled && (
+        <button type='button' onClick={event => { event.stopPropagation(); onStopShare(person) }} className={button} title={t('Stop {{name}}’s screen share', { name: person.name })} aria-label={t('Stop {{name}}’s screen share', { name: person.name })} data-testid='room-stop-share-person'>
+          <MonitorX className='w-3.5 h-3.5' />
+        </button>
+      )}
+    </span>
+  )
+}
+
+// One person's camera, or their picture when it is off. `main` is the large one in the main view.
+// Picking a tile shows that person in the main view (`onPick`), and picking it again lets the room choose.
+function VideoTile ({ person, isSelf, speaking, label, hand, main, picked, onPick, hostActions, className }) {
+  const { t } = useTranslation()
   return (
     <div
-      className={cn('relative rounded-xl overflow-hidden bg-neutral-900 aspect-video', speaking ? 'ring-2 ring-selected' : 'ring-1 ring-foreground/10')}
+      className={cn('group relative rounded-xl overflow-hidden bg-neutral-900', !main && 'aspect-video', speaking ? 'ring-2 ring-selected' : 'ring-1 ring-foreground/10', onPick && 'cursor-pointer', className)}
       data-testid='room-tile'
+      data-main={main ? 'true' : undefined}
+      onClick={onPick ? () => onPick(person) : undefined}
+      onKeyDown={onPick ? event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onPick(person) } } : undefined}
+      role={onPick ? 'button' : undefined}
+      tabIndex={onPick ? 0 : undefined}
+      aria-pressed={onPick ? !!picked : undefined}
+      aria-label={onPick ? (picked ? t('Stop showing {{name}} in the main view', { name: label }) : t('Show {{name}} in the main view', { name: label })) : undefined}
     >
       <CameraVideo person={person} mirrored={isSelf} />
       {!person.videoEnabled && (
         <div className='absolute inset-0 grid place-items-center'>
-          <Avatar name={person.name} picture={person.picture} size={72} onDark />
+          <Avatar name={person.name} picture={person.picture} size={main ? 120 : 72} onDark />
         </div>
       )}
-      {hand && (
-        <span className='absolute top-2 right-2 grid place-items-center w-7 h-7 rounded-full bg-selected text-white shadow' data-testid='room-hand-up'>
-          <Hand className='w-4 h-4' />
+      {(hand || hostActions) && (
+        <span className='absolute top-2 right-2 inline-flex items-center gap-1'>
+          {hostActions}
+          {hand && (
+            <span className='grid place-items-center w-7 h-7 rounded-full bg-selected text-white shadow' data-testid='room-hand-up'>
+              <Hand className='w-4 h-4' />
+            </span>
+          )}
         </span>
       )}
       <div className='absolute left-2 right-2 bottom-2 flex items-center gap-1.5 text-white text-xs font-semibold'>
-        {!person.audioEnabled && <span className='grid place-items-center w-5 h-5 rounded-full bg-black/60'><MicOff className='w-3 h-3' /></span>}
+        {!person.audioEnabled && <span className='grid place-items-center w-5 h-5 rounded-full bg-neutral-900/70'><MicOff className='w-3 h-3' /></span>}
         <span className='truncate drop-shadow'>{label}</span>
       </div>
     </div>
@@ -195,6 +240,107 @@ function useRaisedHands (meeting, onRaised) {
   return { hands, mine, toggle }
 }
 
+const SHARE_MESSAGE = 'hylo:share'
+// The provider's values for what someone's role lets them do with a stream
+const PERMISSION_ALLOWED = 1
+const PERMISSION_NOT_ALLOWED = 2
+
+// Screen sharing, where hosts keep order. A host can stop anyone's share: the provider stops
+// it by taking sharing away from that person's role in this room, and gives it back a moment
+// later where everyone may share, so this is not a ban. Where only hosts may share, anyone
+// else asks; the hosts see who has asked and can allow them, which the provider then lets
+// them do. The asking and answering are messages the provider passes to everyone in the room.
+function useScreenShareRequests (meeting, { isHost, everyoneShares, say, t }) {
+  const [asked, setAsked] = useState(() => new Set())
+  const [mine, setMine] = useState(false)
+  const selfId = meeting.self.id
+
+  const tell = useCallback(payload => Promise.resolve(meeting.participants.broadcastMessage(SHARE_MESSAGE, payload)), [meeting])
+  const forget = useCallback(peerId => setAsked(previous => {
+    if (!previous.has(peerId)) return previous
+    const next = new Set(previous)
+    next.delete(peerId)
+    return next
+  }), [])
+
+  useEffect(() => {
+    const onMessage = ({ type, payload }) => {
+      if (type !== SHARE_MESSAGE || !payload?.peerId) return
+      if (payload.kind === 'ask' && payload.peerId !== selfId) {
+        if (payload.asked) setAsked(previous => new Set(previous).add(payload.peerId))
+        else forget(payload.peerId)
+        return
+      }
+      // Any host's answer settles a request for every host
+      if (payload.kind === 'answer') forget(payload.peerId)
+      if (payload.peerId !== selfId) return
+      if (payload.kind === 'answer') {
+        setMine(false)
+        say(payload.allowed ? t('A host allowed you to share your screen') : t('A host did not allow screen sharing this time'))
+      }
+      if (payload.kind === 'stopped') say(t('A host stopped your screen share'))
+    }
+    const onLeft = person => forget(person.id)
+    meeting.participants.on('broadcastedMessage', onMessage)
+    meeting.participants.joined.on('participantLeft', onLeft)
+    return () => {
+      meeting.participants.removeListener('broadcastedMessage', onMessage)
+      meeting.participants.joined.removeListener('participantLeft', onLeft)
+    }
+  }, [meeting, selfId, forget, say, t])
+
+  // A host who comes in later is told about a request that is still waiting
+  useEffect(() => {
+    if (!mine) return
+    const onJoined = () => { tell({ kind: 'ask', peerId: selfId, asked: true }).catch(() => {}) }
+    meeting.participants.joined.on('participantJoined', onJoined)
+    return () => meeting.participants.joined.removeListener('participantJoined', onJoined)
+  }, [meeting, mine, selfId, tell])
+
+  const setSharing = (person, allowed) =>
+    meeting.participants.updatePermissions([person.id], { media: { screenshare: { canProduce: allowed ? PERMISSION_ALLOWED : PERMISSION_NOT_ALLOWED } } })
+
+  const requests = isHost
+    ? meeting.participants.joined.toArray().filter(person => asked.has(person.id))
+    : []
+
+  return {
+    asked: mine,
+    requests,
+    ask: async () => { setMine(true); await tell({ kind: 'ask', peerId: selfId, asked: true }) },
+    cancel: async () => { setMine(false); await tell({ kind: 'ask', peerId: selfId, asked: false }) },
+    allow: async person => {
+      await setSharing(person, true)
+      forget(person.id)
+      await tell({ kind: 'answer', peerId: person.id, allowed: true })
+    },
+    decline: async person => {
+      forget(person.id)
+      await tell({ kind: 'answer', peerId: person.id, allowed: false })
+    },
+    stop: async person => {
+      await setSharing(person, false)
+      await tell({ kind: 'stopped', peerId: person.id })
+      // Where everyone may share, they can share again in a moment
+      if (everyoneShares) setTimeout(() => { Promise.resolve(setSharing(person, true)).catch(() => {}) }, 3000)
+    }
+  }
+}
+
+// Whether the screen is phone-sized, where the room shows one main view and opens its side panel over it
+const NARROW = '(max-width: 767px)'
+function useNarrow () {
+  const [narrow, setNarrow] = useState(() => !!window.matchMedia?.(NARROW)?.matches)
+  useEffect(() => {
+    const list = window.matchMedia?.(NARROW)
+    if (!list?.addEventListener) return
+    const onChange = event => setNarrow(event.matches)
+    list.addEventListener('change', onChange)
+    return () => list.removeEventListener('change', onChange)
+  }, [])
+  return narrow
+}
+
 const ON_STAGE = 'ON_STAGE'
 const ASKED = 'REQUESTED_TO_JOIN_STAGE'
 const LET_UP = 'ACCEPTED_TO_JOIN_STAGE'
@@ -279,7 +425,56 @@ function useLiveCaptions (meeting, enabled) {
   return { lines, current }
 }
 
-function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKept, takesStill, canRecord, onLeave, compact, expanded, onToggleExpand, chat }) {
+function LayoutPicker ({ value, onChange }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const options = [
+    ['auto', Sparkles, t('Automatic'), t('Large view while a screen is shared, otherwise a grid')],
+    ['spotlight', GalleryHorizontal, t('Spotlight'), t('One large view, everyone else in a strip')],
+    ['sidebar', Columns2, t('Side by side'), t('One large view beside everyone else')],
+    ['grid', LayoutGrid, t('Grid'), t('Everyone the same size')]
+  ]
+  return (
+    <span className='relative'>
+      <button
+        type='button'
+        onClick={() => setOpen(now => !now)}
+        aria-label={t('Layout')}
+        title={t('Layout')}
+        aria-expanded={open}
+        aria-haspopup='menu'
+        className='grid place-items-center w-7 h-7 rounded-md border border-foreground/20 bg-card text-foreground/75 hover:text-foreground'
+        data-testid='room-layout'
+      >
+        <LayoutGrid className='w-3.5 h-3.5' />
+      </button>
+      {open && (
+        <div role='menu' aria-label={t('Layout')} className='absolute right-0 top-9 z-40 w-64 rounded-lg border border-foreground/20 bg-card p-1 shadow-lg' data-testid='room-layout-menu'>
+          {options.map(([id, Icon, label, help]) => (
+            <button
+              key={id}
+              type='button'
+              role='menuitemradio'
+              aria-checked={value === id}
+              onClick={() => { onChange(id); setOpen(false) }}
+              className={cn('flex w-full items-start gap-2.5 rounded-md p-2 text-left hover:bg-foreground/10', value === id && 'bg-foreground/10')}
+              data-testid={`room-layout-${id}`}
+            >
+              <Icon className='w-4 h-4 mt-0.5 shrink-0 text-foreground/70' />
+              <span className='flex-1 min-w-0'>
+                <span className='block text-sm font-semibold text-foreground'>{label}</span>
+                <span className='block text-xs text-foreground/60'>{help}</span>
+              </span>
+              {value === id && <Check className='w-4 h-4 mt-0.5 shrink-0 text-selected' />}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, stillKept, takesStill, canRecord, cameraPrompt, canShareScreen, screenShare, guarded, member, onGuestWarning, onLeave, compact, expanded, onToggleExpand, chat }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   useMeetingUpdates(meeting)
@@ -289,13 +484,25 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
   const [recordingBusy, setRecordingBusy] = useState(false)
   const [speakerId, setSpeakerId] = useState(null)
   const [panel, setPanel] = useState('chat')
+  const narrow = useNarrow()
+  // The side panel starts open where there is room for it beside the room, and closed on a phone
+  const [panelOpen, setPanelOpen] = useState(() => !narrow)
+  const [layoutChoice, setLayoutChoice] = useState(savedRoomLayout)
+  // Someone this viewer picked to keep in the main view
+  const [pinnedId, setPinnedId] = useState(null)
   const [showCaptions, setShowCaptions] = useState(captionsAvailable)
   const { lines: transcript, current: speaking } = useLiveCaptions(meeting, captionsAvailable)
   const caption = speaking || transcript[transcript.length - 1]
   const transcriptLines = speaking ? [...transcript, speaking] : transcript
   const [draft, setDraft] = useState('')
   // Someone coming into a room whose words are kept is told so first
-  const [notice, setNotice] = useState(transcriptKept ? t('What is said here is kept as a transcript') : stillKept ? t('A picture of this room is kept for its post') : t('You joined muted'))
+  const [notice, setNotice] = useState(transcriptKept
+    ? t('What is said here is kept as a transcript')
+    : stillKept
+      ? t('A picture of this room is kept for its post')
+      : meeting.self.audioEnabled ? t('Your microphone is on') : t('You joined muted'))
+  // Where the group asks for cameras, someone who comes in with theirs off is asked to turn it on
+  const [askCamera, setAskCamera] = useState(() => !!cameraPrompt && !meeting.self.videoEnabled)
   useRoomStill(room.id, takesStill)
   const [soundBlocked, setSoundBlocked] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -307,6 +514,7 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
   const messages = (meeting.chat?.messages || []).filter(message => message.type === 'text')
   const canChat = self.permissions?.chatPublic?.canSend !== false
   const total = others.length + 1
+  const isHost = role === 'host'
 
   useEffect(() => {
     const onSpeaker = ({ peerId }) => setSpeakerId(peerId)
@@ -334,7 +542,7 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
 
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
-  }, [messages.length, transcript.length, panel])
+  }, [messages.length, transcript.length, panel, panelOpen])
 
   // A caption stays up for a few seconds after it was said, then clears
   const [captionShown, setCaptionShown] = useState(null)
@@ -356,6 +564,13 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
       setBusy(false)
     }
   }, [busy, t])
+
+  // The microphone, remembered for rooms that let each person choose how they come in
+  const toggleMic = () => toggle(async () => {
+    const on = !self.audioEnabled
+    await (on ? self.enableAudio() : self.disableAudio())
+    saveMicOn(on)
+  })
 
   const send = async () => {
     const text = draft.trim()
@@ -391,6 +606,10 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
     if (response?.error) setNotice(response?.payload?.message || t('Something went wrong. Please try again.'))
   }
 
+  // In a room on a public post, people from outside the group may stay only while a member is here
+  const leaveAsGuest = useCallback(() => onLeave('guests'), [onLeave])
+  const guestCheck = useGuestCheck(room.id, guarded, { isGuest: !member, onClosed: leaveAsGuest, onWarning: onGuestWarning })
+
   // Someone left alone for a long time is asked if they are still there, then leaves
   const leaveAlone = useCallback(() => onLeave('alone'), [onLeave])
   const aloneCheck = useAloneTimeout(others.length === 0, leaveAlone)
@@ -403,8 +622,22 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
   const handUp = person => person === self ? myHandUp : hands.has(person.id)
 
   const hasStage = isAudioRoom && room.speakers === 'stage'
-  const isHost = role === 'host'
   const stage = useStage(meeting, hasStage, isHost, setNotice, t)
+
+  // What the provider lets this person do now decides whether they can share; until it says, the server's answer does
+  const providerShare = self.permissions?.canProduceScreenshare
+  const canShare = !isAudioRoom && (providerShare ? providerShare === 'ALLOWED' : !!canShareScreen)
+  const sharing = useScreenShareRequests(meeting, { isHost, everyoneShares: screenShare !== 'hosts', say: setNotice, t })
+
+  // A host mutes someone, who can unmute again, or stops their screen share
+  const muteOther = person => toggle(async () => {
+    await person.disableAudio()
+    setNotice(t('You muted {{name}}', { name: person.name }))
+  })
+  const stopShare = person => toggle(() => sharing.stop(person))
+  const hostActionsFor = (person, onDark) => isHost && person !== self
+    ? <HostActions person={person} onMute={muteOther} onStopShare={stopShare} onDark={onDark} />
+    : null
 
   const onBlocked = useCallback(() => setSoundBlocked(true), [])
   const unblockSound = () => {
@@ -413,67 +646,141 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
   }
 
   const sharer = self.screenShareEnabled ? self : others.find(person => person.screenShareEnabled)
-  const shownOthers = others.slice(0, MAX_TILES)
-  const hidden = others.length - shownOthers.length
+  const layout = resolveRoomLayout(layoutChoice, { sharing: !!sharer, narrow })
+  const pickLayout = choice => {
+    setLayoutChoice(choice)
+    saveRoomLayout(choice)
+  }
+  const everyone = [self, ...others]
+  // Without a shared screen, the main view is one person: whoever this viewer picked, else whoever is speaking
+  const mainPerson = sharer ? null : pickMainPerson(everyone, { pinnedId, speakerId, lastSpeakerId: meeting.participants.lastActiveSpeaker })
+  const pickPerson = person => setPinnedId(now => now === person.id ? null : person.id)
+  const nameOf = person => person === self ? t('You') : person.name
+
+  const tile = (person, extra = {}) => (
+    <VideoTile
+      key={person.id}
+      person={person}
+      isSelf={person === self}
+      speaking={speakerId === person.id && person.audioEnabled}
+      label={nameOf(person)}
+      hand={handUp(person)}
+      hostActions={hostActionsFor(person, true)}
+      {...extra}
+    />
+  )
+
+  const sharedScreen = sharer && (
+    <div className='relative w-full h-full min-h-0 rounded-xl bg-neutral-900 overflow-hidden' data-testid='room-screen-share'>
+      <TrackVideo track={sharer.screenShareTracks?.video} className='absolute inset-0 w-full h-full object-contain' />
+      <div className='absolute left-2 top-2 right-2 flex items-center gap-2'>
+        <span className='min-w-0 truncate rounded-md bg-neutral-900/70 px-2 py-1 text-xs font-semibold text-white'>
+          {sharer === self ? t('You are sharing your screen') : t('{{name}} is sharing their screen', { name: sharer.name })}
+        </span>
+        {isHost && sharer !== self && (
+          <button type='button' onClick={() => stopShare(sharer)} className='ml-auto shrink-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-accent text-white text-xs font-bold' data-testid='room-stop-share'>
+            <MonitorX className='w-3.5 h-3.5' />{t('Stop their share')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+
+  // Everyone who is not in the main view, with a tile saying how many more there are past the limit
+  const rest = sharer ? everyone : everyone.filter(person => person !== mainPerson)
+  const shownRest = rest.slice(0, MAX_TILES)
+  const hiddenCount = rest.length - shownRest.length
+  const moreTile = className => hiddenCount > 0 && (
+    <div className={cn('rounded-xl bg-foreground/10 aspect-video grid place-items-center text-sm font-semibold text-foreground/70', className)}>
+      {t('{{count}} more in the room', { count: hiddenCount })}
+    </div>
+  )
+  const mainView = sharedScreen || (mainPerson && tile(mainPerson, { main: true, className: 'w-full h-full', picked: pinnedId === mainPerson.id, onPick: others.length > 0 ? pickPerson : undefined }))
+
   // Tiles are as large as the number of people allows
-  const tiles = shownOthers.length + 1 + (hidden > 0 ? 1 : 0)
-  const columns = tiles === 1 ? 'grid-cols-1 max-w-2xl mx-auto' : tiles <= 4 ? 'grid-cols-1 sm:grid-cols-2' : tiles <= 9 ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-2 lg:grid-cols-4'
+  const gridPeople = [...others.slice(0, MAX_TILES), self]
+  const gridHidden = others.length - Math.min(others.length, MAX_TILES)
+  const gridTiles = gridPeople.length + (gridHidden > 0 ? 1 : 0)
+  const columns = gridTiles === 1 ? 'grid-cols-1 max-w-2xl mx-auto' : gridTiles <= 4 ? 'grid-cols-1 sm:grid-cols-2' : gridTiles <= 9 ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-2 lg:grid-cols-4'
+
   // With a stage, the people on it are the speakers whether or not they are talking;
   // in an open room, whoever has their microphone on is
   const speaks = person => hasStage
     ? (person === self ? stage.onStage : person.stageStatus === ON_STAGE)
     : person.audioEnabled
-  const speakers = [self, ...others].filter(speaks)
-  const listeners = [self, ...others].filter(person => !speaks(person))
+  const speakers = everyone.filter(speaks)
+  const listeners = everyone.filter(person => !speaks(person))
   const askedIds = new Set(stage.requests.map(request => request.peerId))
   const wantsToSpeak = person => hasStage ? (person === self ? stage.asked : askedIds.has(person.id)) : handUp(person)
-  const nameOf = person => person === self ? t('You') : person.name
+  const sidePanel = !compact && panelOpen
 
   return (
-    <div className='flex flex-col md:flex-row h-full min-h-0 bg-background text-foreground' data-testid='live-room'>
+    <div className='relative flex flex-col md:flex-row h-full min-h-0 bg-background text-foreground' data-testid='live-room' data-layout={isAudioRoom ? 'audio' : layout}>
       <div className='flex-1 min-w-0 min-h-0 flex flex-col'>
         <div className='flex items-center gap-3 px-4 py-3 border-b border-foreground/10'>
-          <span className='grid place-items-center w-9 h-9 rounded-lg bg-selected/20 text-selected shrink-0'>
+          <span className='hidden xs:grid place-items-center w-9 h-9 rounded-lg bg-selected/20 text-selected shrink-0'>
             {isAudioRoom ? <Volume2 className='w-5 h-5' /> : <Video className='w-5 h-5' />}
           </span>
           <div className='min-w-0'>
-            <h1 className='m-0 text-base font-bold truncate'>{room.name}</h1>
-            <p className='m-0 text-xs text-foreground/60 truncate'>
-              {t('{{count}} here', { count: total })}
-              {room.topic ? ` · ${room.topic}` : ''}
+            <h1 className='m-0 text-base font-bold truncate' data-testid='room-title'>{room.name}</h1>
+            <p className='m-0 flex items-center gap-1 text-xs text-foreground/60 min-w-0'>
+              <span className='shrink-0'>{t('{{count}} here', { count: total })}</span>
+              {host?.name && (
+                <span className='inline-flex items-center gap-1 min-w-0' data-testid='room-hosted-by'>
+                  <span aria-hidden='true'>·</span>
+                  <span className='shrink-0'>{t('Hosted by')}</span>
+                  <Avatar name={host.name} picture={host.avatarUrl} size={16} />
+                  <span className='truncate font-semibold text-foreground/75'>{host.name}</span>
+                </span>
+              )}
             </p>
           </div>
+          <span className='flex-1' />
           {isRecording && (
-            <span className='ml-auto inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-accent text-white text-xs font-bold shrink-0' role='status' data-testid='room-recording-on'>
+            <span className='inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-accent text-white text-xs font-bold shrink-0' role='status' data-testid='room-recording-on'>
               <span className='w-2 h-2 rounded-full bg-white animate-pulse' />{t('Recording')}
             </span>
           )}
           {captionsAvailable && (
-            <span className={cn(!isRecording && 'ml-auto', 'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-foreground/20 bg-card text-xs font-semibold text-foreground/75 shrink-0')} data-testid='room-captions-on'>
+            <span className='hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-foreground/20 bg-card text-xs font-semibold text-foreground/75 shrink-0' data-testid='room-captions-on'>
               <Captions className='w-3.5 h-3.5' />{transcriptKept ? t('Captions on, transcript kept') : t('Captions on')}
             </span>
           )}
           {stillKept && (
             <span
-              className={cn(!isRecording && !captionsAvailable && 'ml-auto', 'hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-foreground/20 bg-card text-xs font-semibold text-foreground/75 shrink-0')}
+              className='hidden lg:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-foreground/20 bg-card text-xs font-semibold text-foreground/75 shrink-0'
               title={t('A picture of this room is kept for its post')}
               data-testid='room-picture-kept'
             >
               <Camera className='w-3.5 h-3.5' />{t('Picture kept')}
             </span>
           )}
-          <span className={cn(!isRecording && !captionsAvailable && !stillKept && 'ml-auto', 'inline-flex items-center gap-1.5 shrink-0', !isRecording && !captionsAvailable && stillKept && 'max-sm:ml-auto')}>
+          <span className='inline-flex items-center gap-1.5 shrink-0'>
             {isHost && (
               <button type='button' onClick={endRoom} className='h-7 px-2.5 rounded-md border border-accent/60 text-xs font-bold text-accent hover:bg-accent/10' data-testid='room-end'>
                 {t('End room')}
+              </button>
+            )}
+            {!isAudioRoom && <LayoutPicker value={layoutChoice} onChange={pickLayout} />}
+            {!compact && (
+              <button
+                type='button'
+                onClick={() => setPanelOpen(open => !open)}
+                aria-label={panelOpen ? t('Hide chat and people') : t('Show chat and people')}
+                title={panelOpen ? t('Hide chat and people') : t('Show chat and people')}
+                aria-pressed={panelOpen}
+                className='grid place-items-center w-7 h-7 rounded-md border border-foreground/20 bg-card text-foreground/75 hover:text-foreground'
+                data-testid='room-panel-toggle'
+              >
+                {panelOpen ? <PanelRightClose className='w-3.5 h-3.5' /> : <PanelRightOpen className='w-3.5 h-3.5' />}
               </button>
             )}
             {onToggleExpand && (
               <button
                 type='button'
                 onClick={onToggleExpand}
-                aria-label={expanded ? t('Back to the post') : t('Fill the view')}
-                title={expanded ? t('Back to the post') : t('Fill the view')}
+                aria-label={expanded ? t('Exit full screen') : t('Full screen')}
+                title={expanded ? t('Exit full screen') : t('Full screen')}
                 className='grid place-items-center w-7 h-7 rounded-md border border-foreground/20 bg-card text-foreground/75 hover:text-foreground'
                 data-testid='room-expand'
               >
@@ -483,66 +790,102 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
           </span>
         </div>
 
-        <div className='relative flex-1 min-h-0 overflow-auto p-4'>
-          {sharer && (
-            <div className='mb-3'>
-              <p className='m-0 mb-1 text-xs font-semibold text-foreground/60'>
-                {sharer === self ? t('You are sharing your screen') : t('{{name}} is sharing their screen', { name: sharer.name })}
-              </p>
-              <TrackVideo track={sharer.screenShareTracks?.video} className='w-full max-h-[60vh] rounded-xl bg-black object-contain' />
+        {guestCheck.secondsLeft !== null && (
+          <div role='alert' className='mx-4 mt-3 flex items-start gap-2 rounded-lg border-2 border-accent/60 bg-card px-3 py-2' data-testid='room-guest-warning'>
+            <Users className='w-4 h-4 mt-0.5 text-accent shrink-0' />
+            <span className='flex-1 min-w-0 text-sm font-semibold'>
+              {member
+                ? t('Nobody else from this group is here. Guests from outside the group will have to leave in {{seconds}} seconds unless a member joins.', { seconds: guestCheck.secondsLeft })
+                : t('No member of this group is here. The room will close for guests in {{seconds}} seconds unless a member joins.', { seconds: guestCheck.secondsLeft })}
+            </span>
+          </div>
+        )}
+
+        {askCamera && !self.videoEnabled && (
+          <div className='mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border-2 border-selected/50 bg-card px-3 py-2' data-testid='room-camera-prompt'>
+            <Video className='w-4 h-4 text-selected shrink-0' />
+            <span className='flex-1 min-w-0 text-sm font-semibold'>{t('This group asks people to turn their camera on. Turn yours on?')}</span>
+            <button type='button' onClick={() => { setAskCamera(false); toggle(() => self.enableVideo()) }} className='h-8 px-3 rounded-md bg-selected text-white text-xs font-bold' data-testid='room-camera-prompt-on'>{t('Turn on camera')}</button>
+            <button type='button' onClick={() => setAskCamera(false)} className='h-8 px-3 rounded-md border-2 border-foreground/20 text-xs font-bold text-foreground'>{t('Not now')}</button>
+          </div>
+        )}
+
+        <div className={cn('relative flex-1 min-h-0 p-2 sm:p-4', isAudioRoom || layout === 'grid' ? 'overflow-auto' : 'overflow-hidden')}>
+          {isAudioRoom && (
+            <div className='max-w-3xl mx-auto'>
+              <p className='m-0 mb-3 text-xs font-bold text-foreground/60'>{t('Speaking')}</p>
+              <div className='flex flex-wrap gap-6 mb-8 min-h-[96px]'>
+                {speakers.map(person => (
+                  <div key={person.id} className='flex flex-col items-center gap-2 w-24' data-testid='room-speaker'>
+                    <Avatar name={person.name} picture={person.picture} size={76} ring={speakerId === person.id} />
+                    <span className='text-xs font-semibold text-center leading-tight'>{nameOf(person)}</span>
+                    {hasStage && isHost && person !== self && (
+                      <button type='button' onClick={() => toggle(() => stage.moveDown(person))} className='text-[11px] font-semibold text-foreground/60 underline hover:text-foreground' data-testid='room-move-down'>
+                        {t('Move to listeners')}
+                      </button>
+                    )}
+                    {!hasStage && hostActionsFor(person)}
+                  </div>
+                ))}
+              </div>
+              <p className='m-0 mb-3 text-xs font-bold text-foreground/60'>{t('Listening')}</p>
+              <div className='flex flex-wrap gap-4'>
+                {listeners.map(person => (
+                  <div key={person.id} className='flex flex-col items-center gap-1.5 w-16' data-testid='room-listener'>
+                    <span className='relative'>
+                      <Avatar name={person.name} picture={person.picture} size={48} ring={wantsToSpeak(person)} />
+                      {wantsToSpeak(person) && (
+                        <span className='absolute -top-1 -right-1 grid place-items-center w-5 h-5 rounded-full bg-selected text-white' data-testid='room-hand-up'>
+                          <Hand className='w-3 h-3' />
+                        </span>
+                      )}
+                    </span>
+                    <span className='text-[11px] text-foreground/70 text-center truncate w-full'>{nameOf(person)}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
-          {isAudioRoom
-            ? (
-              <div className='max-w-3xl mx-auto'>
-                <p className='m-0 mb-3 text-xs font-bold text-foreground/60'>{t('Speaking')}</p>
-                <div className='flex flex-wrap gap-6 mb-8 min-h-[96px]'>
-                  {speakers.map(person => (
-                    <div key={person.id} className='flex flex-col items-center gap-2 w-24' data-testid='room-speaker'>
-                      <Avatar name={person.name} picture={person.picture} size={76} ring={speakerId === person.id} />
-                      <span className='text-xs font-semibold text-center leading-tight'>{nameOf(person)}</span>
-                      {hasStage && isHost && person !== self && (
-                        <button type='button' onClick={() => toggle(() => stage.moveDown(person))} className='text-[11px] font-semibold text-foreground/60 underline hover:text-foreground' data-testid='room-move-down'>
-                          {t('Move to listeners')}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                <p className='m-0 mb-3 text-xs font-bold text-foreground/60'>{t('Listening')}</p>
-                <div className='flex flex-wrap gap-4'>
-                  {listeners.map(person => (
-                    <div key={person.id} className='flex flex-col items-center gap-1.5 w-16' data-testid='room-listener'>
-                      <span className='relative'>
-                        <Avatar name={person.name} picture={person.picture} size={48} ring={wantsToSpeak(person)} />
-                        {wantsToSpeak(person) && (
-                          <span className='absolute -top-1 -right-1 grid place-items-center w-5 h-5 rounded-full bg-selected text-white' data-testid='room-hand-up'>
-                            <Hand className='w-3 h-3' />
-                          </span>
-                        )}
-                      </span>
-                      <span className='text-[11px] text-foreground/70 text-center truncate w-full'>{nameOf(person)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              )
-            : (
+          {!isAudioRoom && layout === 'grid' && (
+            <>
+              {sharedScreen && <div className='mb-3 h-[60vh] max-h-[60vh]'>{sharedScreen}</div>}
               <div className={cn('grid gap-3 content-start', columns)}>
-                {shownOthers.map(person => (
-                  <VideoTile key={person.id} person={person} speaking={speakerId === person.id} label={person.name} hand={handUp(person)} />
-                ))}
-                <VideoTile person={self} isSelf speaking={speakerId === self.id && self.audioEnabled} label={t('You')} hand={myHandUp} />
-                {hidden > 0 && (
+                {gridPeople.map(person => tile(person))}
+                {gridHidden > 0 && (
                   <div className='rounded-xl bg-foreground/10 aspect-video grid place-items-center text-sm font-semibold text-foreground/70'>
-                    {t('{{count}} more in the room', { count: hidden })}
+                    {t('{{count}} more in the room', { count: gridHidden })}
                   </div>
                 )}
               </div>
-              )}
+            </>
+          )}
 
-          {others.length === 0 && (
+          {!isAudioRoom && layout === 'spotlight' && (
+            <div className='flex flex-col h-full min-h-0 gap-2'>
+              <div className='flex-1 min-h-0'>{mainView}</div>
+              {shownRest.length > 0 && (
+                <div className='flex gap-2 overflow-x-auto shrink-0 h-20 sm:h-28' data-testid='room-strip'>
+                  {shownRest.map(person => tile(person, { className: 'h-full shrink-0', picked: pinnedId === person.id, onPick: pickPerson }))}
+                  {moreTile('h-full shrink-0')}
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isAudioRoom && layout === 'sidebar' && (
+            <div className='flex h-full min-h-0 gap-3'>
+              <div className='flex-1 min-w-0'>{mainView}</div>
+              {shownRest.length > 0 && (
+                <div className='flex flex-col gap-2 overflow-y-auto shrink-0 w-44 lg:w-56' data-testid='room-column'>
+                  {shownRest.map(person => tile(person, { className: 'w-full shrink-0', picked: pinnedId === person.id, onPick: pickPerson }))}
+                  {moreTile('w-full shrink-0')}
+                </div>
+              )}
+            </div>
+          )}
+
+          {others.length === 0 && (isAudioRoom || layout === 'grid') && (
             <div className='mt-8 text-center'>
               <p className='m-0 text-sm font-bold'>{t('Nobody else is here yet')}</p>
               <p className='m-0 mt-1 text-xs text-foreground/60'>{t('Share the room so people can drop in.')}</p>
@@ -550,7 +893,7 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
           )}
 
           {showCaptions && captionShown && (
-            <div className='sticky bottom-0 mt-4 flex justify-center pointer-events-none' aria-live='polite' data-testid='room-caption'>
+            <div className={cn('bottom-2 flex justify-center pointer-events-none', isAudioRoom || layout === 'grid' ? 'sticky mt-4' : 'absolute inset-x-2')} aria-live='polite' data-testid='room-caption'>
               <p className='m-0 max-w-2xl rounded-lg bg-neutral-900/85 text-white text-sm leading-snug px-3.5 py-2'>
                 <b>{captionShown.name.split(' ')[0]}:</b> {captionShown.text}
               </p>
@@ -571,7 +914,7 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
           )}
 
           {notice && (
-            <div role='status' className='absolute top-3 left-1/2 -translate-x-1/2 max-w-[90%] rounded-full bg-card border border-foreground/20 px-4 py-1.5 text-xs font-semibold shadow'>
+            <div role='status' className='absolute top-3 left-1/2 -translate-x-1/2 z-10 max-w-[90%] rounded-full bg-card border border-foreground/20 px-4 py-1.5 text-xs font-semibold shadow'>
               {notice}
             </div>
           )}
@@ -596,7 +939,20 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
           </div>
         )}
 
-        <div className='flex justify-center gap-1.5 px-4 pt-3 pb-4 border-t border-foreground/10'>
+        {isHost && sharing.requests.length > 0 && (
+          <div className='mx-4 mb-2 flex flex-col gap-1.5' data-testid='room-share-requests'>
+            {sharing.requests.map(person => (
+              <div key={person.id} className='flex items-center gap-2 rounded-lg border-2 border-selected/50 bg-card px-3 py-2' data-testid='room-share-request'>
+                <MonitorUp className='w-4 h-4 text-selected shrink-0' />
+                <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{t('{{name}} asked to share their screen', { name: person.name })}</span>
+                <button type='button' onClick={() => toggle(() => sharing.allow(person))} className='h-8 px-3 rounded-md bg-selected text-white text-xs font-bold' data-testid='room-share-allow'>{t('Allow')}</button>
+                <button type='button' onClick={() => toggle(() => sharing.decline(person))} className='h-8 px-3 rounded-md border-2 border-foreground/20 text-xs font-bold text-foreground' data-testid='room-share-decline'>{t('Not now')}</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className='flex flex-wrap justify-center gap-x-1.5 gap-y-2 px-2 sm:px-4 pt-3 pb-4 border-t border-foreground/10'>
           {stage.onStage && (
             <ControlButton
               icon={self.audioEnabled ? Mic : MicOff}
@@ -604,7 +960,7 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
               active={self.audioEnabled}
               disabled={busy}
               testId='room-mic'
-              onClick={() => toggle(() => self.audioEnabled ? self.disableAudio() : self.enableAudio())}
+              onClick={toggleMic}
             />
           )}
           {hasStage && !stage.onStage && (
@@ -633,10 +989,10 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
               active={self.videoEnabled}
               disabled={busy}
               testId='room-camera'
-              onClick={() => toggle(() => self.videoEnabled ? self.disableVideo() : self.enableVideo())}
+              onClick={() => toggle(() => { setAskCamera(false); return self.videoEnabled ? self.disableVideo() : self.enableVideo() })}
             />
           )}
-          {!isAudioRoom && (
+          {!isAudioRoom && (canShare || self.screenShareEnabled) && (
             <ControlButton
               icon={MonitorUp}
               label={self.screenShareEnabled ? t('Stop sharing') : t('Share screen')}
@@ -644,6 +1000,16 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
               disabled={busy}
               testId='room-screen'
               onClick={() => toggle(() => self.screenShareEnabled ? self.disableScreenShare() : self.enableScreenShare())}
+            />
+          )}
+          {!isAudioRoom && !canShare && !self.screenShareEnabled && (
+            <ControlButton
+              icon={MonitorUp}
+              label={sharing.asked ? t('Cancel request') : t('Ask to share')}
+              active={sharing.asked}
+              disabled={busy}
+              testId='room-ask-to-share'
+              onClick={() => toggle(() => sharing.asked ? sharing.cancel() : sharing.ask())}
             />
           )}
           {!hasStage && (
@@ -674,13 +1040,21 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
               onClick={toggleRecording}
             />
           )}
-          <span className='w-4' />
+          <span className='hidden sm:block w-4' />
           <ControlButton icon={PhoneOff} label={t('Leave')} danger testId='room-leave' onClick={onLeave} />
         </div>
       </div>
 
-      {!compact && (
-        <div className='w-full md:w-80 shrink-0 md:border-l border-t md:border-t-0 border-foreground/10 flex flex-col min-h-0 max-h-[45vh] md:max-h-none bg-card/40' data-testid='room-side-panel'>
+      {sidePanel && (
+        <div
+          className={cn(
+            'flex flex-col min-h-0 bg-card',
+            // A column beside the room, or on a phone a sheet over the lower part of it
+            'max-md:absolute max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:h-[65%] max-md:rounded-t-2xl max-md:border-t-2 max-md:border-foreground/20 max-md:shadow-2xl',
+            'md:w-80 md:shrink-0 md:border-l md:border-foreground/10 md:bg-card/40'
+          )}
+          data-testid='room-side-panel'
+        >
           <div className='flex gap-1 p-2 border-b border-foreground/10'>
             {[...(captionsAvailable ? [['transcript', t('Transcript')]] : []), ['chat', t('Chat')], ['people', t('People')]].map(([id, label]) => (
               <button
@@ -689,10 +1063,20 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
                 onClick={() => setPanel(id)}
                 aria-pressed={panel === id}
                 className={cn('flex-1 h-8 rounded-md text-xs font-bold', panel === id ? 'bg-foreground/15 text-foreground' : 'text-foreground/60')}
+                data-testid={`room-panel-${id}`}
               >
                 {label}
+                {id === 'people' && ` (${total})`}
               </button>
             ))}
+            <button
+              type='button'
+              onClick={() => setPanelOpen(false)}
+              aria-label={t('Hide chat and people')}
+              className='md:hidden grid place-items-center w-8 h-8 rounded-md text-foreground/70'
+            >
+              <X className='w-4 h-4' />
+            </button>
           </div>
           <div ref={listRef} className={cn('flex-1 min-h-0', panel === 'chat' && chat ? 'overflow-hidden' : 'overflow-y-auto p-3')}>
             {panel === 'transcript' && (transcriptLines.length > 0
@@ -712,11 +1096,13 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
                 </div>
               ))
               : <p className='m-0 text-sm text-foreground/55'>{t('No messages in this room yet.')}</p>)}
-            {panel === 'people' && [self, ...others].map(person => (
-              <div key={person.id} className='flex items-center gap-2.5 py-1.5'>
+            {panel === 'people' && everyone.map(person => (
+              <div key={person.id} className='flex items-center gap-2.5 py-1.5' data-testid='room-person'>
                 <Avatar name={person.name} picture={person.picture} size={30} />
                 <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{nameOf(person)}</span>
                 {handUp(person) && <Hand className='w-3.5 h-3.5 text-selected' />}
+                {person.screenShareEnabled && <MonitorUp className='w-3.5 h-3.5 text-selected' />}
+                {hostActionsFor(person)}
                 {person.audioEnabled ? <Mic className='w-3.5 h-3.5 text-foreground/60' /> : <MicOff className='w-3.5 h-3.5 text-foreground/40' />}
               </div>
             ))}
@@ -753,7 +1139,7 @@ function Room ({ meeting, room, role, captionsAvailable, transcriptKept, stillKe
   )
 }
 
-export default function RoomScreen ({ roomId, onLeft, compact, expanded, onToggleExpand, chat }) {
+export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, onToggleExpand, chat }) {
   const dispatch = useDispatch()
   const { t } = useTranslation()
   const [meeting, setMeeting] = useState(null)
@@ -763,8 +1149,12 @@ export default function RoomScreen ({ roomId, onLeft, compact, expanded, onToggl
   const [transcriptKept, setTranscriptKept] = useState(false)
   const [still, setStill] = useState({ kept: false, takes: false })
   const [role, setRole] = useState('participant')
+  // How the group's stewards chose people come in: { cameraPrompt, canShareScreen, screenShare }
+  const [joinedWith, setJoinedWith] = useState({})
   const [status, setStatus] = useState({ state: 'joining' })
   const [attempt, setAttempt] = useState(0)
+  // Whether this person has been warned that guests are about to be put out, to explain being removed
+  const guestWarned = useRef(false)
 
   useEffect(() => {
     let cancelled = false
@@ -773,7 +1163,7 @@ export default function RoomScreen ({ roomId, onLeft, compact, expanded, onToggl
     const onRoomLeft = ({ state }) => {
       if (cancelled) return
       setMeeting(null)
-      setStatus({ state: 'left', reason: state })
+      setStatus({ state: 'left', reason: state === 'kicked' && guestWarned.current ? 'guests' : state })
     }
     setStatus({ state: 'joining' })
     setMeeting(null)
@@ -782,12 +1172,14 @@ export default function RoomScreen ({ roomId, onLeft, compact, expanded, onToggl
       const response = await dispatch(joinLiveRoom(roomId))
       const joined = response?.payload?.data?.joinLiveRoom
       if (cancelled) return
-      if (response?.error || !joined) throw new Error(response?.payload?.message || t('You could not join this room.'))
+      if (response?.error || !joined) throw Object.assign(new Error(response?.payload?.message || t('You could not join this room.')), { extensions: response?.payload?.extensions })
 
       // The SDK is large, so it is fetched only when someone opens a room
       const { default: RealtimeKitClient } = await import('@cloudflare/realtimekit')
       if (cancelled) return
-      client = await RealtimeKitClient.init({ authToken: joined.authToken, defaults: { audio: false, video: false } })
+      // The microphone starts as the group chose; the camera always starts off
+      const audio = micOnWhenJoining(joined.micOnJoin, joined.role)
+      client = await RealtimeKitClient.init({ authToken: joined.authToken, defaults: { audio, video: false } })
       if (cancelled) return leaveQuietly()
       await client.join()
       if (cancelled) return leaveQuietly()
@@ -798,12 +1190,23 @@ export default function RoomScreen ({ roomId, onLeft, compact, expanded, onToggl
       setTranscriptKept(!!joined.transcriptKept)
       setStill({ kept: !!joined.stillKept, takes: !!joined.takesStill })
       setRole(joined.role)
+      setJoinedWith({ cameraPrompt: !!joined.cameraPrompt, canShareScreen: joined.canShareScreen !== false, screenShare: joined.screenShare === 'hosts' ? 'hosts' : 'everyone', guarded: !!joined.guarded, member: joined.member !== false })
+      guestWarned.current = false
       setMeeting(client)
       setStatus({ state: 'joined' })
     })().catch(err => {
       if (cancelled) return
       leaveQuietly()
-      setStatus({ state: 'error', message: err?.message || String(err) })
+      // A guest turned away is told why in their own language
+      const needsMember = err?.extensions?.code === 'LIVE_ROOM_NEEDS_MEMBER'
+      setStatus({
+        state: 'error',
+        message: needsMember
+          ? (err.extensions.timed
+              ? t('You can join this room from 15 minutes before it starts until 15 minutes after it ends, or while a member of its group is in it.')
+              : t('You can join this room while a member of its group is in it. Try again when one of them is here.'))
+          : err?.message || String(err)
+      })
     })
 
     return () => {
@@ -815,23 +1218,24 @@ export default function RoomScreen ({ roomId, onLeft, compact, expanded, onToggl
 
   const leave = useCallback(async reason => {
     if (meeting) await meeting.leave().catch(() => {})
-    // Someone taken out for being alone is told why, and can come straight back
-    if (reason === 'alone') {
+    // Someone taken out for being alone, or as a guest with no member here, is told why
+    if (reason === 'alone' || reason === 'guests') {
       setMeeting(null)
-      setStatus({ state: 'left', reason: 'alone' })
+      setStatus({ state: 'left', reason })
       return
     }
     if (onLeft) onLeft(reason)
   }, [meeting, onLeft])
 
-  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} role={role} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} stillKept={still.kept} takesStill={still.takes} canRecord={canRecord} onLeave={leave} compact={compact} expanded={expanded} onToggleExpand={onToggleExpand} chat={chat} />
+  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} role={role} host={host} {...joinedWith} onGuestWarning={warned => { guestWarned.current = warned }} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} stillKept={still.kept} takesStill={still.takes} canRecord={canRecord} onLeave={leave} compact={compact} expanded={expanded} onToggleExpand={onToggleExpand} chat={chat} />
 
   const leftMessage = {
     kicked: t('You were removed from the room.'),
     ended: t('This room was ended.'),
     disconnected: t('You were disconnected from the room.'),
     failed: t('You were disconnected from the room.'),
-    alone: t('You left the room because nobody else was there.')
+    alone: t('You left the room because nobody else was there.'),
+    guests: t('The room closed to guests because no member of its group was in it.')
   }[status.reason] || t('You left the room.')
 
   return (

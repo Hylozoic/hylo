@@ -4108,9 +4108,13 @@ type Mutation {
   # Duplicate a track
   duplicateTrack(trackId: ID): Track
   # Live rooms (Hylo Pro). A live room is a post of type 'live_room' (see createPost); roomId is its
-  # liveRoom.id. Anyone who can see the post can join. A host (whoever made the post, or a steward of
-  # the room's group) can end it, after which nobody can come in.
+  # liveRoom.id. Anyone who can see the post can join. A host (whoever made the post, or a steward or
+  # moderator of the room's group) can end it, after which nobody can come in.
   endLiveRoom(roomId: ID!): JSON
+  # For everyone in a room on a public post, every few seconds: { guarded, memberPresent, guests, closesAt, closed }.
+  # People from outside the room's group may be in it only while a member is, or within a timed room's window
+  # (15 minutes either side). Otherwise closesAt says when they are put out, which asking also does once it passes.
+  checkLiveRoomGuests(roomId: ID!): JSON
   # Says the caller's look into a room is over, so it stops being left out of the room's count
   endLiveRoomPreview(roomId: ID!): JSON
   # Enroll in a track
@@ -4144,7 +4148,8 @@ type Mutation {
   # A member's invitation only pre-approves joining an Open group.
   # Set acceptAgreements to true if user has accepted agreements during join flow.
   joinGroup(groupId: ID, questionAnswers: [QuestionAnswerInput], accessCode: String, invitationToken: String, acceptAgreements: Boolean): Membership
-  # Returns { room, authToken, role, me }: authToken is for this person's browser to join the room with.
+  # Returns { room, authToken, role, me, micOnJoin, cameraPrompt, canShareScreen, screenShare, … }: authToken is
+  # for this person's browser to join the room with.
   joinLiveRoom(roomId: ID!): JSON
   # Reactivate a prior membership using still-valid purchased/granted access
   rejoinGroup(groupId: ID!): Membership
@@ -4337,7 +4342,8 @@ type Mutation {
   updateGroupTopic(id: ID, data: GroupTopicInput): GenericResult
   # Update settings related to a Person following a Topic in a Group. DEPRECATED, use updateTopicFollow instead
   updateGroupTopicFollow(id: ID, data: TopicFollowInput): GenericResult
-  # Saves a group's room settings: { enabled, starters: 'stewards' | 'members', captions, recording, keepTranscripts }.
+  # Saves a group's room settings: { enabled, starters: 'stewards' | 'members', captions, recording, keepTranscripts,
+  # micOnJoin: 'muted' | 'unmuted' | 'choice', cameraPrompt, screenShare: 'everyone' | 'hosts' }.
   # Stewards only. Turning recording or keepTranscripts on needs that Hylo Pro feature (recording, transcriptions).
   # Returns the same shape as the groupLiveRooms query.
   updateLiveRoomSettings(groupId: ID!, settings: JSON!): JSON

@@ -16,6 +16,7 @@ const { sendTaskDueReminders } = require('./api/models/task/notifications')
 const { syncLiveRoomUsageSafely } = require('./lib/liveRoomUsage')
 const { refreshLiveRoomRecordingsSafely } = require('./api/graphql/mutations/live_room_recordings')
 const { syncLiveRoomTranscriptsSafely } = require('./api/graphql/mutations/live_room_transcripts')
+const { enforceLiveRoomGuestsSafely } = require('./api/graphql/mutations/live_rooms')
 
 const sendAndLogDigests = type =>
   digest2.sendAllDigests(type)
@@ -135,7 +136,9 @@ const every10minutes = now => {
     // Finished room recordings are fetched from the provider into Hylo's storage
     refreshLiveRoomRecordingsSafely(),
     // Transcripts of finished rooms are kept for the groups that chose to keep them
-    syncLiveRoomTranscriptsSafely()
+    syncLiveRoomTranscriptsSafely(),
+    // Guests left in a public room with no member of its group are put out, for rooms nobody's browser is checking
+    enforceLiveRoomGuestsSafely()
   ]
 }
 

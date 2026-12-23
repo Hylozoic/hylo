@@ -2,13 +2,46 @@ import React, { useEffect, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Lock, ShieldCheck, Users, Video } from 'lucide-react'
+import { Lock, Mic, MicOff, MonitorUp, ShieldCheck, UserCog, Users, Video } from 'lucide-react'
 import { groupUrl } from '@hylo/navigation'
 import Loading from 'components/Loading'
 import { Switch } from 'components/ui/switch'
 import useProFeature from 'hooks/useProFeature'
 import { fetchGroupLiveRooms, updateLiveRoomSettings } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
+import { groupHasPro } from 'util/liveRooms'
+
+// A choice of one from a few, each a button with a line of help, saved when picked
+function OptionGroup ({ title, help, options, value, onPick, disabled, testId }) {
+  return (
+    <div>
+      <h3 className='m-0 text-sm font-bold text-foreground'>{title}</h3>
+      {help && <p className='m-0 mt-0.5 text-xs text-foreground/60'>{help}</p>}
+      <div className='mt-2 flex flex-col gap-2'>
+        {options.map(([id, Icon, label, optionHelp]) => (
+          <button
+            key={id}
+            type='button'
+            onClick={() => value !== id && onPick(id)}
+            disabled={disabled}
+            aria-pressed={value === id}
+            data-testid={`${testId}-${id}`}
+            className={cn(
+              'flex items-start gap-3 text-left rounded-lg border-2 bg-card p-3',
+              value === id ? 'border-selected' : 'border-foreground/15'
+            )}
+          >
+            <Icon className='w-4 h-4 mt-0.5 shrink-0 text-foreground/70' />
+            <span className='min-w-0'>
+              <span className='block text-sm font-semibold text-foreground'>{label}</span>
+              <span className='block text-xs text-foreground/60'>{optionHelp}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 // Says a setting needs a higher Hylo Pro plan than the group has, with a link to its plans
 function NeedsHigherPlan ({ group, testId, children }) {
@@ -26,7 +59,9 @@ function NeedsHigherPlan ({ group, testId, children }) {
 
 /**
  * Group Settings, Live rooms: where stewards turn rooms on or off for the
- * group and choose who may open one. Each change is saved at once.
+ * group, choose who may open one, and how people come into every room (their
+ * microphone, whether they are asked for their camera, and who may share a
+ * screen). Each change is saved at once.
  * Rooms are the liveAudioVideo Hylo Pro feature; recording and saved transcripts
  * are their own features (recording, transcriptions), which need a higher plan.
  */
@@ -82,6 +117,15 @@ export default function LiveRoomsSettingsTab ({ group }) {
     ['stewards', ShieldCheck, t('Stewards'), t('Members can join rooms, but only stewards can open one.')],
     ['members', Users, t('Any member'), t('Anyone in the group can open a room.')]
   ]
+  const micChoices = [
+    ['muted', MicOff, t('Muted'), t('Everyone comes in with their microphone off.')],
+    ['unmuted', Mic, t('Unmuted'), t('Everyone comes in with their microphone on, ready to talk.')],
+    ['choice', UserCog, t('Each person’s choice'), t('People come in the way they left their microphone in their last room.')]
+  ]
+  const sharers = [
+    ['everyone', MonitorUp, t('Everyone'), t('Anyone in a video room can share their screen.')],
+    ['hosts', ShieldCheck, t('Hosts only'), t('The room’s host, stewards and moderators can share. Anyone else asks, and a host can allow them.')]
+  ]
 
   return (
     <div className='flex flex-col gap-4' data-testid='live-rooms-settings'>
@@ -89,7 +133,7 @@ export default function LiveRoomsSettingsTab ({ group }) {
         <span className='grid place-items-center w-9 h-9 rounded-lg bg-selected/20 text-selected shrink-0'><Video className='w-5 h-5' /></span>
         <div className='min-w-0'>
           <h2 className='m-0 text-foreground font-bold'>{t('Live rooms')}</h2>
-          <p className='m-0 mt-1 text-sm text-foreground/70'>{t('Audio and video rooms in your group’s menu that members can drop into.')}</p>
+          <p className='m-0 mt-1 text-sm text-foreground/70'>{t('Audio and video rooms people can drop into. Each room is a post: make one with Create, choosing Live room, and find them all in your group’s Live rooms view.')}</p>
         </div>
       </div>
 
@@ -97,7 +141,8 @@ export default function LiveRoomsSettingsTab ({ group }) {
         <div className='flex items-start gap-2 rounded-lg border-2 border-foreground/20 bg-card p-3 text-sm text-foreground/80' data-testid='live-rooms-settings-locked'>
           <Lock className='w-4 h-4 mt-0.5 shrink-0' />
           <span>
-            {t('Live rooms are part of Hylo Pro.')}{' '}
+            {/* A group with Pro on a plan without rooms is told rooms need a higher plan, not Pro itself */}
+            {groupHasPro(group) ? t('Live rooms come with a higher Hylo Pro plan.') : t('Live rooms are part of Hylo Pro.')}{' '}
             <Link to={groupUrl(group.slug, 'settings/billing')} className='font-bold text-accent underline'>{t('See Hylo Pro')}</Link>
           </span>
         </div>
@@ -141,6 +186,39 @@ export default function LiveRoomsSettingsTab ({ group }) {
         )}
 
         {settings.enabled && (
+          <OptionGroup
+            title={t('Microphones when people join')}
+            options={micChoices}
+            value={settings.micOnJoin || 'muted'}
+            onPick={micOnJoin => save({ micOnJoin })}
+            disabled={saving}
+            testId='live-rooms-mic'
+          />
+        )}
+
+        {settings.enabled && (
+          <label className='flex items-center justify-between gap-4 rounded-lg border-2 border-foreground/15 bg-card p-3'>
+            <span className='min-w-0'>
+              <span className='block text-sm font-semibold text-foreground'>{t('Ask people to turn their camera on')}</span>
+              <span className='block text-xs text-foreground/60'>{t('Someone who comes into a video room with their camera off is asked to turn it on. They can say not now.')}</span>
+            </span>
+            <Switch checked={!!settings.cameraPrompt} onCheckedChange={cameraPrompt => save({ cameraPrompt })} disabled={saving} data-testid='live-rooms-camera-prompt' aria-label={t('Ask people to turn their camera on')} />
+          </label>
+        )}
+
+        {settings.enabled && (
+          <OptionGroup
+            title={t('Who can share their screen')}
+            help={t('Hosts can stop anyone’s screen share and mute anyone in a room, whichever you choose.')}
+            options={sharers}
+            value={settings.screenShare || 'everyone'}
+            onPick={screenShare => save({ screenShare })}
+            disabled={saving}
+            testId='live-rooms-screen-share'
+          />
+        )}
+
+        {settings.enabled && (
           <label className='flex items-center justify-between gap-4 rounded-lg border-2 border-foreground/15 bg-card p-3'>
             <span className='min-w-0'>
               <span className='block text-sm font-semibold text-foreground'>{t('Live captions')}</span>
@@ -172,9 +250,14 @@ export default function LiveRoomsSettingsTab ({ group }) {
           </label>
         )}
 
-        <Link to={groupUrl(group.slug, 'rooms')} className='self-start text-sm font-bold text-selected'>
-          {t('Go to your rooms')}
-        </Link>
+        <div className='flex flex-wrap gap-x-4 gap-y-1'>
+          <Link to={groupUrl(group.slug, 'live-rooms')} className='text-sm font-bold text-selected' data-testid='live-rooms-settings-view-link'>
+            {t('Open the Live rooms view')}
+          </Link>
+          <Link to={groupUrl(group.slug, 'rooms')} className='text-sm font-bold text-selected' data-testid='live-rooms-settings-records-link'>
+            {t('Recordings and transcripts')}
+          </Link>
+        </div>
       </div>
 
       {error && <p className='m-0 text-sm text-accent' role='alert'>{error}</p>}

@@ -19,17 +19,22 @@ const TIMEOUT_MS = 15000
  *            screen, and is what the provider charges its audio-only rate for;
  *   role     'host' (a steward: may mute, remove and record) or 'participant';
  *   captions whether what this person says is turned into live captions.
+ * A video room's participant may also be kept from sharing their screen until a
+ * host allows it, for groups where only hosts share (`share: false`): two more.
  * An audio room can also have a stage: hosts speak, and everyone else comes in
  * as a 'listener' who has to ask a host before they can. Those are four more.
  * One more, the viewer, is for the muted look into a live room that its card gives:
  * it can see and hear, cannot be seen or heard, and is not shown to the people in the room.
- * All thirteen are made on the provider's app by ensureProviderRoles.
+ * All fifteen are made on the provider's app by ensureProviderRoles.
  */
 export const LIVE_ROOM_ROLES = ['host', 'participant', 'listener']
 
-export const providerRoleName = ({ mode, role, captions, stage }) => stage
+// Only a video room's participant can be kept from sharing: a host always may, and nobody shares in an audio room
+const keptFromSharing = ({ mode, role, stage, share = true }) => !share && !stage && mode !== 'audio' && role !== 'host'
+
+export const providerRoleName = ({ mode, role, captions, stage, share = true }) => stage
   ? `hylo_stage_${role === 'host' ? 'host' : 'listener'}${captions ? '_cc' : ''}`
-  : `hylo_${mode === 'audio' ? 'audio' : 'video'}_${role === 'host' ? 'host' : 'member'}${captions ? '_cc' : ''}`
+  : `hylo_${mode === 'audio' ? 'audio' : 'video'}_${role === 'host' ? 'host' : 'member'}${keptFromSharing({ mode, role, stage, share }) ? '_noshare' : ''}${captions ? '_cc' : ''}`
 
 // Only its colors are used by the provider's own interface, which Hylo does not show
 const UNUSED_INTERFACE = {
@@ -52,14 +57,16 @@ const UNUSED_INTERFACE = {
 }
 
 /** What the provider is told one role may do. */
-export function providerRoleDefinition ({ mode, role, captions, stage = false }) {
+export function providerRoleDefinition ({ mode, role, captions, stage = false, share = true }) {
   const host = role === 'host'
   const audioOnly = stage || mode === 'audio'
   const seen = audioOnly ? 'NOT_ALLOWED' : 'ALLOWED'
+  // Someone kept from sharing can be allowed to by a host, in the room (see can_change_participant_permissions)
+  const shares = keptFromSharing({ mode, role, stage, share }) ? 'NOT_ALLOWED' : seen
   // On a stage, a host may speak and a listener may ask to
   const heard = stage && !host ? 'CAN_REQUEST' : 'ALLOWED'
   return {
-    name: providerRoleName({ mode, role, captions, stage }),
+    name: providerRoleName({ mode, role, captions, stage, share }),
     config: {
       view_type: audioOnly ? 'AUDIO_ROOM' : 'GROUP_CALL',
       media: {
@@ -73,11 +80,13 @@ export function providerRoleDefinition ({ mode, role, captions, stage = false })
       media: {
         audio: { can_produce: heard },
         video: { can_produce: seen },
-        screenshare: { can_produce: seen }
+        screenshare: { can_produce: shares }
       },
       ...(stage ? { stage_enabled: true, stage_access: heard, accept_stage_requests: host } : {}),
       transcription_enabled: !!captions,
-      // What only a steward may do to other people in the room
+      // What only a host may do to other people in the room: mute them (they can unmute again),
+      // stop their camera, and stop their screen share or allow them to share (by changing what
+      // their role lets them do, for this room only)
       kick_participant: host,
       disable_participant_audio: host,
       disable_participant_video: host,
@@ -86,7 +95,7 @@ export function providerRoleDefinition ({ mode, role, captions, stage = false })
       can_spotlight: host,
       can_record: host,
       can_edit_meeting_title: false,
-      can_change_participant_permissions: false,
+      can_change_participant_permissions: host,
       can_accept_production_requests: host,
       accept_waiting_requests: host,
       // Hylo decides who gets in, so nobody waits at the provider's door
@@ -140,6 +149,7 @@ const allRoleDefinitions = () => [
   providerViewerRoleDefinition(),
   ...['video', 'audio'].flatMap(mode =>
     ['host', 'participant'].flatMap(role => [false, true].map(captions => providerRoleDefinition({ mode, role, captions })))),
+  ...[false, true].map(captions => providerRoleDefinition({ mode: 'video', role: 'participant', captions, share: false })),
   ...['host', 'listener'].flatMap(role => [false, true].map(captions => providerRoleDefinition({ mode: 'audio', role, captions, stage: true })))
 ]
 
@@ -308,6 +318,33 @@ export async function getProviderLiveCount ({ meetingId }, deps) {
   }
 }
 
+/**
+ * Who is in a meeting right now, by their Hylo user ids, from the provider's record of its active
+ * session: { sessionId, startedAt, people: [{ userId, joinedAt, leftAt }] }, one entry for each time
+ * someone came in (leftAt is null while they are still there). Someone looking in from a card is
+ * left out. null when nobody is in the meeting.
+ */
+export async function getProviderPresence ({ meetingId }, deps) {
+  let session
+  try {
+    session = await request('GET', `/meetings/${encodeURIComponent(meetingId)}/active-session`, null, deps)
+  } catch (err) {
+    if (/no active session/i.test(err.message)) return null
+    throw err
+  }
+  if (!session?.id) return null
+  const people = (await listProviderSessionParticipants({ sessionId: session.id }, deps))
+    .filter(person => person.userId)
+    .map(({ userId, joinedAt, leftAt }) => ({ userId, joinedAt, leftAt }))
+  return { sessionId: session.id, startedAt: session.started_at || session.created_at || null, people }
+}
+
+/** Puts these people (Hylo user ids) out of a meeting's active session. */
+export async function kickProviderParticipants ({ meetingId, userIds }, deps) {
+  if (!userIds?.length) return
+  await request('POST', `/meetings/${encodeURIComponent(meetingId)}/active-session/kick`, { custom_participant_ids: userIds.map(String) }, deps)
+}
+
 const presentRecording = recording => ({
   id: recording.id,
   // INVOKED | RECORDING | UPLOADING | UPLOADED | ERRORED | PAUSED
@@ -371,13 +408,14 @@ export async function addProviderViewer ({ meetingId, userId }, deps) {
  * Lets one person into a meeting. Returns { token, participantId }: the token
  * is what their browser joins with. `userId` is recorded with the provider as
  * the participant's own id, so its webhooks can say who was in the room.
+ * `share: false` keeps a video room's participant from sharing their screen until a host allows it.
  */
-export async function addProviderParticipant ({ meetingId, userId, name, picture, role, mode = 'video', captions = false, stage = false }, deps) {
+export async function addProviderParticipant ({ meetingId, userId, name, picture, role, mode = 'video', captions = false, stage = false, share = true }, deps) {
   if (!LIVE_ROOM_ROLES.includes(role) || (role === 'listener') !== (stage && role !== 'host')) throw new Error(`Unknown room role "${role}"`)
   const add = () => request('POST', `/meetings/${encodeURIComponent(meetingId)}/participants`, {
     name: String(name || 'Member').slice(0, 80),
     ...(picture ? { picture } : {}),
-    preset_name: providerRoleName({ mode, role, captions, stage }),
+    preset_name: providerRoleName({ mode, role, captions, stage, share }),
     custom_participant_id: String(userId),
     token: { expires_on: new Date(Date.now() + JOIN_TOKEN_HOURS * 3600 * 1000).toISOString() }
   }, deps)

@@ -27,7 +27,7 @@ import { readActivityCounts } from '../../lib/analytics/dailyCounts'
 import { createGroupScope } from '../../lib/scopes'
 import { deleteLiveRoomRecording, groupLiveRoomRecordings, liveRoomRecordingUrl, startLiveRoomRecording, stopLiveRoomRecording } from './mutations/live_room_recordings'
 import { deleteLiveRoomTranscript, groupLiveRoomTranscripts, liveRoomTranscript } from './mutations/live_room_transcripts'
-import { endLiveRoom, endLiveRoomPreview, groupLiveRooms, joinLiveRoom, previewLiveRoom, saveLiveRoomStill, updateLiveRoomSettings } from './mutations/live_rooms'
+import { checkLiveRoomGuests, endLiveRoom, endLiveRoomPreview, groupLiveRooms, joinLiveRoom, previewLiveRoom, saveLiveRoomStill, updateLiveRoomSettings } from './mutations/live_rooms'
 import {
   saveDraft,
   deleteDraft,
@@ -966,6 +966,8 @@ export function makeMutations ({ fetchOne }) {
     doPhaseTransition: (root, { id }, context) => doPhaseTransition(context.currentUserId, id),
 
     duplicateTrack: (root, { trackId }, context) => duplicateTrack(context.currentUserId, trackId),
+
+    checkLiveRoomGuests: (root, { roomId }, context) => checkLiveRoomGuests({ userId: context.currentUserId, roomId }),
 
     endLiveRoom: (root, { roomId }, context) => endLiveRoom({ userId: context.currentUserId, roomId }),
 

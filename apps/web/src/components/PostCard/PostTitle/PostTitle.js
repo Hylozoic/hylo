@@ -36,10 +36,13 @@ export default function PostTitle ({
   return (
     <Highlight {...highlightProps}>
       <>
-        <div onClick={onClick} className={cn('flex items-center text-xl font-bold', { [classes.constrained]: constrained, 'mb-1': type !== 'event' }, 'hdr-headline')}>
-          {post.fulfilledAt && <span className='mr-1'><CircleCheckBig className='w-5 text-green-500' /></span>}
-          {title}
-        </div>
+        {/* A live room's name already leads its header (PostHeader), above who hosts it */}
+        {!(type === 'live_room' && title) && (
+          <div onClick={onClick} className={cn('flex items-center text-xl font-bold', { [classes.constrained]: constrained, 'mb-1': type !== 'event' }, 'hdr-headline')}>
+            {post.fulfilledAt && <span className='mr-1'><CircleCheckBig className='w-5 text-green-500' /></span>}
+            {title}
+          </div>
+        )}
         {post.fulfilledAt && (
           <div className='flex items-center text-sm italic'>{t('Completed {{timestamp}}', { timestamp: DateTime.fromISO(post.fulfilledAt).toFormat('DD') })}</div>
         )}
