@@ -21,8 +21,9 @@ const Comments = React.lazy(() => import('routes/PostDetail/Comments/Comments'))
  *
  * On a card (`variant='card'`) it says where the room is in its life and opens
  * the post; a live video room is shown there, muted, for a short while. In the opened post (`variant='detail'`) it is the way in: the room
- * plays here, and its expand button makes it fill the whole view, header
- * included, with the post's comments beside it as the room's chat.
+ * plays here, and its full screen button makes it fill the whole window, over
+ * the global navigation and the group menu too, with the post's comments beside
+ * it as the room's chat (a panel each person can close).
  *
  * `post.liveRoom` is { id, mode, speakers, status, liveCount, stillUrl } from the server.
  * stillUrl is a picture of the room taken while it was live, shown when nobody is in it.
@@ -45,25 +46,37 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
     if (post?.id) dispatch(fetchPost(post.id))
   }, [dispatch, post?.id])
 
-  // The room is drawn into one element of its own, which sits in the post or, expanded, over the
-  // whole centre column, its header too. Moving that element, where drawing the room again in a new
-  // place would start it over, keeps everything in the room as it was: who has a hand up, the
-  // captions so far, the microphone.
+  // The room is drawn into one element of its own, which sits in the post or, full screen, over the
+  // whole window. Moving that element, where drawing the room again in a new place would start it
+  // over, keeps everything in the room as it was: who has a hand up, the captions so far, the microphone.
   useLayoutEffect(() => {
     if (!inRoom) {
       host.remove()
       return
     }
-    const column = expanded ? document.getElementById('center-column-container') : null
-    const target = column || slotRef.current
+    const target = expanded ? document.body : slotRef.current
     if (!target) return
-    host.className = column ? 'absolute inset-0 z-[120] bg-background' : 'h-full'
-    host.dataset.testid = column ? 'live-room-expanded' : 'live-room-in-post'
+    // Over the navigation and group menu (z-50/z-60), under dialogs (z-100) opened from the room's chat
+    host.className = expanded ? 'fixed inset-0 z-[90] bg-background' : 'h-full'
+    host.dataset.testid = expanded ? 'live-room-expanded' : 'live-room-in-post'
     target.appendChild(host)
     // A video or audio element stops when it is moved
     host.querySelectorAll('video, audio').forEach(element => { element.play?.().catch(() => {}) })
   }, [inRoom, expanded, host])
   useEffect(() => () => host.remove(), [host])
+
+  // Escape leaves full screen, as it does for a video
+  useEffect(() => {
+    if (!expanded) return
+    const onKey = event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // Not while typing, where Escape belongs to the field
+      if (event.target?.closest?.('input, textarea, [contenteditable=true]')) return
+      setExpanded(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [expanded])
 
   if (!room) return null
 
@@ -87,6 +100,7 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
           <Suspense fallback={<div className='h-full grid place-items-center'><Loading /></div>}>
             <RoomScreen
               roomId={room.id}
+              host={post.creator}
               onLeft={left}
               compact={!expanded}
               expanded={expanded}
