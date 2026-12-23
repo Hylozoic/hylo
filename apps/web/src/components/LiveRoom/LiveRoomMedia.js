@@ -10,6 +10,7 @@ import fetchPost from 'store/actions/fetchPost'
 import { fetchLiveRoomRecordingUrl } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
 import LivePreview from './LivePreview'
+import useFullScreenModal from './useFullScreenModal'
 import { getLocaleFromLocalStorage } from 'util/locale'
 
 // The room player brings the media SDK's glue with it, so it is loaded when someone comes in
@@ -46,37 +47,26 @@ export default function LiveRoomMedia ({ post, variant = 'card', groupSlug, onOp
     if (post?.id) dispatch(fetchPost(post.id))
   }, [dispatch, post?.id])
 
-  // The room is drawn into one element of its own, which sits in the post or, full screen, over the
-  // whole window. Moving that element, where drawing the room again in a new place would start it
-  // over, keeps everything in the room as it was: who has a hand up, the captions so far, the microphone.
+  // The room is drawn into one element of its own, which sits in the post or, full screen, in a modal
+  // over the whole window (useFullScreenModal). Moving that element, where drawing the room again in a
+  // new place would start it over, keeps everything in the room as it was: the call, its media, who has
+  // a hand up, the captions so far, the microphone.
   useLayoutEffect(() => {
     if (!inRoom) {
       host.remove()
       return
     }
-    const target = expanded ? document.body : slotRef.current
-    if (!target) return
-    // Over the navigation and group menu (z-50/z-60), under dialogs (z-100) opened from the room's chat
-    host.className = expanded ? 'fixed inset-0 z-[90] bg-background' : 'h-full'
+    host.className = 'h-full'
     host.dataset.testid = expanded ? 'live-room-expanded' : 'live-room-in-post'
-    target.appendChild(host)
+    if (expanded || !slotRef.current) return
+    slotRef.current.appendChild(host)
     // A video or audio element stops when it is moved
-    host.querySelectorAll('video, audio').forEach(element => { element.play?.().catch(() => {}) })
+    host.querySelectorAll('video, audio').forEach(element => { element.play?.()?.catch?.(() => {}) })
   }, [inRoom, expanded, host])
   useEffect(() => () => host.remove(), [host])
 
-  // Escape leaves full screen, as it does for a video
-  useEffect(() => {
-    if (!expanded) return
-    const onKey = event => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      // Not while typing, where Escape belongs to the field
-      if (event.target?.closest?.('input, textarea, [contenteditable=true]')) return
-      setExpanded(false)
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [expanded])
+  const leaveFullScreen = useCallback(() => setExpanded(false), [])
+  useFullScreenModal(host, { open: inRoom && expanded, label: post?.title || t('Live room'), onClose: leaveFullScreen })
 
   if (!room) return null
 

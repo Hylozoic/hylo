@@ -428,6 +428,13 @@ function useLiveCaptions (meeting, enabled) {
 function LayoutPicker ({ value, onChange }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  // Escape closes the menu (and only the menu: full screen stays)
+  useEffect(() => {
+    if (!open) return
+    const onKey = event => { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open])
   const options = [
     ['auto', Sparkles, t('Automatic'), t('Large view while a screen is shared, otherwise a grid')],
     ['spotlight', GalleryHorizontal, t('Spotlight'), t('One large view, everyone else in a strip')],
