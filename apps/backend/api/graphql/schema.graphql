@@ -3896,6 +3896,10 @@ type Mutation {
   # liveRoom.id. Anyone who can see the post can join. A host (whoever made the post, or a steward or
   # moderator of the room's group) can end it, after which nobody can come in.
   endLiveRoom(roomId: ID!): JSON
+  # For everyone in a room on a public post, every few seconds: { guarded, memberPresent, guests, closesAt, closed }.
+  # People from outside the room's group may be in it only while a member is, or within a timed room's window
+  # (15 minutes either side). Otherwise closesAt says when they are put out, which asking also does once it passes.
+  checkLiveRoomGuests(roomId: ID!): JSON
   # Says the caller's look into a room is over, so it stops being left out of the room's count
   endLiveRoomPreview(roomId: ID!): JSON
   # Enroll in a track

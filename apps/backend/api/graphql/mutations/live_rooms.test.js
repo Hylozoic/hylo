@@ -3,8 +3,8 @@
 import factories from '../../../test/setup/factories'
 import createPost from '../../models/post/createPost'
 import updatePost from '../../models/post/updatePost'
-import { endLiveRoom, endLiveRoomPreview, groupLiveRooms, joinLiveRoom, liveRoomForPost, liveRoomStatus, previewLiveRoom, saveLiveRoomStill, setLiveCountSource, updateLiveRoomSettings } from './live_rooms'
-import { addProviderParticipant, addProviderViewer, createProviderMeeting, providerRoleDefinition, providerRoleName, providerViewerRoleDefinition } from '../../../lib/liveRoomProvider'
+import { checkLiveRoomGuests, endLiveRoom, endLiveRoomPreview, enforceLiveRoomGuestsSafely, forgetLiveRoomStill, groupLiveRooms, guestPolicy, joinLiveRoom, liveRoomForPost, liveRoomStatus, previewLiveRoom, saveLiveRoomStill, setLiveCountSource, setPresenceSource, updateLiveRoomSettings } from './live_rooms'
+import { addProviderParticipant, addProviderViewer, createProviderMeeting, getProviderPresence, kickProviderParticipants, providerRoleDefinition, providerRoleName, providerViewerRoleDefinition } from '../../../lib/liveRoomProvider'
 
 describe('live rooms', () => {
   let steward, member, author, outsider, moderator, group, other
@@ -42,10 +42,11 @@ describe('live rooms', () => {
   })
 
   // Nothing here asks the real provider who is in a room
-  after(() => setLiveCountSource(null))
+  after(() => { setLiveCountSource(null); setPresenceSource(null) })
 
   beforeEach(async () => {
     setLiveCountSource(async () => 0)
+    setPresenceSource(async () => null)
     await removePro()
     await grantPro()
     await bookshelf.knex('live_rooms').where('group_id', group.id).del()
@@ -435,6 +436,99 @@ describe('live rooms', () => {
     expect(await joinLiveRoom({ userId: member.id, roomId: audio.room.id }, deps(seen))).to.include({ cameraPrompt: false, canShareScreen: false })
   })
 
+  describe('guests in a room on a public post', () => {
+    const MIN = 60 * 1000
+    const ago = minutes => new Date(Date.now() - minutes * MIN).toISOString()
+    // A public room whose meeting exists at the provider
+    const publicRoom = async (extra = {}) => {
+      const { post, room } = await open(extra)
+      await bookshelf.knex('posts').where('id', post.id).update({ is_public: true })
+      await bookshelf.knex('live_rooms').where('id', room.id).update({ provider_meeting_id: `meeting-${room.id}` })
+      return { post, room }
+    }
+    // Who the provider says is in the room
+    const inRoom = people => setPresenceSource(async () => ({ sessionId: 's-1', startedAt: ago(30), people }))
+
+    it('says whether guests may be in a room, and when they will be put out', () => {
+      const now = new Date('2026-12-18T12:00:00Z')
+      const at = minutes => new Date(now.getTime() + minutes * MIN).toISOString()
+      expect(guestPolicy({ memberPresent: true, now })).to.deep.include({ open: true, closesAt: null })
+      // A timed room is open to guests from 15 minutes before it starts until 15 after it ends
+      expect(guestPolicy({ startTime: at(10), endTime: at(70), now }).open).to.be.true
+      expect(guestPolicy({ startTime: at(20), endTime: at(70), now, sessionStartedAt: at(-1) }).open).to.be.false
+      expect(guestPolicy({ startTime: at(-70), endTime: at(-14), now }).open).to.be.true
+      // A minute after the window closed, or after the last member left, whichever was later
+      expect(guestPolicy({ startTime: at(-90), endTime: at(-16), now }).closesAt.toISOString()).to.equal(at(0))
+      expect(guestPolicy({ startTime: at(-90), endTime: at(-30), lastMemberLeftAt: at(-5), now }).closesAt.toISOString()).to.equal(at(-4))
+      expect(guestPolicy({ lastMemberLeftAt: at(-0.5), now }).closesAt.toISOString()).to.equal(at(0.5))
+    })
+
+    it('lets someone from outside the group into a standing room only while a member is there', async () => {
+      const { room } = await publicRoom()
+      await expect(joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps())).to.be.rejectedWith(/only while a member of its group is in it/)
+      inRoom([{ userId: String(member.id), joinedAt: ago(5), leftAt: null }])
+      expect(await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps())).to.include({ role: 'participant', guarded: true, member: false })
+      // A member who has left does not count
+      inRoom([{ userId: String(member.id), joinedAt: ago(5), leftAt: ago(1) }])
+      const error = await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps()).catch(err => err)
+      expect(error.extensions.code).to.equal('LIVE_ROOM_NEEDS_MEMBER')
+      // Members come in as before
+      expect(await joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.include({ guarded: true, member: true })
+    })
+
+    it('lets anyone into a timed room from 15 minutes before it starts until 15 minutes after it ends', async () => {
+      const soon = await publicRoom({ startTime: String(Date.now() + 10 * MIN), endTime: String(Date.now() + 70 * MIN) })
+      expect((await joinLiveRoom({ userId: outsider.id, roomId: soon.room.id }, deps())).role).to.equal('participant')
+      const later = await publicRoom({ startTime: String(Date.now() + 40 * MIN), endTime: String(Date.now() + 90 * MIN) })
+      await expect(joinLiveRoom({ userId: outsider.id, roomId: later.room.id }, deps())).to.be.rejectedWith(/15 minutes before it starts/)
+    })
+
+    it('warns everyone when the last member leaves, and a minute later puts the guests out, but keeps the room', async () => {
+      const { post, room } = await publicRoom()
+      const kicked = []
+      const kick = async ({ meetingId, userIds }) => { kicked.push({ meetingId, userIds }) }
+      inRoom([{ userId: String(member.id), joinedAt: ago(10), leftAt: null }, { userId: String(outsider.id), joinedAt: ago(5), leftAt: null }])
+      expect(await checkLiveRoomGuests({ userId: outsider.id, roomId: room.id }, { kick })).to.include({ guarded: true, memberPresent: true, closesAt: null, closed: false })
+
+      // The member left half a minute ago: half a minute to go, the same moment for everyone
+      const leftAt = ago(0.5)
+      inRoom([{ userId: String(member.id), joinedAt: ago(10), leftAt }, { userId: String(outsider.id), joinedAt: ago(5), leftAt: null }])
+      const warned = await checkLiveRoomGuests({ userId: outsider.id, roomId: room.id }, { kick })
+      expect(warned).to.include({ memberPresent: false, closed: false })
+      expect(Date.parse(warned.closesAt) - Date.parse(leftAt)).to.equal(60 * 1000)
+      expect(kicked).to.have.length(0)
+
+      // The minute is up: the guests are put out, and the room stays for members to come back to
+      inRoom([{ userId: String(member.id), joinedAt: ago(10), leftAt: ago(2) }, { userId: String(outsider.id), joinedAt: ago(5), leftAt: null }])
+      expect(await checkLiveRoomGuests({ userId: outsider.id, roomId: room.id }, { kick })).to.include({ closed: true })
+      expect(kicked).to.deep.equal([{ meetingId: `meeting-${room.id}`, userIds: [String(outsider.id)] }])
+      expect((await liveRoomForPost(await Post.find(post.id))).endedAt).to.equal(null)
+
+      // The scheduler does the same for rooms nobody's browser is asking about
+      kicked.length = 0
+      expect(await enforceLiveRoomGuestsSafely({ kick })).to.include({ closed: 1 })
+      expect(kicked).to.have.length(1)
+    })
+
+    it('changes nothing for a room on a post only members can see', async () => {
+      const { room } = await open()
+      await bookshelf.knex('live_rooms').where('id', room.id).update({ provider_meeting_id: 'meeting-private' })
+      inRoom([{ userId: String(outsider.id), joinedAt: ago(5), leftAt: null }])
+      expect(await checkLiveRoomGuests({ userId: member.id, roomId: room.id }, { kick: async () => { throw new Error('nobody is put out') } })).to.deep.equal({ guarded: false })
+      expect((await joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).guarded).to.be.false
+    })
+  })
+
+  it('deletes the kept picture of a room when its post is deleted', async () => {
+    const { post, room } = await open()
+    await bookshelf.knex('live_rooms').where('id', room.id).update({ still_key: `live-room-stills/${room.id}.jpg`, still_at: new Date() })
+    const deleted = []
+    expect(await forgetLiveRoomStill(post.id, { deleteFile: async key => { deleted.push(key) } })).to.deep.equal({ deleted: true })
+    expect(deleted).to.deep.equal([`live-room-stills/${room.id}.jpg`])
+    expect((await bookshelf.knex('live_rooms').where('id', room.id).first()).still_key).to.equal(null)
+    expect(await forgetLiveRoomStill(post.id, { deleteFile: async () => { throw new Error('should not be asked') } })).to.deep.equal({ deleted: false })
+  })
+
   describe('the provider', () => {
     const env = { CLOUDFLARE_ACCOUNT_ID: 'acct', CLOUDFLARE_REALTIME_APP_ID: 'app', CLOUDFLARE_REALTIME_API_TOKEN: 'secret-token' }
     let saved
@@ -536,6 +630,32 @@ describe('live rooms', () => {
       expect(calls.filter(call => call === 'POST /presets')).to.have.length(14)
       expect(calls.filter(call => call === 'PATCH /presets/x1')).to.have.length(1)
       expect(calls[calls.length - 1]).to.equal('POST /meetings/m-9/participants')
+    })
+
+    it('says who is in a meeting by their Hylo ids, leaving out looks from a card, and puts people out by those ids', async () => {
+      const calls = []
+      const reply = data => ({ ok: true, status: 200, json: async () => ({ success: true, data, paging: { total_count: 3 } }) })
+      const fetchImpl = async (url, options) => {
+        calls.push({ method: options.method, path: url.split('/kit/app')[1].split('?')[0], body: options.body && JSON.parse(options.body) })
+        if (url.includes('/active-session') && options.method === 'GET') return reply({ id: 'sess-1', started_at: '2026-12-18T10:00:00Z', live_participants: 3 })
+        if (url.includes('/participants')) {
+          return reply({
+            participants: [
+              { id: 'a', custom_participant_id: '7', joined_at: '2026-12-18T10:00:00Z', left_at: null, duration: 1 },
+              { id: 'b', custom_participant_id: 'preview-9', joined_at: '2026-12-18T10:01:00Z', left_at: null, duration: 1 },
+              { id: 'c', custom_participant_id: '8', joined_at: '2026-12-18T10:02:00Z', left_at: '2026-12-18T10:05:00Z', duration: 3 }
+            ]
+          })
+        }
+        return reply({})
+      }
+      expect(await getProviderPresence({ meetingId: 'm-9' }, { fetchImpl })).to.deep.equal({
+        sessionId: 'sess-1',
+        startedAt: '2026-12-18T10:00:00Z',
+        people: [{ userId: '7', joinedAt: '2026-12-18T10:00:00Z', leftAt: null }, { userId: '8', joinedAt: '2026-12-18T10:02:00Z', leftAt: '2026-12-18T10:05:00Z' }]
+      })
+      await kickProviderParticipants({ meetingId: 'm-9', userIds: [7, 8] }, { fetchImpl })
+      expect(calls[calls.length - 1]).to.deep.equal({ method: 'POST', path: '/meetings/m-9/active-session/kick', body: { custom_participant_ids: ['7', '8'] } })
     })
 
     it('reports the provider\'s reason without the API token', async () => {

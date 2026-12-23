@@ -318,6 +318,33 @@ export async function getProviderLiveCount ({ meetingId }, deps) {
   }
 }
 
+/**
+ * Who is in a meeting right now, by their Hylo user ids, from the provider's record of its active
+ * session: { sessionId, startedAt, people: [{ userId, joinedAt, leftAt }] }, one entry for each time
+ * someone came in (leftAt is null while they are still there). Someone looking in from a card is
+ * left out. null when nobody is in the meeting.
+ */
+export async function getProviderPresence ({ meetingId }, deps) {
+  let session
+  try {
+    session = await request('GET', `/meetings/${encodeURIComponent(meetingId)}/active-session`, null, deps)
+  } catch (err) {
+    if (/no active session/i.test(err.message)) return null
+    throw err
+  }
+  if (!session?.id) return null
+  const people = (await listProviderSessionParticipants({ sessionId: session.id }, deps))
+    .filter(person => person.userId)
+    .map(({ userId, joinedAt, leftAt }) => ({ userId, joinedAt, leftAt }))
+  return { sessionId: session.id, startedAt: session.started_at || session.created_at || null, people }
+}
+
+/** Puts these people (Hylo user ids) out of a meeting's active session. */
+export async function kickProviderParticipants ({ meetingId, userIds }, deps) {
+  if (!userIds?.length) return
+  await request('POST', `/meetings/${encodeURIComponent(meetingId)}/active-session/kick`, { custom_participant_ids: userIds.map(String) }, deps)
+}
+
 const presentRecording = recording => ({
   id: recording.id,
   // INVOKED | RECORDING | UPLOADING | UPLOADED | ERRORED | PAUSED
