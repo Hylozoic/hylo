@@ -1,5 +1,5 @@
 /* eslint-disable no-unused-expressions */
-/* global HyloProSubscription, Post, bookshelf */
+/* global GroupRole, HyloProSubscription, MemberGroupRole, Post, bookshelf */
 import factories from '../../../test/setup/factories'
 import createPost from '../../models/post/createPost'
 import updatePost from '../../models/post/updatePost'
@@ -7,7 +7,7 @@ import { endLiveRoom, endLiveRoomPreview, groupLiveRooms, joinLiveRoom, liveRoom
 import { addProviderParticipant, addProviderViewer, createProviderMeeting, providerRoleDefinition, providerRoleName, providerViewerRoleDefinition } from '../../../lib/liveRoomProvider'
 
 describe('live rooms', () => {
-  let steward, member, author, outsider, group, other
+  let steward, member, author, outsider, moderator, group, other
 
   // Pro Plus by default: it has every live room feature (liveAudioVideo, recording, transcriptions)
   const grantPro = (tier = 'pro_plus') => HyloProSubscription.forge({ group_id: group.id, source: 'manual', status: 'active', tier }).save()
@@ -28,12 +28,17 @@ describe('live rooms', () => {
     member = await factories.user({ name: 'Ned Member' }).save()
     author = await factories.user({ name: 'Ada Author' }).save()
     outsider = await factories.user().save()
+    moderator = await factories.user({ name: 'Mo Moderator' }).save()
     group = await factories.group({ name: 'Regen Studio' }).save()
     other = await factories.group({ name: 'Other group' }).save()
     await steward.joinGroup(group, { assignAdministrator: true })
     await member.joinGroup(group)
     await author.joinGroup(group)
     await author.joinGroup(other)
+    // A Moderator manages content but is not a steward (no administration)
+    await moderator.joinGroup(group)
+    const moderatorRole = await GroupRole.findSystemRole(group.id, 'Moderator')
+    await MemberGroupRole.forge({ user_id: moderator.id, group_id: group.id, group_role_id: moderatorRole.id, active: true }).save()
   })
 
   // Nothing here asks the real provider who is in a room
@@ -196,12 +201,14 @@ describe('live rooms', () => {
     const asMember = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
     expect(asMember).to.include({ authToken: 'join-token', role: 'participant', canRecord: false })
     expect(asMember.me).to.deep.equal({ id: String(member.id), name: 'Ned Member' })
-    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: false, stage: false })
+    expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: false, stage: false, share: true })
 
     // Whoever made the post hosts its room; recording stays with stewards
     expect(await joinLiveRoom({ userId: author.id, roomId: room.id }, deps(seen))).to.include({ role: 'host', canRecord: false })
     expect(await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps(seen))).to.include({ role: 'host', canRecord: true })
     expect(seen.participant.picture).to.equal('https://example.com/maria.png')
+    // A moderator (manage content, not a steward) hosts too, so they can mute people and stop a screen share; recording stays with stewards
+    expect(await joinLiveRoom({ userId: moderator.id, roomId: room.id }, deps(seen))).to.include({ role: 'host', canRecord: false })
 
     // Captions are off until a steward turns them on, and stop when the group's caption time is used up
     await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { captions: true } })
@@ -390,7 +397,7 @@ describe('live rooms', () => {
     await expect(open({}, member.id)).to.be.rejectedWith(/Only stewards/)
 
     const opened = await change({ starters: 'members' })
-    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null })
+    expect(opened.settings).to.deep.equal({ enabled: true, starters: 'members', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null, micOnJoin: 'muted', cameraPrompt: false, screenShare: 'everyone' })
     expect((await groupLiveRooms({ userId: member.id, groupId: group.id })).canOpen).to.be.true
     expect((await open({}, member.id)).room.status).to.equal('open')
 
@@ -400,6 +407,32 @@ describe('live rooms', () => {
     await expect(open()).to.be.rejectedWith(/turned off/)
     await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/turned off/)
     await change({ enabled: true, starters: 'stewards' })
+  })
+
+  it('lets stewards choose how people come in: microphone, a camera prompt, and who may share their screen', async () => {
+    const change = settings => updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings })
+    await expect(change({ micOnJoin: 'loud' })).to.be.rejectedWith(/micOnJoin must be one of muted, unmuted, choice/)
+    await expect(change({ cameraPrompt: 'yes' })).to.be.rejectedWith(/cameraPrompt must be true or false/)
+    await expect(change({ screenShare: 'nobody' })).to.be.rejectedWith(/screenShare must be one of everyone, hosts/)
+    await expect(updateLiveRoomSettings({ userId: moderator.id, groupId: group.id, settings: { screenShare: 'hosts' } })).to.be.rejectedWith(/Only stewards/)
+
+    const { room } = await open()
+    const seen = {}
+    // By default people come in muted, are not asked for their camera, and anyone may share
+    expect(await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))).to.include({ micOnJoin: 'muted', cameraPrompt: false, canShareScreen: true, screenShare: 'everyone' })
+    expect(seen.participant.share).to.be.true
+
+    const saved = await change({ micOnJoin: 'choice', cameraPrompt: true, screenShare: 'hosts' })
+    expect(saved.settings).to.include({ micOnJoin: 'choice', cameraPrompt: true, screenShare: 'hosts' })
+    // Where only hosts share, anyone else joins with a role that cannot share until a host allows it
+    expect(await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))).to.include({ micOnJoin: 'choice', cameraPrompt: true, canShareScreen: false, screenShare: 'hosts' })
+    expect(seen.participant.share).to.be.false
+    expect(await joinLiveRoom({ userId: moderator.id, roomId: room.id }, deps(seen))).to.include({ role: 'host', canShareScreen: true })
+    expect(seen.participant.share).to.be.true
+
+    // An audio room has no camera to ask for and no screen to share
+    const audio = await open({ liveRoomMode: 'audio' })
+    expect(await joinLiveRoom({ userId: member.id, roomId: audio.room.id }, deps(seen))).to.include({ cameraPrompt: false, canShareScreen: false })
   })
 
   describe('the provider', () => {
@@ -439,6 +472,23 @@ describe('live rooms', () => {
       const host = providerRoleDefinition({ mode: 'video', role: 'host', captions: true })
       expect(host.config.view_type).to.equal('GROUP_CALL')
       expect(host.permissions).to.include({ kick_participant: true, can_record: true, transcription_enabled: true })
+    })
+
+    it('lets hosts mute people and stop or allow screen sharing, and has a participant role that cannot share until allowed', () => {
+      const host = providerRoleDefinition({ mode: 'video', role: 'host', captions: false })
+      expect(host.permissions).to.include({ disable_participant_audio: true, disable_participant_screensharing: true, can_change_participant_permissions: true })
+      const member = providerRoleDefinition({ mode: 'video', role: 'participant', captions: false })
+      expect(member.permissions).to.include({ disable_participant_audio: false, can_change_participant_permissions: false })
+      expect(member.permissions.media.screenshare.can_produce).to.equal('ALLOWED')
+
+      const kept = providerRoleDefinition({ mode: 'video', role: 'participant', captions: true, share: false })
+      expect(kept.name).to.equal('hylo_video_member_noshare_cc')
+      expect(kept.permissions.media).to.deep.equal({ audio: { can_produce: 'ALLOWED' }, video: { can_produce: 'ALLOWED' }, screenshare: { can_produce: 'NOT_ALLOWED' } })
+      // Still room for one shared screen, for when a host allows it
+      expect(kept.config.max_screenshare_count).to.equal(1)
+      // A host always may share, and an audio room has nothing to keep
+      expect(providerRoleName({ mode: 'video', role: 'host', captions: false, share: false })).to.equal('hylo_video_host')
+      expect(providerRoleName({ mode: 'audio', role: 'participant', captions: false, share: false })).to.equal('hylo_audio_member')
     })
 
     it('has stage roles: a host who may speak and let others up, a listener who may ask', () => {
@@ -483,7 +533,7 @@ describe('live rooms', () => {
       }
       const joined = await addProviderParticipant({ meetingId: 'm-9', userId: 7, name: 'Ned', role: 'participant', mode: 'audio' }, { fetchImpl })
       expect(joined.token).to.equal('join-2')
-      expect(calls.filter(call => call === 'POST /presets')).to.have.length(12)
+      expect(calls.filter(call => call === 'POST /presets')).to.have.length(14)
       expect(calls.filter(call => call === 'PATCH /presets/x1')).to.have.length(1)
       expect(calls[calls.length - 1]).to.equal('POST /meetings/m-9/participants')
     })

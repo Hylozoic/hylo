@@ -18,8 +18,10 @@ import HyloProService from '../../services/HyloProService'
  *   LIVE_ROOM_PRO_FEATURES), and the room's minutes come out of its allowance.
  * - Stewards of that group decide whether it has rooms at all, and whether
  *   any member may make one or only stewards (groups.settings.liveRooms).
- * - A room's hosts are whoever made the post and the stewards of its group.
- *   A host can end the room.
+ * - A room's hosts are whoever made the post and the stewards and moderators
+ *   (manage content) of its group. A host can end the room, mute anyone (who
+ *   can unmute again), stop anyone's screen share, and allow someone to share
+ *   where only hosts may.
  * - A video room's hosts' browsers send a picture of the room now and then, which
  *   the post shows once the room is over. It is a photo of people, so it is a
  *   private file, and everyone coming into the room is told it is kept.
@@ -64,6 +66,9 @@ async function requireMember (userId, groupId) {
 }
 
 const isSteward = (userId, group) => GroupMembership.hasResponsibility(userId, group, Responsibility.constants.RESP_ADMINISTRATION)
+// Stewards and those who look after the group's content (Moderators) both keep order in its rooms
+const isModerator = async (userId, group) =>
+  (await isSteward(userId, group)) || GroupMembership.hasResponsibility(userId, group, Responsibility.constants.RESP_MANAGE_CONTENT)
 
 /**
  * Throws unless the group has live rooms' Pro feature `key` (one of LIVE_ROOM_PRO_FEATURES):
@@ -88,7 +93,13 @@ export const LIVE_ROOM_STARTERS = ['stewards', 'members']
 // keepTranscripts: what the captions heard is kept for the group's members to read and search
 //   afterwards. Needs captions. keepTranscriptsSince is when it was last turned on: only rooms
 //   that began after that are kept, so nobody's words are kept from a room where they were not told.
-export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null }
+// micOnJoin: whether people come into a room with their microphone 'muted', 'unmuted', or as they
+//   left it in their last room ('choice', remembered by their browser)
+// cameraPrompt: whether people coming into a video room are asked to turn their camera on
+// screenShare: who may share their screen: 'everyone', or 'hosts' (anyone else asks a host, who can allow it)
+export const LIVE_ROOM_MIC_ON_JOIN = ['muted', 'unmuted', 'choice']
+export const LIVE_ROOM_SCREEN_SHARE = ['everyone', 'hosts']
+export const LIVE_ROOM_DEFAULTS = { enabled: true, starters: 'stewards', captions: false, recording: false, keepTranscripts: false, keepTranscriptsSince: null, micOnJoin: 'muted', cameraPrompt: false, screenShare: 'everyone' }
 
 /** A group's room settings with every field present and valid; anything else falls back to its default. */
 export function liveRoomSettings (group) {
@@ -100,7 +111,10 @@ export function liveRoomSettings (group) {
     captions: typeof input.captions === 'boolean' ? input.captions : LIVE_ROOM_DEFAULTS.captions,
     recording: typeof input.recording === 'boolean' ? input.recording : LIVE_ROOM_DEFAULTS.recording,
     keepTranscripts: typeof input.keepTranscripts === 'boolean' ? input.keepTranscripts : LIVE_ROOM_DEFAULTS.keepTranscripts,
-    keepTranscriptsSince: typeof input.keepTranscriptsSince === 'string' && !Number.isNaN(Date.parse(input.keepTranscriptsSince)) ? input.keepTranscriptsSince : null
+    keepTranscriptsSince: typeof input.keepTranscriptsSince === 'string' && !Number.isNaN(Date.parse(input.keepTranscriptsSince)) ? input.keepTranscriptsSince : null,
+    micOnJoin: LIVE_ROOM_MIC_ON_JOIN.includes(input.micOnJoin) ? input.micOnJoin : LIVE_ROOM_DEFAULTS.micOnJoin,
+    cameraPrompt: typeof input.cameraPrompt === 'boolean' ? input.cameraPrompt : LIVE_ROOM_DEFAULTS.cameraPrompt,
+    screenShare: LIVE_ROOM_SCREEN_SHARE.includes(input.screenShare) ? input.screenShare : LIVE_ROOM_DEFAULTS.screenShare
   }
 }
 
@@ -371,7 +385,8 @@ export async function groupLiveRooms ({ userId, groupId }) {
 }
 
 /**
- * Saves a group's room settings: { enabled, starters, captions, recording, keepTranscripts }.
+ * Saves a group's room settings: { enabled, starters, captions, recording, keepTranscripts,
+ * micOnJoin, cameraPrompt, screenShare }.
  * Stewards only; fields left out keep their value. Turning recording or keepTranscripts on
  * needs that feature in the group's Hylo Pro plan; turning anything off never does.
  * Returns the same shape as groupLiveRooms.
@@ -387,13 +402,16 @@ export async function updateLiveRoomSettings ({ userId, groupId, settings }) {
   if (input.recording !== undefined && typeof input.recording !== 'boolean') throw new GraphQLError('Invalid room settings: recording must be true or false')
 
   if (input.keepTranscripts !== undefined && typeof input.keepTranscripts !== 'boolean') throw new GraphQLError('Invalid room settings: keepTranscripts must be true or false')
+  if (input.micOnJoin !== undefined && !LIVE_ROOM_MIC_ON_JOIN.includes(input.micOnJoin)) throw new GraphQLError(`Invalid room settings: micOnJoin must be one of ${LIVE_ROOM_MIC_ON_JOIN.join(', ')}`)
+  if (input.cameraPrompt !== undefined && typeof input.cameraPrompt !== 'boolean') throw new GraphQLError('Invalid room settings: cameraPrompt must be true or false')
+  if (input.screenShare !== undefined && !LIVE_ROOM_SCREEN_SHARE.includes(input.screenShare)) throw new GraphQLError(`Invalid room settings: screenShare must be one of ${LIVE_ROOM_SCREEN_SHARE.join(', ')}`)
 
   if (input.recording === true) await requireLiveRoomFeature(group, 'recording')
   if (input.keepTranscripts === true) await requireLiveRoomFeature(group, 'transcriptions')
 
   const before = liveRoomSettings(group)
   const next = { ...before }
-  for (const key of ['enabled', 'starters', 'captions', 'recording', 'keepTranscripts']) {
+  for (const key of ['enabled', 'starters', 'captions', 'recording', 'keepTranscripts', 'micOnJoin', 'cameraPrompt', 'screenShare']) {
     if (input[key] !== undefined) next[key] = input[key]
   }
   // There is nothing to keep without captions
@@ -424,9 +442,9 @@ async function roomForViewer (userId, roomId) {
   return { row, post, group }
 }
 
-// A room's hosts are the stewards of its group and whoever made the post
+// A room's hosts are whoever made the post and the stewards and moderators of its group
 const hostsRoom = async (userId, { post, group }) =>
-  String(post.get('user_id')) === String(userId) || isSteward(userId, group)
+  String(post.get('user_id')) === String(userId) || isModerator(userId, group)
 
 /**
  * Ends a room for good: nobody new can come in, and it shows as past. For the room's hosts.
@@ -489,7 +507,7 @@ export async function endLiveRoomPreview ({ userId, roomId }) {
 /**
  * Lets the caller into a room. Returns { room, authToken, role, me, … }: the token is for
  * their browser to join the provider's meeting with, as a host if they made the post or are
- * a steward of the room's group. Anyone who can see the post may come in.
+ * a steward or moderator of the room's group. Anyone who can see the post may come in.
  */
 export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
   const found = await roomForViewer(userId, roomId)
@@ -522,9 +540,13 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
   const mode = row.mode === 'audio' ? 'audio' : 'video'
   const stage = mode === 'audio' && row.speakers === 'stage'
   const steward = await isSteward(userId, group)
-  const hosts = steward || String(post.get('user_id')) === String(userId)
+  // Hosts may mute people, stop anyone's screen share and end the room
+  const hosts = await hostsRoom(userId, found)
   // On a stage, everyone who is not a host listens until a host lets them up
   const role = hosts ? 'host' : stage ? 'listener' : 'participant'
+  const settings = liveRoomSettings(group)
+  // Where only hosts share their screens, anyone else asks a host first
+  const share = hosts || settings.screenShare === 'everyone'
   // Captions stop when the group's caption time is used up; the room itself carries on
   const captions = liveRoomSettings(group).captions && (await canUse(group.id, 'caption_seconds')).allowed
   const features = await liveRoomFeatures(group)
@@ -538,7 +560,8 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
       role,
       mode,
       captions,
-      stage
+      stage,
+      share
     })
   } catch (err) {
     sails.log.error(`joinLiveRoom failed for room ${row.id}: ${err.message}`)
@@ -559,6 +582,13 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
     // A video room's picture is kept for its post: everyone coming in is told, and a host's browser takes it
     stillKept: mode === 'video',
     takesStill: mode === 'video' && hosts,
+    // How this person comes in, as the group's stewards chose: their microphone 'muted', 'unmuted',
+    // or as they left it last time ('choice'); whether a video room asks them to turn their camera on;
+    // and whether they may share their screen now, or have to ask a host first
+    micOnJoin: settings.micOnJoin,
+    cameraPrompt: mode === 'video' && settings.cameraPrompt,
+    canShareScreen: mode === 'video' && share,
+    screenShare: settings.screenShare,
     me: { id: String(userId), name: user?.name || '' }
   }
 }
