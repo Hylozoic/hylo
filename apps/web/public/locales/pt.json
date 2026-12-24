@@ -3972,7 +3972,6 @@
   "Cancellation undone": "Cancelamento desfeito",
   "Grant": "Concessão",
   "Change end date": "Alterar data de término",
-  "Revoke": "Revogar",
   "Extend": "Estender",
   "Undo cancellation": "Desfazer cancelamento",
   "Cancel at period end": "Cancelar no fim do período",
@@ -4469,5 +4468,7 @@
   "Use the group’s settings": "Usar as configurações do grupo",
   "Waiting for someone to let you in": "Esperando alguém deixar você entrar",
   "You were not let in this time.": "Desta vez você não foi deixado entrar.",
-  "{{name}} wants to join": "{{name}} quer entrar"
+  "{{name}} wants to join": "{{name}} quer entrar",
+  "Underline": "Sublinhado",
+  "Strikethrough": "Tachado"
 }

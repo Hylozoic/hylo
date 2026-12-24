@@ -161,7 +161,7 @@
   "Redirect URLs must be https, or http on localhost": "Les URL de redirection doivent être en https, ou en http sur localhost",
   "Register an OAuth app so other people can approve access to their Hylo account. This lets you add Sign in with Hylo to your app.": "Enregistrez une application OAuth pour que d'autres personnes approuvent l'accès à leur compte Hylo. Cela permet d'ajouter Connexion avec Hylo à votre application.",
   "Register an OAuth app, then send people through the Authorization Code flow with PKCE. Hylo asks them to approve your app. The API then runs as that person.": "Enregistrez une application OAuth, puis envoyez les personnes dans le flux Authorization Code avec PKCE. Hylo leur demande d'approuver votre application. L'API s'exécute ensuite en tant que cette personne.",
-  "Revoke": "Révoquer",
+  "Revoke": "Retirer",
   "Revoke access": "Révoquer l'accès",
   "Rotate secret": "Renouveler le secret",
   "Send a POST request with a JSON body that has query and variables. A read only key can run queries. A read and write key can also run mutations.": "Envoyez une requête POST avec un corps JSON qui contient query et variables. Une clé en lecture seule peut exécuter des requêtes. Une clé en lecture et écriture peut aussi exécuter des mutations.",
@@ -3973,7 +3973,6 @@
   "Cancellation undone": "Résiliation annulée",
   "Grant": "Attribution",
   "Change end date": "Modifier la date de fin",
-  "Revoke": "Retirer",
   "Extend": "Prolonger",
   "Undo cancellation": "Annuler la résiliation",
   "Cancel at period end": "Résilier en fin de période",
@@ -4470,5 +4469,7 @@
   "Use the group’s settings": "Utiliser les réglages du groupe",
   "Waiting for someone to let you in": "En attente que quelqu’un vous fasse entrer",
   "You were not let in this time.": "Vous n’avez pas été admis cette fois.",
-  "{{name}} wants to join": "{{name}} veut entrer"
+  "{{name}} wants to join": "{{name}} veut entrer",
+  "Underline": "Souligné",
+  "Strikethrough": "Barré"
 }

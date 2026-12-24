@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Bold, Italic, SquareCode, Strikethrough,
+  Bold, Italic, SquareCode, Strikethrough, Underline,
   List, ListOrdered, Link,
   IndentIncrease, Code, ImagePlus,
   Undo2, Redo2, RemoveFormatting,
@@ -114,9 +114,17 @@ export default function HyloEditorMenuBar ({ className, editor, extendedMenu, ty
       />
 
       <HyloEditorMenuBarButton
+        Icon={Underline}
+        onClick={() => editor.chain().focus().toggleUnderline().run()}
+        active={editor.isActive('underline')}
+        title={t('Underline')}
+      />
+
+      <HyloEditorMenuBarButton
         Icon={Strikethrough}
         onClick={() => editor.chain().focus().toggleStrike().run()}
         active={editor.isActive('strike')}
+        title={t('Strikethrough')}
         hideOnMobile
       />
 
@@ -257,11 +265,13 @@ export default function HyloEditorMenuBar ({ className, editor, extendedMenu, ty
   )
 }
 
-function HyloEditorMenuBarButton ({ active, Icon, onClick, hideOnMobile = false }) {
+function HyloEditorMenuBarButton ({ active, Icon, onClick, title, hideOnMobile = false }) {
   return (
     <button
       tabIndex='-1'
       onClick={onClick}
+      title={title}
+      aria-label={title}
       className={cn(
         'text-md rounded p-2 transition-all duration-250 ease-in-out hover:bg-foreground/10 cursor-pointer',
         { 'bg-foreground/10': active },

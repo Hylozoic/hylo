@@ -63,3 +63,30 @@ describe('HyloEditorMenuBar emoji button', () => {
     expect(chain.insertContent).not.toHaveBeenCalled()
   })
 })
+
+describe('HyloEditorMenuBar text formatting buttons', () => {
+  it('toggles underline', () => {
+    const { editor, chain } = mockEditor()
+    chain.toggleUnderline = jest.fn().mockReturnValue(chain)
+    render(<HyloEditorMenuBar editor={editor} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Underline' }))
+    expect(chain.toggleUnderline).toHaveBeenCalled()
+    expect(chain.run).toHaveBeenCalled()
+  })
+
+  it('toggles strikethrough', () => {
+    const { editor, chain } = mockEditor()
+    chain.toggleStrike = jest.fn().mockReturnValue(chain)
+    render(<HyloEditorMenuBar editor={editor} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Strikethrough' }))
+    expect(chain.toggleStrike).toHaveBeenCalled()
+  })
+
+  it('shows underline as active inside underlined text', () => {
+    const { editor } = mockEditor()
+    editor.isActive = (mark) => mark === 'underline'
+    render(<HyloEditorMenuBar editor={editor} />)
+    expect(screen.getByRole('button', { name: 'Underline' })).toHaveClass('bg-foreground/10')
+    expect(screen.getByRole('button', { name: 'Strikethrough' })).not.toHaveClass('bg-foreground/10')
+  })
+})

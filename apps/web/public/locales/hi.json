@@ -161,7 +161,7 @@
   "Redirect URLs must be https, or http on localhost": "रीडायरेक्ट URL https होने चाहिए, या localhost पर http",
   "Register an OAuth app so other people can approve access to their Hylo account. This lets you add Sign in with Hylo to your app.": "एक OAuth ऐप पंजीकृत करें ताकि दूसरे लोग अपने Hylo खाते की पहुँच स्वीकार कर सकें। इससे आप अपने ऐप में Hylo से साइन इन जोड़ सकते हैं।",
   "Register an OAuth app, then send people through the Authorization Code flow with PKCE. Hylo asks them to approve your app. The API then runs as that person.": "एक OAuth ऐप पंजीकृत करें, फिर लोगों को PKCE के साथ Authorization Code फ़्लो से भेजें। Hylo उनसे आपके ऐप को स्वीकार करने को कहता है। इसके बाद API उस व्यक्ति के रूप में चलती है।",
-  "Revoke": "रद्द करें",
+  "Revoke": "वापस लें",
   "Revoke access": "पहुँच रद्द करें",
   "Rotate secret": "सीक्रेट बदलें",
   "Send a POST request with a JSON body that has query and variables. A read only key can run queries. A read and write key can also run mutations.": "query और variables वाला JSON बॉडी के साथ POST अनुरोध भेजें। केवल-पढ़ने वाली कुंजी क्वेरी चला सकती है। पढ़ने और लिखने वाली कुंजी म्यूटेशन भी चला सकती है।",
@@ -3972,7 +3972,6 @@
   "Cancellation undone": "रद्दीकरण वापस लिया गया",
   "Grant": "अनुदान",
   "Change end date": "अंतिम तिथि बदलें",
-  "Revoke": "वापस लें",
   "Extend": "बढ़ाएँ",
   "Undo cancellation": "रद्दीकरण वापस लें",
   "Cancel at period end": "अवधि के अंत में रद्द करें",
@@ -4469,5 +4468,7 @@
   "Use the group’s settings": "समूह की सेटिंग इस्तेमाल करें",
   "Waiting for someone to let you in": "किसी के आपको अंदर आने देने का इंतज़ार",
   "You were not let in this time.": "इस बार आपको अंदर नहीं आने दिया गया।",
-  "{{name}} wants to join": "{{name}} जुड़ना चाहते हैं"
+  "{{name}} wants to join": "{{name}} जुड़ना चाहते हैं",
+  "Underline": "रेखांकित करें",
+  "Strikethrough": "स्ट्राइकथ्रू"
 }

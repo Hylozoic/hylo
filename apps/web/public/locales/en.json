@@ -3969,7 +3969,6 @@
   "Cancellation undone": "Cancellation undone",
   "Grant": "Grant",
   "Change end date": "Change end date",
-  "Revoke": "Revoke",
   "Extend": "Extend",
   "Undo cancellation": "Undo cancellation",
   "Cancel at period end": "Cancel at period end",
@@ -4466,5 +4465,7 @@
   "Use the group’s settings": "Use the group’s settings",
   "Waiting for someone to let you in": "Waiting for someone to let you in",
   "You were not let in this time.": "You were not let in this time.",
-  "{{name}} wants to join": "{{name}} wants to join"
+  "{{name}} wants to join": "{{name}} wants to join",
+  "Underline": "Underline",
+  "Strikethrough": "Strikethrough"
 }
