@@ -399,6 +399,14 @@ function postTypeMatchesQuery (type, { filter, types }) {
   return filter === type
 }
 
+// Mirrors the backend's addPostSearch: the title, details or creator's name contain the
+// term, anywhere and ignoring case. A blank term matches every post.
+function postMatchesSearch ({ title, details, creator }, search) {
+  const term = search ? String(search).trim().toLowerCase() : ''
+  if (!term) return true
+  return [title, details, creator?.name].some(text => text && text.toLowerCase().includes(term))
+}
+
 /**
  * Decides whether a new post belongs in a FETCH_POSTS result set with these params.
  * Returns MATCH_PREPEND (it goes first), MATCH_REFETCH (it belongs but the position
@@ -430,7 +438,7 @@ export function matchNewPostToPostsQuery (post, params, { viewId } = {}) {
   if (params.createdBy && !params.createdBy.map(String).includes(String(creator?.id))) return null
   if (params.context === 'my' && !params.createdBy) return null
 
-  if (params.search) return null
+  if (!postMatchesSearch(post, params.search)) return null
   if (!postTypeMatchesQuery(type, params)) return null
 
   const wantedTopics = [params.topic, ...(params.topics || [])].filter(Boolean).map(String)
