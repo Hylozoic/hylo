@@ -1,7 +1,10 @@
 /* eslint-disable no-unused-expressions */
 /* global GroupRole, HyloProSubscription, MemberGroupRole, Post, bookshelf */
+import { randomUUID } from 'node:crypto'
+import '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { createComment } from './comment'
+import RedisClient from '../../services/RedisClient'
 import createPost from '../../models/post/createPost'
 import updatePost from '../../models/post/updatePost'
 import { answerLiveRoomKnock, assertCanChatInLiveRoom, checkLiveRoomGuests, endLiveRoom, endLiveRoomPreview, enforceLiveRoomGuestsSafely, forgetLiveRoomStill, groupLiveRooms, guestPolicy, joinLiveRoom, liveRoomForPost, liveRoomOverrides, liveRoomStatus, previewLiveRoom, saveLiveRoomStill, setLiveCountSource, setPresenceSource, updateLiveRoomSettings } from './live_rooms'
@@ -640,8 +643,12 @@ describe('live rooms', () => {
 
     it('has guests knock where the room says so, and gives them no token until a member lets them in', async () => {
       const { room } = await publicRoom({ liveRoomSettings: { knock: true } })
+      // Knocks and answers stay in Redis between runs, while a fresh test database gives out the
+      // same room ids again, so this run waits in an empty room and uses sessions of its own
+      await RedisClient.create().del(`liveroom:${room.id}:knocks`)
+      const run = randomUUID()
       const presence = () => [{ userId: String(member.id), joinedAt: ago(5), leftAt: null }]
-      setPresenceSource(async () => ({ sessionId: `s-${room.id}`, startedAt: ago(30), people: presence() }))
+      setPresenceSource(async () => ({ sessionId: `s-${run}`, startedAt: ago(30), people: presence() }))
       const seen = {}
       const knocking = await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps(seen)).catch(err => err)
       expect(knocking.extensions.code).to.equal('LIVE_ROOM_KNOCKING')
@@ -659,7 +666,7 @@ describe('live rooms', () => {
       expect(await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps(seen))).to.include({ role: 'participant' })
 
       // Let in for this session only: a new session asks again
-      setPresenceSource(async () => ({ sessionId: `s2-${room.id}`, startedAt: ago(1), people: presence() }))
+      setPresenceSource(async () => ({ sessionId: `s2-${run}`, startedAt: ago(1), people: presence() }))
       expect((await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps()).catch(err => err)).extensions.code).to.equal('LIVE_ROOM_KNOCKING')
       await answerLiveRoomKnock({ userId: member.id, roomId: room.id, guestId: outsider.id, admit: false })
       expect((await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps()).catch(err => err)).extensions.code).to.equal('LIVE_ROOM_KNOCK_DENIED')
