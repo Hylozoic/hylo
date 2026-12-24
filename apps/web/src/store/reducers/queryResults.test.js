@@ -490,6 +490,12 @@ describe('matchNewPostToPostsQuery', () => {
     expect(matchNewPostToPostsQuery(post, { ...groupStream, topic: '456' })).toBe(null)
   })
 
+  it('matches custom views, which filter by topic name', () => {
+    expect(matchNewPostToPostsQuery(post, { ...groupStream, types: ['discussion'], topics: ['garden'] })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(post, { ...groupStream, types: ['discussion'], topics: ['webinar'] })).toBe(null)
+    expect(matchNewPostToPostsQuery({ ...post, topics: [] }, { ...groupStream, types: ['discussion'], topics: ['garden'] })).toBe(null)
+  })
+
   it('only matches the groups the post is in, and parent groups that include child posts', () => {
     const inSpace = { ...post, groups: [{ id: '9', slug: 'space', parentId: '5' }] }
     expect(matchNewPostToPostsQuery(post, { ...groupStream, slug: 'other', groupId: '6' })).toBe(null)
@@ -504,8 +510,24 @@ describe('matchNewPostToPostsQuery', () => {
     expect(matchNewPostToPostsQuery(chat, { context: 'groups', slug: 'bar', filter: 'chat', sortBy: 'id', order: 'desc', childPostInclusion: 'no' })).toBe('prepend')
   })
 
-  it('leaves out searches and public streams for non-public posts', () => {
-    expect(matchNewPostToPostsQuery(post, { ...groupStream, search: 'garden' })).toBe(null)
+  it('matches searches as the backend does: title, details or creator name, ignoring case', () => {
+    const found = { ...post, title: 'Spring Planting', details: '<p>Bring <strong>seeds</strong></p>', creator: { id: '7', name: 'Ana Silva' } }
+    expect(matchNewPostToPostsQuery(found, { ...groupStream, search: 'planting' })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(found, { ...groupStream, search: 'SEEDS' })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(found, { ...groupStream, search: 'silva' })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(found, { ...groupStream, search: '  ' })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(found, { ...groupStream, search: 'harvest' })).toBe(null)
+  })
+
+  it('needs both the topic and the search term in custom views that have both', () => {
+    const found = { ...post, title: 'Webinar recording', creator: { id: '7', name: 'Ana' } }
+    const view = { ...groupStream, types: ['discussion'], topics: ['garden'], search: 'webinar' }
+    expect(matchNewPostToPostsQuery(found, view)).toBe('prepend')
+    expect(matchNewPostToPostsQuery({ ...found, title: 'Other' }, view)).toBe(null)
+    expect(matchNewPostToPostsQuery({ ...found, topics: [] }, view)).toBe(null)
+  })
+
+  it('leaves out public streams for non-public posts', () => {
     expect(matchNewPostToPostsQuery(post, { context: 'public' })).toBe(null)
     expect(matchNewPostToPostsQuery({ ...post, isPublic: true }, { context: 'public' })).toBe('prepend')
   })

@@ -151,12 +151,15 @@ export default function GroupViewSettingsModal ({ view, group, onClose }) {
           name: null
         }))
       } else if (view.type === 'custom') {
+        const topics = customForm.topics.map(topic => topic.name)
         await dispatch(updateGroupView({
           id: view.id,
           groupId: group.id,
           name: customForm.name.trim(),
           icon: customForm.icon,
-          topics: customForm.topics.map(topic => topic.name),
+          // A menu copy fetched without topics must not save an empty list over the view's
+          // real topics (#1841); leaving them out keeps what's stored
+          topics: Array.isArray(view.topics) || topics.length > 0 ? topics : undefined,
           settings: {
             ...(view.settings || {}),
             postTypes: customForm.postTypes,
