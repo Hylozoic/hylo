@@ -1,7 +1,5 @@
 /* globals _, ProjectContribution */
 
-import data from '@emoji-mart/data'
-import { init, getEmojiDataFromNative } from 'emoji-mart'
 import { difference, filter, get, omitBy, uniq, uniqBy, isEmpty, intersection, isUndefined, pick } from 'lodash/fp'
 import { DateTime } from 'luxon'
 import format from 'pg-format'
@@ -23,8 +21,7 @@ import { defaultTimezone, wherePostedInGroups } from '../../lib/group/digest2/ut
 import { publishPostUpdate } from '../../lib/postSubscriptionPublisher'
 import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
 import { groupIdsForPost, track as recordActivity } from '../../lib/analytics/track'
-
-init({ data })
+import emojiLabel from '../../lib/emojiLabel'
 
 /** Records a proposal vote after it has been saved. */
 function recordProposalVote (post, userId, vote) {
@@ -809,8 +806,6 @@ module.exports = bookshelf.Model.extend(Object.assign({
       const reactionsSummary = this.get('reactions_summary') || {}
       const reactionCount = reactionsSummary[emojiFull] || 0
 
-      const emojiObject = await getEmojiDataFromNative(emojiFull)
-
       await new Reaction({
         date_reacted: new Date(),
         entity_id: this.id,
@@ -818,7 +813,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
         emoji_base: emojiFull,
         emoji_full: emojiFull,
         entity_type: 'post',
-        emoji_label: emojiObject.shortcodes
+        emoji_label: emojiLabel(emojiFull)
       }).save({}, { transacting: trx })
 
       await this.addFollowers([userId])

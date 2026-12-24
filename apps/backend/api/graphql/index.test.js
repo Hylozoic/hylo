@@ -1325,6 +1325,41 @@ describe('graphql request handler', () => {
     })
   })
 
+  describe('reactOn', () => {
+    // The #1839 report: a public post cross-posted to several groups, by someone else,
+    // where the reactor is a member of only one of them
+    let crossPost
+
+    before(async () => {
+      const author = await factories.user().save()
+      const groups = await Promise.all([1, 2, 3].map(() => factories.group().save()))
+      crossPost = await factories.post({ type: Post.Type.DISCUSSION, user_id: author.id, is_public: true }).save()
+      for (const g of groups) await g.posts().attach(crossPost)
+      await groups[0].addMembers([user.id])
+    })
+
+    const reactOn = async emojiFull => {
+      const { executionResult } = await handler.inject({
+        document: `mutation ($entityId: ID, $data: ReactionInput) {
+          reactOn(entityId: $entityId, data: $data) { id }
+        }`,
+        variables: { entityId: String(crossPost.id), data: { emojiFull, entityType: 'post' } },
+        serverContext: { req, res }
+      })
+      return executionResult
+    }
+
+    it('saves a reaction with any emoji the picker offers, including country flags', async () => {
+      for (const emojiFull of ['🎉', '🇧🇷', '🙂‍↔️']) {
+        const result = await reactOn(emojiFull)
+        expect(result.errors, emojiFull).to.not.be.ok
+        expect(result.data.reactOn).to.deep.equal({ id: String(crossPost.id) })
+      }
+      await crossPost.refresh()
+      expect(crossPost.get('reactions_summary')).to.deep.equal({ '🎉': 1, '🇧🇷': 1, '🙂‍↔️': 1 })
+    })
+  })
+
   describe('search', () => {
     let searchTitle
 
