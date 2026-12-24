@@ -498,7 +498,8 @@ function PostHeader (props) {
                       </span>
                       <span className='flex items-center gap-1.5 mt-0.5 text-xs text-foreground-muted min-w-0' data-testid='live-room-hosted-by'>
                         <span className='shrink-0'>{t('Hosted by')}</span>
-                        <Avatar avatarUrl={creator.avatarUrl} personId={creator.id} url={creatorUrl} className='shrink-0' tiny />
+                        {/* flex, so the picture sits in the middle of the line instead of at its top */}
+                        <Avatar avatarUrl={creator.avatarUrl} personId={creator.id} url={creatorUrl} className='shrink-0 flex' tiny />
                         <Link to={creatorUrl} className='truncate font-semibold text-foreground hover:text-foreground' data-tooltip-content={creator.tagline} data-tooltip-id={`announcement-tt-${id}`}>
                           {creator.name}
                         </Link>
