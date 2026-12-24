@@ -28,6 +28,7 @@ import PostTypeSelect from 'components/PostTypeSelect'
 import LiveRoomOptions from 'components/LiveRoom/LiveRoomOptions'
 import { groupHasLiveRooms } from 'util/liveRooms'
 import useProFeature from 'hooks/useProFeature'
+import useLiveRoomsGroup from 'hooks/useLiveRoomsGroup'
 import ToField from 'components/ToField'
 import MemberSelector from 'components/MemberSelector'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from 'components/ui/select'
@@ -248,10 +249,12 @@ function PostEditorInner ({
   // Restrict create-modal type options to the current view's post types (e.g. request/offer on requests-and-offers)
   // intersected with the current group's acceptedPostTypes when set.
   const allowedPostTypesForView = useAllowedPostTypesForView()
-  const hasLiveRooms = groupHasLiveRooms(currentGroup)
+  // A room posted in a space is the parent group's: its plan decides whether the space has rooms
+  const liveRoomsGroup = useLiveRoomsGroup(currentGroup)
+  const hasLiveRooms = groupHasLiveRooms(liveRoomsGroup)
   // The group's Pro features may not be loaded yet; only a group known to leave live rooms out is refused one
-  const liveRoomsFeature = useProFeature(currentGroup, 'liveAudioVideo')
-  const knownWithoutLiveRooms = !!currentGroup?.proFeatures && !liveRoomsFeature
+  const liveRoomsFeature = useProFeature(liveRoomsGroup, 'liveAudioVideo')
+  const knownWithoutLiveRooms = !!liveRoomsGroup?.proFeatures && !liveRoomsFeature
   const allowedPostTypes = useMemo(() => {
     if (editing) return null
 

@@ -11,6 +11,21 @@ export function groupHasLiveRooms (group) {
   return hasProFeature(group, 'liveAudioVideo')
 }
 
+/** Whether a group is a space: a child group of a parent group, with no Hylo Pro of its own. */
+export const isSpace = group => group?.type === 'space'
+
+/**
+ * The group a group's live rooms belong to, as the server has it: for a space, its parent group,
+ * whose Hylo Pro plan, room settings, stewards and moderators a room posted in the space uses;
+ * otherwise the group itself. `parent` is the space's parent group if it is loaded; until it is,
+ * a space has no rooms to offer (null).
+ */
+export function liveRoomsGroupFor (group, parent) {
+  if (!group) return null
+  if (isSpace(group) && group.parentId) return parent || null
+  return group
+}
+
 /** Whether this post is a live room. */
 export const isLiveRoom = post => post?.type === LIVE_ROOM_POST_TYPE
 
