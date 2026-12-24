@@ -123,6 +123,23 @@ describe('live room transcripts', () => {
     await expect(liveRoomTranscript({ userId: outsider.id, transcriptId: listed.transcripts[0].id })).to.be.rejectedWith(/Only members/)
   })
 
+  it('shows a transcript of a room in a space only to people who can see the room', async () => {
+    await setPlan('pro_plus')
+    const space = await factories.group({ type: 'space', parent_id: group.id }).save()
+    await steward.joinGroup(space)
+    const post = await factories.post({ type: 'live_room', user_id: steward.id, is_public: false }).save()
+    await post.groups().attach(space.id)
+    const [row] = await bookshelf.knex('live_rooms').insert({ group_id: group.id, post_id: post.id, name: 'Space Studio', mode: 'video', provider_meeting_id: 'meeting-t-space' }).returning('id')
+    const [kept] = await bookshelf.knex('live_room_transcripts').insert({ room_id: row.id || row, group_id: group.id, provider_session_id: 'session-space', started_at: new Date(), ended_at: new Date(), lines: JSON.stringify([]), line_count: 0, text: '' }).returning('id')
+    const transcriptId = kept.id || kept
+
+    expect((await list(steward.id, undefined, [])).transcripts.map(found => found.roomName)).to.include('Space Studio')
+    expect(await liveRoomTranscript({ userId: steward.id, transcriptId })).to.include({ roomName: 'Space Studio' })
+    // A member of the parent who is not in the space cannot see the room, so not what was said in it
+    expect((await list(member.id, undefined, [])).transcripts.map(found => found.roomName)).not.to.include('Space Studio')
+    await expect(liveRoomTranscript({ userId: member.id, transcriptId })).to.be.rejectedWith(/Transcript not found/)
+  })
+
   it('keeps, lists and shows nothing while the group\'s plan has no transcriptions, and a steward can still delete', async () => {
     await settings({ captions: true, keepTranscripts: true })
     const { transcripts: [kept] } = await list(steward.id)

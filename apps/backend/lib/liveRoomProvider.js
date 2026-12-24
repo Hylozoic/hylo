@@ -167,11 +167,14 @@ export function isLiveRoomProviderConfigured () {
 
 const kitUrl = path => `${API}/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/realtime/kit/${process.env.CLOUDFLARE_REALTIME_APP_ID}${path}`
 
-// A join token is only needed to get into the room, so it is not left valid for
-// the provider's default of 100 days. Someone already in a room is not put out when it runs out.
-const JOIN_TOKEN_HOURS = 12
+// A join token is only needed to get into the room, and anyone holding it can use it, so it is
+// good for minutes, not the provider's default of 100 days. Someone already in the room is not put
+// out when it runs out, but the SDK reconnects after a dropped connection with the token it joined
+// with, so the browser asks for a new one (joinLiveRoom, with every check made again) once this
+// one is too old to get back in with.
+export const JOIN_TOKEN_MINUTES = 10
 // A viewer's token is for a look that starts now
-const VIEWER_TOKEN_MINUTES = 3
+export const VIEWER_TOKEN_MINUTES = 3
 
 async function request (method, path, body, deps) {
   return (await requestWithPaging(method, path, body, deps)).data
@@ -413,22 +416,23 @@ export async function addProviderViewer ({ meetingId, userId }, deps) {
 }
 
 /**
- * Lets one person into a meeting. Returns { token, participantId }: the token
- * is what their browser joins with. `userId` is recorded with the provider as
+ * Lets one person into a meeting. Returns { token, participantId, expiresAt }: the token
+ * is what their browser joins with, and expiresAt when it stops being good for joining. `userId` is recorded with the provider as
  * the participant's own id, so its webhooks can say who was in the room.
  * `share: false` keeps a video room's participant from sharing their screen until a host allows it,
  * and `speak: false` from speaking.
  */
 export async function addProviderParticipant ({ meetingId, userId, name, picture, role, mode = 'video', captions = false, stage = false, share = true, speak = true }, deps) {
   if (!LIVE_ROOM_ROLES.includes(role) || (role === 'listener') !== (stage && role !== 'host')) throw new Error(`Unknown room role "${role}"`)
+  const expiresAt = new Date(Date.now() + JOIN_TOKEN_MINUTES * 60 * 1000).toISOString()
   const add = () => request('POST', `/meetings/${encodeURIComponent(meetingId)}/participants`, {
     name: String(name || 'Member').slice(0, 80),
     ...(picture ? { picture } : {}),
     preset_name: providerRoleName({ mode, role, captions, stage, share, speak }),
     custom_participant_id: String(userId),
-    token: { expires_on: new Date(Date.now() + JOIN_TOKEN_HOURS * 3600 * 1000).toISOString() }
+    token: { expires_on: expiresAt }
   }, deps)
 
   const participant = await addWithRoles(add, deps)
-  return { token: participant.token, participantId: participant.id }
+  return { token: participant.token, participantId: participant.id, expiresAt }
 }

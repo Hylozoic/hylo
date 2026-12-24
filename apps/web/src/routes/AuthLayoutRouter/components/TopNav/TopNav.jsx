@@ -450,7 +450,7 @@ export default function TopNav ({ currentUser }) {
       {/* Action buttons */}
       <div className='relative z-10 flex items-center gap-1.5 px-2 border-l border-foreground/10'>
         <Popover>
-          <PopoverTrigger>
+          <PopoverTrigger data-testid='top-nav-create'>
             <div className={cn(SYSTEM_ICON_FRAME, 'cursor-pointer transition-all hover:drop-shadow [&>svg]:w-4 [&>svg]:h-4')}>
               <PlusCircle />
             </div>

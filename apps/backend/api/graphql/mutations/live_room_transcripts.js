@@ -1,7 +1,7 @@
 /* global bookshelf, Group, GroupMembership, Responsibility, sails */
 import { GraphQLError } from 'graphql'
 import { getProviderTranscript, isLiveRoomProviderConfigured, listProviderSessions } from '../../../lib/liveRoomProvider'
-import { liveRoomFeatures, liveRoomSettings, requireLiveRoomFeature } from './live_rooms'
+import { liveRoomFeatures, liveRoomSettings, onlyRoomsSeenBy, requireLiveRoomFeature } from './live_rooms'
 
 /**
  * Saved transcripts of live rooms (Hylo Pro).
@@ -35,7 +35,7 @@ const transcriptsQuery = () => bookshelf.knex('live_room_transcripts')
 
 const summaryColumns = [
   'live_room_transcripts.id', 'live_room_transcripts.room_id', 'live_room_transcripts.started_at',
-  'live_room_transcripts.ended_at', 'live_room_transcripts.line_count', 'live_rooms.name as room_name'
+  'live_room_transcripts.ended_at', 'live_room_transcripts.line_count', 'live_rooms.name as room_name', 'live_rooms.post_id as room_post_id'
 ]
 
 const presentSummary = row => ({
@@ -151,7 +151,8 @@ export async function groupLiveRoomTranscripts ({ userId, groupId, search }, dep
   return {
     canManage: await isSteward(userId, group),
     kept: hasTranscripts && settings.keepTranscripts,
-    transcripts: rows.map(row => ({ ...presentSummary(row), snippet: words ? snippetFor(row.lines, words) : null }))
+    // A room in a space is the parent group's, but what was said in it is only for those who can see it
+    transcripts: (await onlyRoomsSeenBy(userId, rows, row => row.room_post_id)).map(row => ({ ...presentSummary(row), snippet: words ? snippetFor(row.lines, words) : null }))
   }
 }
 
@@ -162,6 +163,7 @@ export async function liveRoomTranscript ({ userId, transcriptId }) {
     : null
   if (!row) throw new GraphQLError('Transcript not found')
   const group = await requireMember(userId, row.group_id)
+  if ((await onlyRoomsSeenBy(userId, [row], found => found.room_post_id)).length === 0) throw new GraphQLError('Transcript not found')
   await requireLiveRoomFeature(group, 'transcriptions')
   return { ...presentSummary(row), canManage: await isSteward(userId, group), lines: Array.isArray(row.lines) ? row.lines : [] }
 }

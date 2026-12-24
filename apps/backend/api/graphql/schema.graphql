@@ -4151,9 +4151,9 @@ type Mutation {
   # A member's invitation only pre-approves joining an Open group.
   # Set acceptAgreements to true if user has accepted agreements during join flow.
   joinGroup(groupId: ID, questionAnswers: [QuestionAnswerInput], accessCode: String, invitationToken: String, acceptAgreements: Boolean): Membership
-  # Returns { room, authToken, role, me, micOnJoin, cameraPrompt, canShareScreen, screenShare, askToSpeak, canSpeak,
-  # chat, canChat, … }: authToken is
-  # for this person's browser to join the room with.
+  # Returns { room, authToken, authTokenExpiresAt, role, me, micOnJoin, cameraPrompt, canShareScreen, screenShare,
+  # askToSpeak, canSpeak, chat, canChat, … }: authToken is for this person's browser to join the room with,
+  # and is good for joining until authTokenExpiresAt (a few minutes).
   joinLiveRoom(roomId: ID!): JSON
   # Reactivate a prior membership using still-valid purchased/granted access
   rejoinGroup(groupId: ID!): Membership

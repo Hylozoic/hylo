@@ -33,6 +33,7 @@ import { groupUrl } from '@hylo/navigation'
 import { DESIGNED_VIEWS, hasFeature } from 'config/featureFlags'
 import { sanitizeURL } from 'util/url'
 import { groupHasLiveRooms } from 'util/liveRooms'
+import useLiveRoomsGroup from 'hooks/useLiveRoomsGroup'
 
 /** Common views that can only appear once. Hidden from Add View when already in the menu. */
 const COMMON_VIEW_TYPES = [
@@ -124,13 +125,15 @@ export default function AddGroupViewDialog ({ group, groupViews, acceptedPostTyp
   }, [typesInMenu])
 
   // Tasks (the kanban board) is offered even where the group doesn't take tasks yet: adding
-  // the view makes it accept them (createGroupView on the server, CREATE_GROUP_VIEW here)
+  // the view makes it accept them (createGroupView on the server, CREATE_GROUP_VIEW here).
+  // A space's rooms come with its parent group's plan
+  const hasLiveRooms = groupHasLiveRooms(useLiveRoomsGroup(group))
   const commonViewTypes = useMemo(
     () => COMMON_VIEW_TYPES.filter(type => (
       (type === 'tasks' || viewAcceptedByPostTypes(type, acceptedPostTypes)) && !isTypeInMenu(type) &&
-      (type !== 'live-rooms' || groupHasLiveRooms(group))
+      (type !== 'live-rooms' || hasLiveRooms)
     )),
-    [acceptedPostTypes, isTypeInMenu, group]
+    [acceptedPostTypes, isTypeInMenu, hasLiveRooms]
   )
 
   const customViewTypes = CUSTOM_VIEW_TYPES

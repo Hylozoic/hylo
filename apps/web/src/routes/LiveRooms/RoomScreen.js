@@ -37,6 +37,18 @@ const HOSTED_BY_AVATAR_SIZE = 14
 // The side panel's colour, opaque so the toggle's tab and the strip it juts from read as one piece
 const PANEL_BG = 'bg-[color-mix(in_srgb,hsl(var(--card))_40%,hsl(var(--background)))]'
 const KNOCK_RETRY_SECONDS = 5
+// The token a room is joined with is good for a few minutes (the server's JOIN_TOKEN_MINUTES, sent
+// as authTokenExpiresAt). After a dropped connection the SDK tries to get back in with the token it
+// joined with, which only works while that is still good; after that, the way back in is a new join,
+// through every check the server makes. The SDK has no way to hand it a new token mid-call.
+const TOKEN_MINUTES = 10
+const TOKEN_MARGIN_SECONDS = 30
+// A new join after a dropped connection is tried by itself this many times, a few seconds apart,
+// before the person is asked to rejoin
+const AUTO_REJOIN_TRIES = 3
+const AUTO_REJOIN_SECONDS = 3
+// A join that has lasted this long counts as having got back in, and the tries start over
+const REJOIN_SETTLED_SECONDS = 60
 
 // Re-renders when anything about the meeting changes. The meeting object is
 // the state: components read from it directly on each render.
@@ -526,7 +538,7 @@ function LayoutPicker ({ value, onChange }) {
   )
 }
 
-function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, stillKept, takesStill, canRecord, cameraPrompt, canShareScreen, screenShare, askToSpeak, canSpeak, canChat: canChatHere = true, chatMode = 'on', guarded, member, onGuestWarning, onLeave, compact, expanded, onToggleExpand, chat }) {
+function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, stillKept, takesStill, canRecord, cameraPrompt, canShareScreen, screenShare, askToSpeak, canSpeak, canChat: canChatHere = true, chatMode = 'on', guarded, member, onGuestWarning, onLeave, compact, expanded, onToggleExpand, chat, reconnecting }) {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   useMeetingUpdates(meeting)
@@ -809,6 +821,11 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
 
   return (
     <div className='relative flex flex-col md:flex-row h-full min-h-0 bg-background text-foreground' data-testid='live-room' data-layout={isAudioRoom ? 'audio' : layout}>
+      {reconnecting && (
+        <div className='absolute top-3 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 h-8 px-3 rounded-full bg-neutral-900/85 text-white text-xs font-semibold shadow-lg' role='status' data-testid='room-reconnecting'>
+          <span className='w-2 h-2 rounded-full bg-amber-400 animate-pulse' />{t('Reconnecting…')}
+        </div>
+      )}
       <div className='flex-1 min-w-0 min-h-0 flex flex-col'>
         <div className='flex items-center gap-3 px-4 py-3 border-b border-foreground/10'>
           {/* In its post, the post's header above already names the room and its host */}
@@ -1283,25 +1300,67 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
   const guestWarned = useRef(false)
   // A guest knocking: asked again every few seconds, showing the waiting screen meanwhile
   const knocking = useRef(false)
+  // Until when this join's token can still get back into the room after a dropped connection
+  const tokenGoodUntil = useRef(0)
+  // How many new joins have been tried in a row by themselves, after a dropped connection
+  const rejoining = useRef(0)
+  // The connection dropped and the SDK is getting back in with the token it has
+  const [reconnecting, setReconnecting] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     let retry = null
+    let stale = null
+    let settled = null
     let client = null
     const leaveQuietly = () => { if (client) client.leave().catch(() => {}) }
+    // A new join, with a new token from the server: by itself a few times, then the person is asked
+    const rejoin = () => {
+      if (cancelled) return
+      clearTimeout(stale)
+      setReconnecting(false)
+      if (rejoining.current >= AUTO_REJOIN_TRIES) {
+        rejoining.current = 0
+        leaveQuietly()
+        setMeeting(null)
+        setStatus({ state: 'left', reason: 'disconnected' })
+        return
+      }
+      rejoining.current++
+      // Leaving the old connection is left to this effect's cleanup
+      setAttempt(count => count + 1)
+    }
     const onRoomLeft = ({ state }) => {
       if (cancelled) return
+      if (state === 'disconnected' && Date.now() < tokenGoodUntil.current) {
+        // The SDK gets back in by itself while its token is good; once that runs out, a new join
+        setReconnecting(true)
+        clearTimeout(stale)
+        stale = setTimeout(rejoin, tokenGoodUntil.current - Date.now())
+        return
+      }
+      // A token too old to get back in with, or the SDK gave up: join again with a new one
+      if (state === 'disconnected' || state === 'failed') return rejoin()
       setMeeting(null)
       setStatus({ state: 'left', reason: state === 'kicked' && guestWarned.current ? 'guests' : state })
     }
-    if (!knocking.current) setStatus({ state: 'joining' })
+    const onReconnected = () => {
+      if (cancelled) return
+      clearTimeout(stale)
+      setReconnecting(false)
+    }
+    const onRoomJoined = ({ reconnected } = {}) => { if (reconnected) onReconnected() }
+    const onSocket = ({ state } = {}) => { if (state === 'connected') onReconnected() }
+    if (!knocking.current) setStatus({ state: 'joining', again: rejoining.current > 0 })
     setMeeting(null)
+    setReconnecting(false)
 
     ;(async () => {
       const response = await dispatch(joinLiveRoom(roomId))
       const joined = response?.payload?.data?.joinLiveRoom
       if (cancelled) return
       if (response?.error || !joined) throw Object.assign(new Error(response?.payload?.message || t('You could not join this room.')), { extensions: response?.payload?.extensions })
+      tokenGoodUntil.current = (Date.parse(joined.authTokenExpiresAt) || Date.now() + TOKEN_MINUTES * 60 * 1000) - TOKEN_MARGIN_SECONDS * 1000
 
       // The SDK is large, so it is fetched only when someone opens a room
       const { default: RealtimeKitClient } = await import('@cloudflare/realtimekit')
@@ -1314,6 +1373,9 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
       await client.join()
       if (cancelled) return leaveQuietly()
       client.self.on('roomLeft', onRoomLeft)
+      client.self.on('roomJoined', onRoomJoined)
+      client.meta?.on?.('socketConnectionUpdate', onSocket)
+      settled = setTimeout(() => { rejoining.current = 0 }, REJOIN_SETTLED_SECONDS * 1000)
       setRoom(joined.room)
       setCaptionsAvailable(!!joined.captions)
       setCanRecord(!!joined.canRecord)
@@ -1328,6 +1390,14 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
       if (cancelled) return
       leaveQuietly()
       const code = err?.extensions?.code
+      // Joining again after a dropped connection: the network may not be back yet, so it is tried again
+      // in a few seconds, unless the server said why this person cannot come in
+      if (rejoining.current > 0 && !code && rejoining.current < AUTO_REJOIN_TRIES) {
+        rejoining.current++
+        retry = setTimeout(() => setAttempt(count => count + 1), AUTO_REJOIN_SECONDS * 1000)
+        return
+      }
+      rejoining.current = 0
       // A guest who knocks waits, and asks again in a few seconds, until a member lets them in
       if (code === 'LIVE_ROOM_KNOCKING') {
         knocking.current = true
@@ -1352,7 +1422,13 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
     return () => {
       cancelled = true
       clearTimeout(retry)
-      if (client) client.self.removeListener('roomLeft', onRoomLeft)
+      clearTimeout(stale)
+      clearTimeout(settled)
+      if (client) {
+        client.self.removeListener('roomLeft', onRoomLeft)
+        client.self.removeListener('roomJoined', onRoomJoined)
+        client.meta?.removeListener?.('socketConnectionUpdate', onSocket)
+      }
       leaveQuietly()
     }
   }, [dispatch, roomId, attempt, t])
@@ -1368,7 +1444,7 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
     if (onLeft) onLeft(reason)
   }, [meeting, onLeft])
 
-  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} role={role} host={host} {...joinedWith} onGuestWarning={warned => { guestWarned.current = warned }} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} stillKept={still.kept} takesStill={still.takes} canRecord={canRecord} onLeave={leave} compact={compact} expanded={expanded} onToggleExpand={onToggleExpand} chat={chat} />
+  if (status.state === 'joined' && meeting && room) return <Room meeting={meeting} room={room} role={role} host={host} {...joinedWith} onGuestWarning={warned => { guestWarned.current = warned }} captionsAvailable={captionsAvailable} transcriptKept={transcriptKept} stillKept={still.kept} takesStill={still.takes} canRecord={canRecord} onLeave={leave} compact={compact} expanded={expanded} onToggleExpand={onToggleExpand} chat={chat} reconnecting={reconnecting} />
 
   const leftMessage = {
     kicked: t('You were removed from the room.'),
@@ -1399,7 +1475,7 @@ export default function RoomScreen ({ roomId, host, onLeft, compact, expanded, o
   return (
     <div className='h-full grid place-items-center p-6 text-center' data-testid='live-room-status'>
       {status.state === 'joining'
-        ? <div><Loading /><p className='m-0 mt-3 text-sm text-foreground/70'>{t('Joining the room…')}</p></div>
+        ? <div><Loading /><p className='m-0 mt-3 text-sm text-foreground/70' data-testid='live-room-joining'>{status.again ? t('Reconnecting…') : t('Joining the room…')}</p></div>
         : (
           <div>
             <p className='m-0 text-sm font-bold text-foreground' role={status.state === 'error' ? 'alert' : undefined}>

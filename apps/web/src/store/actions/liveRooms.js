@@ -240,7 +240,8 @@ export function saveLiveRoomStill (roomId, image) {
 
 /**
  * Asks to be let into a room.
- * payload.data.joinLiveRoom: { room, authToken, role, me }. The token is used once, to join, and is not kept.
+ * payload.data.joinLiveRoom: { room, authToken, authTokenExpiresAt, role, me }. The token is used to join,
+ * and is good for a few minutes (authTokenExpiresAt): after that, a dropped connection is a new join.
  */
 export function joinLiveRoom (roomId) {
   return {
