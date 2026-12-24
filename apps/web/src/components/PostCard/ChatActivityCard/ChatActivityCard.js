@@ -33,7 +33,8 @@ export function chatUrlForActivityPost (post, parentSlug) {
 /** Compact All Activity card summarizing an hour of chat in a group or space. */
 export default function ChatActivityCard ({
   className,
-  post
+  post,
+  viewMode
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -58,10 +59,16 @@ export default function ChatActivityCard ({
 
   if (messages.length === 0) return null
 
+  const isListView = viewMode === 'list'
+
   return (
     <div
       className={cn(
-        'group rounded-xl bg-card/50 dark:bg-card/100 hover:bg-card/100 border-2 border-card/30 hover:border-foreground/50 shadow-xl hover:shadow-2xl transition-all duration-400 p-3 mb-4 cursor-pointer',
+        'group cursor-pointer',
+        {
+          'bg-card hover:scale-102 transition-all shadow-sm hover:shadow-lg hover:shadow-foreground/10 border-2 border-transparent hover:border-foreground/50 rounded-md px-4 py-3 border-b-2 border-b-background': isListView,
+          'rounded-xl bg-card/50 dark:bg-card/100 hover:bg-card/100 border-2 border-card/30 hover:border-foreground/50 shadow-xl hover:shadow-2xl transition-all duration-400 p-3 mb-4': !isListView
+        },
         className
       )}
       data-testid='chat-activity-card'
@@ -108,16 +115,18 @@ export default function ChatActivityCard ({
           </div>
         )}
       </div>
-      <div className='flex justify-end mt-1'>
-        <Link
-          to={chatUrl}
-          className='text-selected text-sm font-semibold flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity'
-          onClick={(e) => e.stopPropagation()}
-        >
-          {t('View activity')}
-          <ChevronRight className='w-4 h-4' />
-        </Link>
-      </div>
+      {!isListView && (
+        <div className='flex justify-end mt-1'>
+          <Link
+            to={chatUrl}
+            className='text-selected text-sm font-semibold flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity'
+            onClick={(e) => e.stopPropagation()}
+          >
+            {t('View activity')}
+            <ChevronRight className='w-4 h-4' />
+          </Link>
+        </div>
+      )}
       {exactTimestamp && (
         <Tooltip
           delay={550}

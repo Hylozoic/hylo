@@ -30,6 +30,28 @@ it('renders chat activity header, timestamp, messages, and a link to the group c
   expect(openLink).toHaveAttribute('href', '/groups/buy-nothing/chat?postId=9')
 })
 
+it('uses list-row styling in list view', () => {
+  const post = {
+    id: 'notice-1',
+    type: 'chat_activity',
+    createdTimestamp: '2h ago',
+    groups: [{ id: '1', name: 'Buy Nothing', slug: 'buy-nothing', type: null }],
+    noticePosts: [
+      { id: '9', details: '<p>Claimed! Heading over this afternoon</p>', creator: { id: '2', name: 'Tran' } }
+    ]
+  }
+
+  render(<ChatActivityCard post={post} viewMode='list' />)
+
+  const card = screen.getByTestId('chat-activity-card')
+  expect(card.className).toMatch(/border-b-2/)
+  expect(card.className).toMatch(/rounded-md/)
+  expect(card.className).not.toMatch(/rounded-xl/)
+  expect(card.className).not.toMatch(/shadow-xl/)
+  expect(card.className).not.toMatch(/mb-4/)
+  expect(screen.queryByRole('link', { name: /View activity/ })).not.toBeInTheDocument()
+})
+
 it('renders nothing when the card has no chats left', () => {
   const post = {
     id: 'notice-1',

@@ -1011,6 +1011,7 @@ function CollectionPostsGrid ({
     const card = (
       <ViewComponent
         className={cn(viewMode === 'cards' && 'max-[425px]:mx-[5px] max-[425px]:mb-2.5')}
+        viewMode={viewMode}
         routeParams={routeParams}
         post={post}
         group={group}
