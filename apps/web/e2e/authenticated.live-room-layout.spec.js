@@ -125,7 +125,7 @@ export default class RealtimeKitClient {
       id: 'self',
       userId: 'u-self',
       name: 'E2E Steward',
-      picture: null,
+      picture: config.selfPicture || null,
       videoEnabled: !!config.selfVideo,
       audioEnabled: !!defaults.audio,
       screenShareEnabled: false,
@@ -220,12 +220,15 @@ async function expectFullScreenOnTop (page) {
   await expect(modal).toHaveAttribute('aria-label', ROOM_NAME)
   const viewport = page.viewportSize()
   expect(await modal.boundingBox()).toMatchObject({ x: 0, y: 0, width: viewport.width, height: viewport.height })
-  const onTop = await page.evaluate(({ width, height }) => {
-    const modal = document.querySelector('[data-testid=live-room-fullscreen]')
-    return [[width / 2, height / 2], [2, 2], [width - 3, 2], [2, height - 3], [width - 3, height - 3]]
-      .map(([x, y]) => ({ x, y, inside: !!modal?.contains(document.elementFromPoint(x, y)), what: document.elementFromPoint(x, y)?.className?.toString().slice(0, 60) }))
-  }, viewport)
-  expect(onTop.filter(point => !point.inside)).toEqual([])
+  // Asked again for a moment, while the room settles into the modal after the click
+  await expect(async () => {
+    const onTop = await page.evaluate(({ width, height }) => {
+      const modal = document.querySelector('[data-testid=live-room-fullscreen]')
+      return [[width / 2, height / 2], [2, 2], [width - 3, 2], [2, height - 3], [width - 3, height - 3]]
+        .map(([x, y]) => ({ x, y, inside: !!modal?.contains(document.elementFromPoint(x, y)), what: document.elementFromPoint(x, y)?.className?.toString().slice(0, 60) }))
+    }, viewport)
+    expect(onTop.filter(point => !point.inside)).toEqual([])
+  }).toPass({ timeout: 3000 })
 }
 
 // Whether something opened from inside full screen is drawn above it, at its own centre
@@ -296,11 +299,17 @@ test.describe('a live room, laid out', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await fakeTheRoom(page, { room: { sharer: 'p3', asksToShare: ['p4'] } })
     const room = await openRoom(page)
-    await expect(room.getByTestId('room-hosted-by')).toContainText('Hosted by')
+    // In its post, the post's header names the room and its host; the room's own header only counts who is here
+    await expect(room.getByTestId('room-count')).toContainText('here')
+    await expect(room.getByTestId('room-title')).toHaveCount(0)
+    await expect(room.getByTestId('room-hosted-by')).toHaveCount(0)
 
     await room.getByTestId('room-expand').click()
     const expanded = page.getByTestId('live-room-expanded')
     await expect(expanded).toBeVisible()
+    // Full screen has no post header, so the room's own says what it is and who hosts it
+    await expect(room.getByTestId('room-title')).toHaveText(ROOM_NAME)
+    await expect(room.getByTestId('room-hosted-by')).toContainText('Hosted by')
     // It fills the window: nothing of the navigation or group menu is left beside it
     const box = await expanded.boundingBox()
     expect(box).toMatchObject({ x: 0, y: 0, width: 1440, height: 900 })
@@ -343,7 +352,13 @@ test.describe('a live room, laid out', () => {
     // going full screen and back: moved, never drawn again
     await room.evaluate(element => { element.dataset.e2eMark = 'kept' })
     await room.getByTestId('room-screen-share').locator('video').evaluate(video => { video.dataset.e2eMark = 'kept' })
+    // The room's name and host are said once, by the post's header
+    await expect(dialog.getByTestId('live-room-post-title')).toHaveText(ROOM_NAME)
+    await expect(dialog.getByTestId('live-room-hosted-by')).toHaveCount(1)
+    await expect(room.getByTestId('room-title')).toHaveCount(0)
+    await expect(room.getByTestId('room-hosted-by')).toHaveCount(0)
     await page.screenshot({ path: `${SHOTS}/pr-1835-r3-dialog-before.png` })
+    await dialog.screenshot({ path: `${SHOTS}/pr-1835-r5-dialog-room.png` })
     const bodyOverflow = await page.evaluate(() => document.body.style.overflow)
 
     await room.getByTestId('room-expand').click()
@@ -522,7 +537,7 @@ test.describe('a live room, laid out', () => {
     await expect(room.locator('[data-testid=room-tile][data-main=true]')).toContainText('Glen Tanaka')
 
     await room.getByTestId('room-panel-toggle').click()
-    await expect(room.getByTestId('room-side-panel')).toHaveCount(0)
+    await expect(room.getByTestId('room-side-panel')).toBeHidden()
     await page.screenshot({ path: `${SHOTS}/pr-1835-room-sidebar-panel-closed.png` })
 
     await room.getByTestId('room-layout').click()
@@ -536,6 +551,123 @@ test.describe('a live room, laid out', () => {
     await page.reload()
     room = await openRoom(page)
     await expect(room).toHaveAttribute('data-layout', 'spotlight')
+  })
+
+  test('the chat and people toggle is a tab on the side panel\'s edge, which slides open and shut and leaves a strip', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await fakeTheRoom(page, { room: {} })
+    const room = await openRoom(page)
+    // Not in the room's post, where there is no side panel
+    await expect(room.getByTestId('room-panel-toggle')).toHaveCount(0)
+    await room.getByTestId('room-expand').click()
+    await expect(page.getByTestId('live-room-expanded')).toBeVisible()
+
+    const toggle = room.getByTestId('room-panel-toggle')
+    const strip = room.getByTestId('room-panel-strip')
+    const panel = room.getByTestId('room-side-panel')
+    const expand = room.getByTestId('room-expand')
+    // Apart from the header's buttons
+    expect(await toggle.evaluate(el => el.parentElement.contains(document.querySelector('[data-testid=live-room-expanded] [data-testid=room-layout]')) && el.parentElement !== document.querySelector('[data-testid=live-room-expanded] [data-testid=room-expand]').parentElement)).toBe(true)
+    // Level with them, and joined to the panel's edge
+    const level = async () => {
+      const [t, e, s] = await Promise.all([toggle.boundingBox(), expand.boundingBox(), strip.boundingBox()])
+      expect(Math.abs((t.y + t.height / 2) - (e.y + e.height / 2))).toBeLessThanOrEqual(1)
+      expect(Math.abs((t.x + t.width) - (s.x + 1))).toBeLessThanOrEqual(1)
+      expect(t.x).toBeGreaterThan(e.x + e.width)
+      return { t, s }
+    }
+    await expect(panel).toBeVisible()
+    await expect.poll(async () => (await strip.boundingBox()).width).toBe(320)
+    await level()
+    // The tab is the strip's colour
+    const colours = await Promise.all([toggle, strip].map(locator => locator.evaluate(el => getComputedStyle(el).backgroundColor)))
+    expect(colours[0]).toBe(colours[1])
+    const corner = async () => {
+      const { t } = await level()
+      return { x: Math.max(0, t.x - 260), y: 0, width: 1440 - Math.max(0, t.x - 260), height: 260 }
+    }
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r5-panel-open.png` })
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r5-panel-open-tab.png`, clip: await corner() })
+
+    // Part way through sliding shut, with the browser's animations slowed down to catch it
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Animation.enable')
+    await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.05 })
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await expect.poll(async () => (await strip.boundingBox()).width).toBeLessThan(260)
+    const midway = (await strip.boundingBox()).width
+    expect(midway).toBeGreaterThan(12)
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r5-panel-sliding.png` })
+    await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 })
+    // Closed: a narrow strip stays along the edge, with the tab jutting from it
+    await expect.poll(async () => (await strip.boundingBox()).width).toBe(12)
+    await expect(panel).toBeHidden()
+    await expect(strip).toBeVisible()
+    await level()
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r5-panel-closed.png` })
+    await page.screenshot({ path: `${SHOTS}/pr-1835-r5-panel-closed-tab.png`, clip: await corner() })
+
+    await toggle.click()
+    await expect.poll(async () => (await strip.boundingBox()).width).toBe(320)
+    await expect(panel).toBeVisible()
+    await level()
+  })
+
+  test('where motion is reduced, the side panel opens and shuts without sliding', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await fakeTheRoom(page, { room: {} })
+    const room = await openRoom(page)
+    await room.getByTestId('room-expand').click()
+    await room.getByTestId('room-panel-toggle').click()
+    expect((await room.getByTestId('room-panel-strip').boundingBox()).width).toBe(12)
+    await expect(room.getByTestId('room-side-panel')).toBeHidden()
+  })
+
+  test('a camera-off tile crops its picture the way the post\'s own avatar does', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await ensurePost(page)
+    // A tall picture, sky above and the face in the middle: cropped from the top, only sky would show
+    const picture = 'https://e2e-avatar.test/tall-face.svg'
+    await page.route(picture, route => route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="320"><rect width="200" height="320" fill="#8ec5ff"/><rect y="200" width="200" height="120" fill="#3f7d3a"/><circle cx="100" cy="160" r="60" fill="#e0a77a"/><circle cx="80" cy="150" r="7" fill="#222"/><circle cx="120" cy="150" r="7" fill="#222"/><path d="M75 185 Q100 205 125 185" stroke="#222" stroke-width="5" fill="none"/></svg>'
+    }))
+    const creatorId = sql(`SELECT user_id FROM posts WHERE id = ${postId}`)
+    const before = sql(`SELECT COALESCE(avatar_url, '') FROM users WHERE id = ${creatorId}`)
+    sql(`UPDATE users SET avatar_url = '${picture}' WHERE id = ${creatorId}`)
+    try {
+      await fakeTheRoom(page, { room: { people: 0, selfPicture: picture } })
+      const room = await openRoom(page)
+      const tilePicture = room.getByTestId('room-tile').filter({ hasText: 'You' }).locator('[role=img]')
+      const headerPicture = page.getByTestId('live-room-hosted-by').first().locator('[role=img]')
+      await expect(tilePicture).toBeVisible(uiTimeout)
+      const crop = locator => locator.evaluate(el => {
+        const style = getComputedStyle(el)
+        return { image: style.backgroundImage, size: style.backgroundSize, position: style.backgroundPosition, round: style.borderRadius }
+      })
+      const [tile, header] = await Promise.all([crop(tilePicture), crop(headerPicture)])
+      expect(tile.image).toContain('tall-face.svg')
+      expect(tile).toEqual(header)
+      expect(tile).toMatchObject({ size: 'cover', position: '50% 50%' })
+      // Both "Hosted by" pictures, in the post header and full screen, sit in the middle of their line
+      const centred = locator => locator.evaluate(el => {
+        const line = el.closest('[data-testid$=hosted-by]').getBoundingClientRect()
+        const box = el.getBoundingClientRect()
+        return { size: Math.round(box.width), offset: Math.abs((box.top + box.height / 2) - (line.top + line.height / 2)) }
+      })
+      const postLine = await centred(headerPicture)
+      expect(postLine.offset).toBeLessThanOrEqual(1)
+      await page.screenshot({ path: `${SHOTS}/pr-1835-r5-avatar-tile.png` })
+      await room.getByTestId('room-expand').click()
+      const roomLine = await centred(room.getByTestId('room-hosted-by').locator('[role=img]'))
+      expect(roomLine.offset).toBeLessThanOrEqual(1)
+      expect(roomLine.size).toBe(postLine.size)
+      await page.screenshot({ path: `${SHOTS}/pr-1835-r5-avatar-room-hosted-by.png`, clip: { x: 0, y: 0, width: 520, height: 80 } })
+    } finally {
+      sql(`UPDATE users SET avatar_url = ${before ? `'${before}'` : 'NULL'} WHERE id = ${creatorId}`)
+    }
   })
 
   test('on a phone, the main view is the speaker or a shared screen, and chat and people open over it', async ({ page }) => {
