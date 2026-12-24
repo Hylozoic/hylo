@@ -3719,5 +3719,7 @@
   "Your notification settings could not be saved. Please try again.": "Your notification settings could not be saved. Please try again.",
   "You can't start a conversation with {{names}}. You can message people in your groups, and people you've messaged or who have messaged you.": "You can't start a conversation with {{names}}. You can message people in your groups, and people you've messaged or who have messaged you.",
   "You can't start a conversation with some of these people. You can message people in your groups, and people you've messaged or who have messaged you.": "You can't start a conversation with some of these people. You can message people in your groups, and people you've messaged or who have messaged you.",
-  "Your message could not be sent. Please try again.": "Your message could not be sent. Please try again."
+  "Your message could not be sent. Please try again.": "Your message could not be sent. Please try again.",
+  "Underline": "Underline",
+  "Strikethrough": "Strikethrough"
 }
