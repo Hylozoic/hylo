@@ -1,7 +1,5 @@
 /* eslint-disable import/first */
 process.env.NODE_ENV = 'test'
-process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || 'sk_test_fake_key_for_testing_purposes'
-process.env.STRIPE_API_KEY = process.env.STRIPE_API_KEY || 'sk_test_fake_api_key_for_testing_purposes'
 
 import nock from 'nock'
 import './core'
