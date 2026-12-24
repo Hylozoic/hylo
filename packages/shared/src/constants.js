@@ -73,3 +73,8 @@ export const WebViewMessageTypes = {
     SET_PROPS: 'SET_PROPS'
   }
 }
+
+// Profile text limits, shared by the web forms and backend validation.
+// Both DB columns (users.tagline, skills.name) are varchar(255).
+export const TAGLINE_MAX_LENGTH = 120
+export const SKILL_MAX_LENGTH = 60
