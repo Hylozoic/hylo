@@ -451,11 +451,11 @@ function Member ({
               ))}
             </div>
           )}
-          {tagline && <div className='text-sm text-foreground/70 leading-relaxed'>{tagline}</div>}
+          {tagline && <div className='text-sm text-foreground/70 leading-relaxed break-words'>{tagline}</div>}
           {skills.length > 0 && (
             <div ref={skillsClamp.containerRef} className='flex flex-wrap gap-1.5 mt-3'>
               {skills.map(skill => (
-                <span key={skill} className='px-2.5 py-0.5 rounded-full text-xs bg-foreground/5 border border-foreground/15 text-foreground/70'>{skill}</span>
+                <span key={skill} title={skill} className='max-w-full truncate px-2.5 py-0.5 rounded-full text-xs bg-foreground/5 border border-foreground/15 text-foreground/70'>{skill}</span>
               ))}
               {!skillsExpanded && (
                 <button

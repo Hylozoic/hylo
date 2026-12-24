@@ -1084,6 +1084,11 @@ function validateUserAttributes (attrs, { existingUser, transacting } = {}) {
     if (invalidReason) return Promise.reject(new GraphQLError(invalidReason))
   }
 
+  if (has(attrs, 'tagline')) {
+    const invalidReason = Validators.validateUser.tagline(attrs.tagline)
+    if (invalidReason) return Promise.reject(new GraphQLError(invalidReason))
+  }
+
   // for an existing user, the email field can be omitted.
   if (existingUser && !has(attrs, 'email')) return Promise.resolve()
   const oldEmail = existingUser ? existingUser.get('email') : null
