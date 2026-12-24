@@ -232,3 +232,12 @@ input[type="number"] {
 .fsp-modal {
   z-index: 1200;
 }
+
+// A live room in full screen is a modal of its own over the page (useFullScreenModal). A post
+// opened in a dialog over a view (PostDialog) is drawn above the page, so it is hidden while the
+// room is full screen: by this rule rather than on the elements, so a dialog drawn again meanwhile
+// stays hidden too.
+body[data-live-room-fullscreen] .PostDialog-Overlay,
+body[data-live-room-fullscreen] .PostDialog-Content {
+  visibility: hidden !important;
+}

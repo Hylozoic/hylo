@@ -11,6 +11,7 @@ import { partitionImageUrls } from '../../../lib/uploader/rehostRemoteMedia'
 import { EVENT_TYPES } from '../../../lib/analytics/trackActivity'
 import { groupIdsForPost, track } from '../../../lib/analytics/track'
 import { assertCanEditPost } from './postEditPermissions'
+import { saveLiveRoomForPost } from '../../graphql/mutations/live_rooms'
 
 export default function updatePost (userId, id, params) {
   if (!id) throw new GraphQLError('updatePost called with no ID')
@@ -28,6 +29,7 @@ export default function updatePost (userId, id, params) {
           Post.Type.CHAT,
           Post.Type.DISCUSSION,
           Post.Type.EVENT,
+          Post.Type.LIVE_ROOM,
           Post.Type.OFFER,
           Post.Type.PROJECT,
           Post.Type.PROPOSAL,
@@ -95,6 +97,7 @@ export function afterUpdatingPost (post, opts) {
       updateFollowers(post, transacting)
     ]))
     .then(() => post.isEvent() && Queue.classMethod('Post', 'processEventUpdated', { postId: post.id, eventInviteeIds, userId, eventChanges }))
+    .then(() => saveLiveRoomForPost(post, params, { transacting, userId }))
     .then(() => post.get('type') === 'project' && memberIds && post.setProjectMembers(memberIds, { transacting }))
     .then(() => post.get('type') === 'proposal' && proposalOptions && post.updateProposalOptions({ options: proposalOptions, userId, opts: { transacting } }))
     .then(() => Post.afterRelatedMutation(post.id, { changeContext: 'edit' }))

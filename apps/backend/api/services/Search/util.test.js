@@ -62,28 +62,28 @@ describe('filterAndSortPosts', () => {
   it('includes basic types without notices when filter is blank', () => {
     filterAndSortPosts({}, query)
     expectEqualQuery(relation, `select * from "posts"
-      where "posts"."type" in ('discussion', 'request', 'offer', 'project', 'proposal', 'event', 'resource')
+      where "posts"."type" in ('discussion', 'request', 'offer', 'project', 'proposal', 'event', 'live_room', 'resource')
       order by "posts"."updated_at" desc`)
   })
 
   it('includes notice types when filter is all+notices', () => {
     filterAndSortPosts({ type: 'all+notices' }, query)
     expectEqualQuery(relation, `select * from "posts"
-      where "posts"."type" in ('discussion', 'request', 'offer', 'project', 'proposal', 'event', 'resource', 'chat_activity')
+      where "posts"."type" in ('discussion', 'request', 'offer', 'project', 'proposal', 'event', 'live_room', 'resource', 'chat_activity')
       order by "posts"."updated_at" desc`)
   })
 
   it('does not let an empty types array override all+notices', () => {
     filterAndSortPosts({ type: 'all+notices', types: [] }, query)
     expectEqualQuery(relation, `select * from "posts"
-      where "posts"."type" in ('discussion', 'request', 'offer', 'project', 'proposal', 'event', 'resource', 'chat_activity')
+      where "posts"."type" in ('discussion', 'request', 'offer', 'project', 'proposal', 'event', 'live_room', 'resource', 'chat_activity')
       order by "posts"."updated_at" desc`)
   })
 
   it('does not let a stream-only types array override all+notices', () => {
     filterAndSortPosts({ type: 'all+notices', types: ['discussion', 'request'] }, query)
     expectEqualQuery(relation, `select * from "posts"
-      where "posts"."type" in ('discussion', 'request', 'offer', 'project', 'proposal', 'event', 'resource', 'chat_activity')
+      where "posts"."type" in ('discussion', 'request', 'offer', 'project', 'proposal', 'event', 'live_room', 'resource', 'chat_activity')
       order by "posts"."updated_at" desc`)
   })
 
@@ -105,7 +105,7 @@ describe('filterAndSortPosts', () => {
     filterAndSortPosts({ search: 'alice' }, query)
     expectEqualQuery(relation, `select * from "posts"
       left join "users" as "post_creators" on "posts"."user_id" = "post_creators"."id"
-      where "posts"."type" in ('discussion', 'request', 'offer', 'project', 'proposal', 'event', 'resource')
+      where "posts"."type" in ('discussion', 'request', 'offer', 'project', 'proposal', 'event', 'live_room', 'resource')
       and (posts.name ilike '%alice%' or posts.description ilike '%alice%' or post_creators.name ilike '%alice%')
       order by "posts"."updated_at" desc`)
   })

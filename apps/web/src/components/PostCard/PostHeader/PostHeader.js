@@ -1,6 +1,6 @@
 import { createSelector } from 'reselect'
 import { debounce, filter, isFunction } from 'lodash'
-import { Check, Play, CircleDashed, BookmarkCheck, Bookmark, Bell, BellOff, Pencil, Link2, Flag, Copy, Pin, PinOff, Trash2, Library, LibraryBig } from 'lucide-react'
+import { Check, Play, CircleDashed, Video, BookmarkCheck, Bookmark, Bell, BellOff, Pencil, Link2, Flag, Copy, Pin, PinOff, Trash2, Library, LibraryBig } from 'lucide-react'
 import { DateTime } from 'luxon'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import ReactDOM from 'react-dom'
@@ -108,6 +108,7 @@ function PostHeader (props) {
     proposalOutcome,
     proposalStatus,
     type,
+    title,
     id,
     endTime,
     startTime,
@@ -434,17 +435,44 @@ function PostHeader (props) {
     return null
   }
 
+  // A live room is known by its name, so that leads, with whoever made it as its host underneath
+  const isLiveRoomPost = type === 'live_room' && !!title
+
   return (
     <div className={cn('PostHeader relative !bg-transparent', { 'mb-0 px-2': constrained }, className)}>
       <div className='w-full rounded-t-lg'>
         <div className='flex justify-start items-center p-2'>
-          <Avatar avatarUrl={creator.avatarUrl} personId={creator.id} url={creatorUrl} className={cn('mr-3', { 'mr-2': constrained })} medium />
+          {isLiveRoomPost
+            ? (
+              <span className={cn('grid place-items-center w-10 h-10 rounded-lg bg-selected/20 text-selected shrink-0 mr-3', { 'mr-2': constrained })} aria-hidden='true'>
+                <Video className='w-5 h-5' />
+              </span>
+              )
+            : <Avatar avatarUrl={creator.avatarUrl} personId={creator.id} url={creatorUrl} className={cn('mr-3', { 'mr-2': constrained })} medium />}
           <div className='flex flex-wrap justify-between flex-1 text-foreground truncate xs:truncate-none overflow-hidden xs:overflow-visible mr-2 xs:max-w-auto'>
             <Highlight {...highlightProps}>
               <div className='flex flex-col min-w-0'>
-                <Link to={creatorUrl} className={cn('flex whitespace-nowrap items-center text-card-foreground font-bold font-md text-base leading-tight', { 'text-sm': constrained })} data-tooltip-content={creator.tagline} data-tooltip-id={`announcement-tt-${id}`}>
-                  {creator.name}
-                </Link>
+                {isLiveRoomPost
+                  ? (
+                    <>
+                      <span className={cn('text-card-foreground font-bold text-lg leading-tight truncate', { 'text-base': constrained })} data-testid='live-room-post-title'>
+                        {title}
+                      </span>
+                      <span className='flex items-center gap-1.5 mt-0.5 text-xs text-foreground-muted min-w-0' data-testid='live-room-hosted-by'>
+                        <span className='shrink-0'>{t('Hosted by')}</span>
+                        {/* flex, so the picture sits in the middle of the line instead of at its top */}
+                        <Avatar avatarUrl={creator.avatarUrl} personId={creator.id} url={creatorUrl} className='shrink-0 flex' tiny />
+                        <Link to={creatorUrl} className='truncate font-semibold text-foreground hover:text-foreground' data-tooltip-content={creator.tagline} data-tooltip-id={`announcement-tt-${id}`}>
+                          {creator.name}
+                        </Link>
+                      </span>
+                    </>
+                    )
+                  : (
+                    <Link to={creatorUrl} className={cn('flex whitespace-nowrap items-center text-card-foreground font-bold font-md text-base leading-tight', { 'text-sm': constrained })} data-tooltip-content={creator.tagline} data-tooltip-id={`announcement-tt-${id}`}>
+                      {creator.name}
+                    </Link>
+                    )}
                 {/* Where a child post lives, under the author — replaces the tab that floated above the card */}
                 {childGroupLabel && (
                   <span className='text-xs text-foreground-muted truncate leading-tight'>{childGroupLabel}</span>

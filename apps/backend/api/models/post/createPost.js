@@ -10,10 +10,12 @@ import {
   postCountsTowardChatUnread
 } from '@hylo/shared'
 import { trackPostCreated } from '../../../lib/analytics/track'
+import { assertCanCreateLiveRoomPost, saveLiveRoomForPost } from '../../graphql/mutations/live_rooms'
 
 export default async function createPost (userId, params) {
   await assertCanCreateSilentPost(userId, params)
   await assertGroupsAcceptPostType(params.group_ids, params.type)
+  await assertCanCreateLiveRoomPost(userId, params)
   const { hosted: hostedImageUrls, remote: remoteImageUrls } = partitionImageUrls(params.imageUrls)
   return setupPostAttrs(userId, merge(Post.newPostAttrs(), params), true)
     .then(attrs => bookshelf.transaction(transacting =>
@@ -21,7 +23,8 @@ export default async function createPost (userId, params) {
         .tap(post => afterCreatingPost(post, merge(
           pick(params, 'localId', 'group_ids', 'imageUrl', 'videoUrl', 'docs', 'topicNames', 'memberIds', 'eventInviteeIds', 'fileUrls', 'fundingRoundId', 'announcement', 'location', 'location_id', 'proposalOptions', 'trackId', 'viewId', 'markAsReadTopicName', 'skip_link_preview', 'silent'),
           { imageUrls: hostedImageUrls, children: params.requests, transacting }
-        ))))
+        )))
+        .tap(post => saveLiveRoomForPost(post, params, { transacting })))
       .then(function (inserts) {
         inserts.setLocalId(params.localId)
         return inserts

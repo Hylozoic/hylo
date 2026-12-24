@@ -11,6 +11,7 @@ export const CHAT_VISIBLE_POST_TYPES = [
   'project',
   'proposal',
   'event',
+  'live_room',
   'resource'
 ]
 
@@ -18,6 +19,7 @@ export const CHAT_VISIBLE_POST_TYPES = [
 export const TYPED_BADGE_VIEW_TYPES = [
   'discussions',
   'events',
+  'live-rooms',
   'projects',
   'proposals',
   'resources',
@@ -29,6 +31,7 @@ export const PINNABLE_VIEW_TYPES = [
   'all',
   'discussions',
   'events',
+  'live-rooms',
   'requests-and-offers',
   'resources',
   'proposals',
@@ -65,6 +68,8 @@ export const NO_BADGE_VIEW_TYPES = [
 export const POST_TYPE_TO_TYPED_VIEW = {
   discussion: 'discussions',
   event: 'events',
+  // Hylo Pro: an audio or video room. A group that accepts every type still needs Pro to make one.
+  live_room: 'live-rooms',
   offer: 'requests-and-offers',
   request: 'requests-and-offers',
   resource: 'resources',

@@ -60,17 +60,17 @@ describe('Search', function () {
 
     it('includes stream post types without notices by default', () => {
       const query = Search.forPosts({ groups: 9 }).query().toString()
-      expect(query).to.contain('"posts"."type" in (\'discussion\', \'request\', \'offer\', \'project\', \'proposal\', \'event\', \'resource\')')
+      expect(query).to.contain('"posts"."type" in (\'discussion\', \'request\', \'offer\', \'project\', \'proposal\', \'event\', \'live_room\', \'resource\')')
     })
 
     it('includes stream post types without notices when type is "all"', () => {
       const query = Search.forPosts({ groups: 9, type: 'all' }).query().toString()
-      expect(query).to.contain('"posts"."type" in (\'discussion\', \'request\', \'offer\', \'project\', \'proposal\', \'event\', \'resource\')')
+      expect(query).to.contain('"posts"."type" in (\'discussion\', \'request\', \'offer\', \'project\', \'proposal\', \'event\', \'live_room\', \'resource\')')
     })
 
     it('includes stream post types and notices when type is "all+notices"', () => {
       const query = Search.forPosts({ groups: 9, type: 'all+notices' }).query().toString()
-      expect(query).to.contain('"posts"."type" in (\'discussion\', \'request\', \'offer\', \'project\', \'proposal\', \'event\', \'resource\', \'chat_activity\')')
+      expect(query).to.contain('"posts"."type" in (\'discussion\', \'request\', \'offer\', \'project\', \'proposal\', \'event\', \'live_room\', \'resource\', \'chat_activity\')')
     })
 
     it('keeps Axolotl notice posts in multi-group streams', () => {

@@ -64,6 +64,8 @@ export function groupViewUrl (groupSlug, view) {
       return groupUrl(groupSlug, 'chat')
     case 'events':
       return groupUrl(groupSlug, 'events')
+    case 'live-rooms':
+      return groupUrl(groupSlug, 'live-rooms')
     case 'map':
       return groupUrl(groupSlug, 'map')
     case 'members':

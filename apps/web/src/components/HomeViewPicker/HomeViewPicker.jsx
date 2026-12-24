@@ -9,6 +9,7 @@ import { CUSTOM_HOME_VIEW } from 'store/models/GroupView'
 const VIEW_TYPE_DESCRIPTIONS = {
   discussions: 'All your discussions in one place',
   events: 'Everything your group has coming up',
+  'live-rooms': 'Audio and video rooms to drop into',
   'requests-and-offers': 'What people need, and what they can offer',
   resources: 'The resources your group has gathered',
   proposals: 'Decisions your group is making together',

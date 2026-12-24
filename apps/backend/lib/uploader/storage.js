@@ -201,6 +201,39 @@ export function writeStringToS3 (content, key, options = {}) {
   })
 }
 
+const requireStorageEnv = () => ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_S3_BUCKET'].forEach(envKey => {
+  if (!process.env[envKey]) throw new Error(`missing process.env.${envKey}`)
+})
+
+/**
+ * Stores a stream as a private file: unlike everything else here it cannot be
+ * read by its address, only through a link made by signedPrivateUrl. For
+ * files that are for a group's members only, such as room recordings.
+ * Resolves to { key }.
+ */
+export function uploadPrivateStream (key, stream, { contentType = 'application/octet-stream' } = {}) {
+  requireStorageEnv()
+  const s3 = new aws.S3()
+  return new Promise((resolve, reject) => {
+    s3.upload({ Bucket: process.env.AWS_S3_BUCKET, Key: key, Body: stream, ACL: 'private', ContentType: contentType }, err => {
+      if (err) return reject(err)
+      resolve({ key })
+    })
+  })
+}
+
+/** A link to a private file that works for `seconds`, for someone the caller has already checked may have it. */
+export function signedPrivateUrl (key, { seconds = 3600, filename } = {}) {
+  requireStorageEnv()
+  const s3 = new aws.S3({ signatureVersion: 'v4' })
+  return s3.getSignedUrlPromise('getObject', {
+    Bucket: process.env.AWS_S3_BUCKET,
+    Key: key,
+    Expires: seconds,
+    ...(filename ? { ResponseContentDisposition: `inline; filename="${sanitize(filename)}"` } : {})
+  })
+}
+
 // Delete a single file from S3 by key (path)
 export function deleteFromS3 (key) {
   ;[

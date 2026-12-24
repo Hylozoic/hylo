@@ -44,6 +44,7 @@ export function getPostTypeIcon (type) {
     project: 'Project',
     proposal: 'Proposal',
     event: 'Calendar',
+    live_room: 'Calendar',
     post: 'Post',
     discussion: 'Chat'
   }
@@ -109,6 +110,8 @@ Post.fields = {
   isFollowing: attr(), // Whether the current user follows this post
   isPublic: attr(),
   linkPreviewFeatured: attr(),
+  // A live room post's room: { id, mode, speakers, status, liveCount, endedAt }
+  liveRoom: attr(),
   location: attr(),
   meetingLink: attr(),
   // Plain data, not a relation: the flag badge tooltip reads reasons off it
@@ -188,6 +191,14 @@ export const POST_TYPES = {
     map: true,
     label: 'Event',
     description: 'Invite people to your event'
+  },
+  // Hylo Pro. Offered only where util/liveRooms groupHasLiveRooms says so.
+  live_room: {
+    primaryColor: [254, 72, 80, 255], // the event colour
+    backgroundColor: 'rgba(254, 72, 80, .2)',
+    map: false,
+    label: 'Live room',
+    description: 'Open an audio or video room'
   },
   offer: {
     primaryColor: [0, 199, 157, 255], // $color-caribbean-green

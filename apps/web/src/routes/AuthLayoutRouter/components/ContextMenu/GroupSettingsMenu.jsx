@@ -14,6 +14,7 @@ import MenuLink from './MenuLink'
 import { setConfirmBeforeClose } from 'routes/FullPageModal/FullPageModal.store'
 import hasResponsibilityForGroup from 'store/selectors/hasResponsibilityForGroup'
 import { isHyloProEnabled } from 'config/featureFlags'
+import { hasProFeature } from 'hooks/useProFeature'
 import getMe from 'store/selectors/getMe'
 import { RESP_ADD_MEMBERS, RESP_ADMINISTRATION } from 'store/constants'
 import { GROUP_TYPES } from 'store/models/Group'
@@ -32,6 +33,8 @@ export default function GroupSettingsMenu ({ group, groupSlug, isOneColumn = fal
   const canAddMembers = useSelector(state => hasResponsibilityForGroup(state, { responsibility: RESP_ADD_MEMBERS, groupId: group?.id }))
   const isSpace = group?.type === GROUP_TYPES.space || !!group?.parentId
   const hyloProEnabled = isHyloProEnabled(useSelector(getMe))
+  // Offered wherever Hylo Pro is, and always to a group that has live rooms
+  const offerLiveRooms = hyloProEnabled || hasProFeature(group, 'liveAudioVideo')
 
   // XXX: hacky way to track the view we were at before opening the settings menu. also see locationHistory.js
   const previousLocation = useSelector(state => get('locationHistory.currentLocation', state))
@@ -67,10 +70,11 @@ export default function GroupSettingsMenu ({ group, groupSlug, isOneColumn = fal
     canAdminister && { title: 'Export Data', url: 'settings/export' },
     canAdminister && { title: 'Appearance & Layout', url: 'settings/appearance' },
     canAdminister && { title: 'Paid Content', url: 'settings/paid-content' },
+    canAdminister && !isSpace && offerLiveRooms && { title: 'Live rooms', url: 'settings/rooms' },
     canAdminister && !isSpace && hyloProEnabled && { title: 'Usage', url: 'settings/usage' },
     canAdminister && !isSpace && hyloProEnabled && { title: 'Billing', url: 'settings/billing' },
     canAdminister && { title: 'Delete', url: 'settings/delete' }
-  ].filter(Boolean), [canAdminister, canAddMembers, isSpace, hyloProEnabled])
+  ].filter(Boolean), [canAdminister, canAddMembers, isSpace, hyloProEnabled, offerLiveRooms])
 
   return (
     <div

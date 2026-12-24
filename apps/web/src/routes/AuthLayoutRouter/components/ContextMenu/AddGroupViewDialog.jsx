@@ -29,6 +29,8 @@ import {
 import { viewAcceptedByPostTypes } from 'store/models/GroupView'
 import { cn } from 'util/index'
 import { sanitizeURL } from 'util/url'
+import { groupHasLiveRooms } from 'util/liveRooms'
+import useLiveRoomsGroup from 'hooks/useLiveRoomsGroup'
 
 /** Common views that can only appear once. Hidden from Add View when already in the menu. */
 const COMMON_VIEW_TYPES = [
@@ -39,6 +41,7 @@ const COMMON_VIEW_TYPES = [
   'welcome',
   'discussions',
   'events',
+  'live-rooms',
   'requests-and-offers',
   'resources',
   'proposals',
@@ -118,11 +121,14 @@ export default function AddGroupViewDialog ({ group, groupViews, acceptedPostTyp
     return SINGLETON_VIEW_TYPES.has(type) && typesInMenu.has(type)
   }, [typesInMenu])
 
+  // A space's rooms come with its parent group's plan
+  const hasLiveRooms = groupHasLiveRooms(useLiveRoomsGroup(group))
   const commonViewTypes = useMemo(
     () => COMMON_VIEW_TYPES.filter(type => (
-      viewAcceptedByPostTypes(type, acceptedPostTypes) && !isTypeInMenu(type)
+      viewAcceptedByPostTypes(type, acceptedPostTypes) && !isTypeInMenu(type) &&
+      (type !== 'live-rooms' || hasLiveRooms)
     )),
-    [acceptedPostTypes, isTypeInMenu]
+    [acceptedPostTypes, isTypeInMenu, hasLiveRooms]
   )
 
   const customViewTypes = CUSTOM_VIEW_TYPES

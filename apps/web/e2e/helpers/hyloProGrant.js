@@ -18,8 +18,9 @@ export function revokeHyloPro (note) {
   sql(`DELETE FROM hylo_pro_subscriptions WHERE note = ${quote(note)}`)
 }
 
-export function grantHyloPro (groupSlug, note) {
+// tier: 'pro' (the default), 'pro_plus' or 'custom', for a spec that needs a feature from a higher tier
+export function grantHyloPro (groupSlug, note, { tier = 'pro' } = {}) {
   revokeHyloPro(note)
-  sql(`INSERT INTO hylo_pro_subscriptions (group_id, source, status, note, created_at, updated_at)
-    SELECT id, 'manual', 'active', ${quote(note)}, now(), now() FROM groups WHERE slug = ${quote(groupSlug)}`)
+  sql(`INSERT INTO hylo_pro_subscriptions (group_id, source, status, tier, note, created_at, updated_at)
+    SELECT id, 'manual', 'active', ${quote(tier)}, ${quote(note)}, now(), now() FROM groups WHERE slug = ${quote(groupSlug)}`)
 }

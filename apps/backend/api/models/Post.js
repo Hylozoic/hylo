@@ -902,6 +902,8 @@ module.exports = bookshelf.Model.extend(Object.assign({
     CHAT_ACTIVITY: 'chat_activity',
     DISCUSSION: 'discussion',
     EVENT: 'event',
+    // An audio or video room people come into; its room is in the live_rooms table
+    LIVE_ROOM: 'live_room',
     OFFER: 'offer',
     PROJECT: 'project',
     PROPOSAL: 'proposal',
@@ -1135,8 +1137,12 @@ module.exports = bookshelf.Model.extend(Object.assign({
         Track.removePost(postId, trx),
         Post.where('id', postId).query().update({ active: false, deactivated_at: new Date() }).transacting(trx),
         Queue.classMethod('Post', 'decrementNewPostCountForDeletedPost', { postId }, 0),
-        Queue.classMethod('Post', 'upsertChatActivityNotice', { postId })
+        Queue.classMethod('Post', 'upsertChatActivityNotice', { postId }),
+        Queue.classMethod('Post', 'deleteLiveRoomStill', { postId }, 0)
       )),
+
+  // Background task: a deleted live room post takes the kept picture of its room with it
+  deleteLiveRoomStill: ({ postId }) => require('../graphql/mutations/live_rooms').forgetLiveRoomStill(postId),
 
   // Background task to decrement new_post_count when a post is deleted
   decrementNewPostCountForDeletedPost: async ({ postId }) => {

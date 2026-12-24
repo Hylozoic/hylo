@@ -11,7 +11,7 @@ import { uniq } from 'lodash'
  */
 
 /** Post types whose co-editing toggle is offered. Chats are quick messages; actions and submissions have their own flows. */
-export const GROUP_ADMIN_EDITABLE_TYPES = ['discussion', 'event', 'offer', 'project', 'proposal', 'request', 'resource']
+export const GROUP_ADMIN_EDITABLE_TYPES = ['discussion', 'event', 'live_room', 'offer', 'project', 'proposal', 'request', 'resource']
 
 /** The group a group or space belongs to: a space's parent group, otherwise the group itself. */
 export function rootGroupId (group) {
