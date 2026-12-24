@@ -269,6 +269,53 @@ test.describe('unknown path', () => {
   })
 })
 
+test.describe('cookie banner (#1798)', () => {
+  /** Snapshots for the PR when E2E_SCREENSHOT_DIR is set */
+  async function shot (page, testInfo, name) {
+    if (!process.env.E2E_SCREENSHOT_DIR) return
+    await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/issue-1798-${name}-${testInfo.project.name}.png` })
+  }
+
+  test.beforeEach(async ({ context }) => {
+    // beforeEach above pre-accepts consent; this block needs the banner
+    await context.clearCookies({ name: 'hylo_cookie_consent' })
+  })
+
+  test('starts with both switches off and explains each separately', async ({ page }, testInfo) => {
+    await page.goto('/login', { waitUntil: 'domcontentloaded' })
+    await waitPastRootSessionLoading(page)
+    const analytics = page.getByTestId('cookie-consent-analytics-switch')
+    const support = page.getByTestId('cookie-consent-support-switch')
+    await expect(analytics).toBeVisible(uiTimeout)
+    await expect(analytics).toHaveAttribute('aria-checked', 'false')
+    await expect(support).toHaveAttribute('aria-checked', 'false')
+    await expect(page.getByTestId('cookie-consent-save')).toHaveText('Accept analytics')
+    await shot(page, testInfo, 'default')
+
+    await page.getByTestId('cookie-consent-analytics-info').click()
+    await expect(page.getByTestId('cookie-consent-analytics-text')).toBeVisible()
+    await expect(page.getByTestId('cookie-consent-support-text')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Click here' })).toHaveAttribute('href', 'https://hylo.com/privacy')
+    await shot(page, testInfo, 'analytics-info')
+
+    await page.getByTestId('cookie-consent-support-info').click()
+    await expect(page.getByTestId('cookie-consent-support-text')).toBeVisible()
+    await expect(page.getByTestId('cookie-consent-analytics-text')).toHaveCount(0)
+    await shot(page, testInfo, 'support-info')
+  })
+
+  test('Accept analytics stores analytics on and support off', async ({ page, context }) => {
+    await page.goto('/login', { waitUntil: 'domcontentloaded' })
+    await waitPastRootSessionLoading(page)
+    await page.getByTestId('cookie-consent-save').click(uiTimeout)
+    await expect(page.getByTestId('cookie-consent-save')).toHaveCount(0)
+    const consent = (await context.cookies()).find(c => c.name === 'hylo_cookie_consent')
+    const saved = JSON.parse(decodeURIComponent(consent.value))
+    expect(saved.analytics).toBe(true)
+    expect(saved.support).toBe(false)
+  })
+})
+
 test.describe('email password login (cold storage)', () => {
   test('seeded user can sign in and reach auth shell', async ({ page }) => {
     await page.goto('/login', { waitUntil: 'domcontentloaded' })

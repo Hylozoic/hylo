@@ -4473,5 +4473,9 @@
   "You were not let in this time.": "Vous n’avez pas été admis cette fois.",
   "{{name}} wants to join": "{{name}} veut entrer",
   "Underline": "Souligné",
-  "Strikethrough": "Barré"
+  "Strikethrough": "Barré",
+  "About analytics cookies": "À propos des cookies d'analyse",
+  "About support cookies": "À propos des cookies d'assistance",
+  "Accept analytics": "Accepter l'analyse",
+  "cookieConsentAnalyticsInfo": "Aidez-nous à améliorer les services que nous vous proposons en acceptant nos outils d'analyse. <1>Cliquez ici</1> pour voir quelles données sont collectées et comment elles sont utilisées."
 }

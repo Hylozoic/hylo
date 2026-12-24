@@ -4469,5 +4469,9 @@
   "You were not let in this time.": "You were not let in this time.",
   "{{name}} wants to join": "{{name}} wants to join",
   "Underline": "Underline",
-  "Strikethrough": "Strikethrough"
+  "Strikethrough": "Strikethrough",
+  "About analytics cookies": "About analytics cookies",
+  "About support cookies": "About support cookies",
+  "Accept analytics": "Accept analytics",
+  "cookieConsentAnalyticsInfo": "Please help us improve the services we provide to you by opting in to our analytics. <1>Click here</1> to see what data is collected and how it's used."
 }
