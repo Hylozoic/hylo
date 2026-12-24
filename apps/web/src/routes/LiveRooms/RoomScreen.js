@@ -4,6 +4,7 @@ import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { ArrowDownToLine, Camera, Captions, Check, Circle, Columns2, GalleryHorizontal, Hand, LayoutGrid, Maximize2, Mic, MicOff, Minimize2, MonitorUp, MonitorX, PanelRightClose, PanelRightOpen, PhoneOff, Sparkles, Users, Video, VideoOff, Volume2, X } from 'lucide-react'
 import Loading from 'components/Loading'
+import RoundImage from 'components/RoundImage'
 import { answerLiveRoomKnock, endLiveRoom, joinLiveRoom, startLiveRoomRecording, stopLiveRoomRecording } from 'store/actions/liveRooms'
 import { cn } from 'util/index'
 import useAloneTimeout from './useAloneTimeout'
@@ -31,6 +32,10 @@ import { micOnWhenJoining, pickMainPerson, resolveRoomLayout, saveMicOn, savedRo
  */
 
 const MAX_TILES = 11
+// The same size as the avatar in a post's own "Hosted by" (Avatar tiny)
+const HOSTED_BY_AVATAR_SIZE = 14
+// The side panel's colour, opaque so the toggle's tab and the strip it juts from read as one piece
+const PANEL_BG = 'bg-[color-mix(in_srgb,hsl(var(--card))_40%,hsl(var(--background)))]'
 const KNOCK_RETRY_SECONDS = 5
 
 // Re-renders when anything about the meeting changes. The meeting object is
@@ -46,14 +51,20 @@ function useMeetingUpdates (meeting) {
   }, [meeting])
 }
 
+// A picture is drawn the way Hylo's other avatars are (RoundImage): covering the circle from its
+// centre, whatever its shape. Without one, the person's initials.
 function Avatar ({ name, picture, size = 56, ring, onDark }) {
+  const ringClasses = ring && 'ring-2 ring-selected ring-offset-2 ring-offset-background'
+  if (picture) {
+    return <RoundImage url={picture} size={size} className={cn('shrink-0 min-w-0 p-0', ringClasses)} />
+  }
   const initials = (name || '?').split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()
   return (
     <span
-      className={cn('inline-grid place-items-center rounded-full font-bold overflow-hidden shrink-0', onDark ? 'bg-neutral-700 text-white' : 'bg-foreground/15 text-foreground', ring && 'ring-2 ring-selected ring-offset-2 ring-offset-background')}
+      className={cn('inline-grid place-items-center rounded-full font-bold overflow-hidden shrink-0', onDark ? 'bg-neutral-700 text-white' : 'bg-foreground/15 text-foreground', ringClasses)}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
     >
-      {picture ? <img src={picture} alt='' className='w-full h-full object-cover' /> : initials}
+      {initials}
     </span>
   )
 }
@@ -774,28 +785,51 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
   const listeners = everyone.filter(person => !speaks(person))
   const askedIds = new Set(stage.requests.map(request => request.peerId))
   const wantsToSpeak = person => hasStage ? (person === self ? stage.asked : askedIds.has(person.id)) : handUp(person)
-  const sidePanel = !compact && panelOpen
+  // On a phone the side panel is a sheet that opens over the room. Beside the room it is a column
+  // that slides open and closed, leaving a narrow strip of its colour along the edge while closed.
+  const sidePanel = !compact && (panelOpen || !narrow)
+  const panelLabel = panelOpen ? t('Hide chat and people') : t('Show chat and people')
+  const PanelIcon = panelOpen ? PanelRightClose : PanelRightOpen
+  const panelToggle = (
+    <button
+      type='button'
+      onClick={() => setPanelOpen(open => !open)}
+      aria-label={panelLabel}
+      title={panelLabel}
+      aria-pressed={panelOpen}
+      className={narrow
+        ? 'grid place-items-center w-7 h-7 rounded-md border border-foreground/20 bg-card text-foreground/75 hover:text-foreground shrink-0'
+        // Square, rounded on the left, reaching over the panel's border (1px past the header's padding) to join it
+        : cn('relative z-10 grid place-items-center w-10 h-10 -mr-[17px] shrink-0 rounded-l-xl border-y border-l border-foreground/10 text-foreground/75 hover:text-foreground', PANEL_BG)}
+      data-testid='room-panel-toggle'
+    >
+      <PanelIcon className={narrow ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+    </button>
+  )
 
   return (
     <div className='relative flex flex-col md:flex-row h-full min-h-0 bg-background text-foreground' data-testid='live-room' data-layout={isAudioRoom ? 'audio' : layout}>
       <div className='flex-1 min-w-0 min-h-0 flex flex-col'>
         <div className='flex items-center gap-3 px-4 py-3 border-b border-foreground/10'>
-          <span className='hidden xs:grid place-items-center w-9 h-9 rounded-lg bg-selected/20 text-selected shrink-0'>
-            {isAudioRoom ? <Volume2 className='w-5 h-5' /> : <Video className='w-5 h-5' />}
-          </span>
+          {/* In its post, the post's header above already names the room and its host */}
+          {!compact && (
+            <span className='hidden xs:grid place-items-center w-9 h-9 rounded-lg bg-selected/20 text-selected shrink-0'>
+              {isAudioRoom ? <Volume2 className='w-5 h-5' /> : <Video className='w-5 h-5' />}
+            </span>
+          )}
           <div className='min-w-0'>
-            <h1 className='m-0 text-base font-bold truncate' data-testid='room-title'>{room.name}</h1>
-            <p className='m-0 flex items-center gap-1 text-xs text-foreground/60 min-w-0'>
-              <span className='shrink-0'>{t('{{count}} here', { count: total })}</span>
-              {host?.name && (
-                <span className='inline-flex items-center gap-1 min-w-0' data-testid='room-hosted-by'>
+            {!compact && <h1 className='m-0 text-base font-bold truncate' data-testid='room-title'>{room.name}</h1>}
+            <div className={cn('flex items-center gap-1 text-foreground/60 min-w-0', compact ? 'text-sm font-semibold' : 'text-xs')}>
+              <span className='shrink-0' data-testid='room-count'>{t('{{count}} here', { count: total })}</span>
+              {!compact && host?.name && (
+                <span className='inline-flex items-center gap-1.5 min-w-0' data-testid='room-hosted-by'>
                   <span aria-hidden='true'>·</span>
                   <span className='shrink-0'>{t('Hosted by')}</span>
-                  <Avatar name={host.name} picture={host.avatarUrl} size={16} />
+                  <Avatar name={host.name} picture={host.avatarUrl} size={HOSTED_BY_AVATAR_SIZE} />
                   <span className='truncate font-semibold text-foreground/75'>{host.name}</span>
                 </span>
               )}
-            </p>
+            </div>
           </div>
           <span className='flex-1' />
           {isRecording && (
@@ -824,19 +858,7 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
               </button>
             )}
             {!isAudioRoom && <LayoutPicker value={layoutChoice} onChange={pickLayout} />}
-            {!compact && (
-              <button
-                type='button'
-                onClick={() => setPanelOpen(open => !open)}
-                aria-label={panelOpen ? t('Hide chat and people') : t('Show chat and people')}
-                title={panelOpen ? t('Hide chat and people') : t('Show chat and people')}
-                aria-pressed={panelOpen}
-                className='grid place-items-center w-7 h-7 rounded-md border border-foreground/20 bg-card text-foreground/75 hover:text-foreground'
-                data-testid='room-panel-toggle'
-              >
-                {panelOpen ? <PanelRightClose className='w-3.5 h-3.5' /> : <PanelRightOpen className='w-3.5 h-3.5' />}
-              </button>
-            )}
+            {!compact && narrow && panelToggle}
             {onToggleExpand && (
               <button
                 type='button'
@@ -850,6 +872,8 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
               </button>
             )}
           </span>
+          {/* Beside the room, the toggle is a tab jutting from the side panel's edge (or the strip left of it) */}
+          {!compact && !narrow && panelToggle}
         </div>
 
         {guestCheck.secondsLeft !== null && (
@@ -1135,88 +1159,97 @@ function Room ({ meeting, room, role, host, captionsAvailable, transcriptKept, s
 
       {sidePanel && (
         <div
-          className={cn(
-            'flex flex-col min-h-0 bg-card',
-            // A column beside the room, or on a phone a sheet over the lower part of it
-            'max-md:absolute max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:h-[65%] max-md:rounded-t-2xl max-md:border-t-2 max-md:border-foreground/20 max-md:shadow-2xl',
-            'md:w-80 md:shrink-0 md:border-l md:border-foreground/10 md:bg-card/40'
-          )}
-          data-testid='room-side-panel'
+          className={narrow
+            ? 'absolute inset-x-0 bottom-0 z-30 h-[65%] overflow-hidden rounded-t-2xl border-t-2 border-foreground/20 bg-card shadow-2xl'
+            : cn('relative shrink-0 overflow-hidden border-l border-foreground/10 transition-[width] duration-300 ease-out motion-reduce:transition-none', PANEL_BG, panelOpen ? 'w-80' : 'w-3')}
+          data-testid='room-panel-strip'
+          data-open={panelOpen}
         >
-          <div className='flex gap-1 p-2 border-b border-foreground/10'>
-            {[...(captionsAvailable ? [['transcript', t('Transcript')]] : []), ['chat', t('Chat')], ['people', t('People')]].map(([id, label]) => (
+          {/* Its contents keep their width and move with the panel's edge, so they slide in and out.
+              Closed, they are hidden once the panel has slid shut. */}
+          <div
+            className={cn(
+              'flex flex-col h-full min-h-0',
+              !narrow && 'absolute inset-y-0 left-0 w-80 transition-[visibility] duration-300 motion-reduce:transition-none',
+              !narrow && !panelOpen && 'invisible'
+            )}
+            data-testid='room-side-panel'
+          >
+            <div className='flex gap-1 p-2 border-b border-foreground/10'>
+              {[...(captionsAvailable ? [['transcript', t('Transcript')]] : []), ['chat', t('Chat')], ['people', t('People')]].map(([id, label]) => (
+                <button
+                  key={id}
+                  type='button'
+                  onClick={() => setPanel(id)}
+                  aria-pressed={panel === id}
+                  className={cn('flex-1 h-8 rounded-md text-xs font-bold', panel === id ? 'bg-foreground/15 text-foreground' : 'text-foreground/60')}
+                  data-testid={`room-panel-${id}`}
+                >
+                  {label}
+                  {id === 'people' && ` (${total})`}
+                </button>
+              ))}
               <button
-                key={id}
                 type='button'
-                onClick={() => setPanel(id)}
-                aria-pressed={panel === id}
-                className={cn('flex-1 h-8 rounded-md text-xs font-bold', panel === id ? 'bg-foreground/15 text-foreground' : 'text-foreground/60')}
-                data-testid={`room-panel-${id}`}
+                onClick={() => setPanelOpen(false)}
+                aria-label={t('Hide chat and people')}
+                className='md:hidden grid place-items-center w-8 h-8 rounded-md text-foreground/70'
               >
-                {label}
-                {id === 'people' && ` (${total})`}
-              </button>
-            ))}
-            <button
-              type='button'
-              onClick={() => setPanelOpen(false)}
-              aria-label={t('Hide chat and people')}
-              className='md:hidden grid place-items-center w-8 h-8 rounded-md text-foreground/70'
-            >
-              <X className='w-4 h-4' />
-            </button>
-          </div>
-          <div ref={listRef} className={cn('flex-1 min-h-0', panel === 'chat' && chat ? 'overflow-hidden' : 'overflow-y-auto p-3')}>
-            {panel === 'transcript' && (transcriptLines.length > 0
-              ? transcriptLines.map(line => (
-                <div key={line.id} className='mb-3' data-testid='room-transcript-line'>
-                  <p className='m-0 text-xs font-bold text-foreground/85'>{line.userId === self.userId ? t('You') : line.name}</p>
-                  <p className={cn('m-0 text-sm break-words', line === speaking ? 'text-foreground/55' : 'text-foreground/80')}>{line.text}</p>
-                </div>
-              ))
-              : <p className='m-0 text-sm text-foreground/55'>{transcriptKept ? t('The transcript starts when someone speaks. It is kept for members of this group to read afterwards.') : t('The transcript starts when someone speaks. It is shown while you are in the room and is not saved.')}</p>)}
-            {panel === 'chat' && chat}
-            {panel === 'chat' && !chat && (messages.length > 0
-              ? messages.map(message => (
-                <div key={message.id} className='mb-3' data-testid='room-message'>
-                  <p className='m-0 text-xs font-bold text-foreground/85'>{message.userId === self.userId ? t('You') : message.displayName}</p>
-                  <p className='m-0 text-sm text-foreground/80 break-words whitespace-pre-wrap'>{message.message}</p>
-                </div>
-              ))
-              : <p className='m-0 text-sm text-foreground/55'>{t('No messages in this room yet.')}</p>)}
-            {panel === 'people' && everyone.map(person => (
-              <div key={person.id} className='flex items-center gap-2.5 py-1.5' data-testid='room-person'>
-                <Avatar name={person.name} picture={person.picture} size={30} />
-                <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{nameOf(person)}</span>
-                {handUp(person) && <Hand className='w-3.5 h-3.5 text-selected' />}
-                {person.screenShareEnabled && <MonitorUp className='w-3.5 h-3.5 text-selected' />}
-                {hostActionsFor(person)}
-                {person.audioEnabled ? <Mic className='w-3.5 h-3.5 text-foreground/60' /> : <MicOff className='w-3.5 h-3.5 text-foreground/40' />}
-              </div>
-            ))}
-          </div>
-          {panel === 'chat' && !chat && !canChatHere && (
-            <p className='m-0 p-2 border-t border-foreground/10 text-center text-xs font-semibold text-foreground/60' role='status'>
-              {chatMode === 'off' ? t('Chat is off in this room') : t('Only hosts can post here')}
-            </p>
-          )}
-          {panel === 'chat' && !chat && canChat && (
-            <div className='p-2 border-t border-foreground/10 flex gap-2'>
-              <input
-                value={draft}
-                onChange={event => setDraft(event.target.value)}
-                onKeyDown={event => { if (event.key === 'Enter') send() }}
-                placeholder={t('Message the room')}
-                aria-label={t('Message the room')}
-                maxLength={2000}
-                data-testid='room-chat-input'
-                className='flex-1 min-w-0 h-9 rounded-lg border-2 border-foreground/20 bg-card text-sm text-foreground px-3 outline-none focus:border-focus'
-              />
-              <button type='button' onClick={send} disabled={!draft.trim()} className='h-9 px-3 rounded-lg bg-selected text-white text-sm font-bold disabled:opacity-50'>
-                {t('Send')}
+                <X className='w-4 h-4' />
               </button>
             </div>
-          )}
+            <div ref={listRef} className={cn('flex-1 min-h-0', panel === 'chat' && chat ? 'overflow-hidden' : 'overflow-y-auto p-3')}>
+              {panel === 'transcript' && (transcriptLines.length > 0
+                ? transcriptLines.map(line => (
+                  <div key={line.id} className='mb-3' data-testid='room-transcript-line'>
+                    <p className='m-0 text-xs font-bold text-foreground/85'>{line.userId === self.userId ? t('You') : line.name}</p>
+                    <p className={cn('m-0 text-sm break-words', line === speaking ? 'text-foreground/55' : 'text-foreground/80')}>{line.text}</p>
+                  </div>
+                ))
+                : <p className='m-0 text-sm text-foreground/55'>{transcriptKept ? t('The transcript starts when someone speaks. It is kept for members of this group to read afterwards.') : t('The transcript starts when someone speaks. It is shown while you are in the room and is not saved.')}</p>)}
+              {panel === 'chat' && chat}
+              {panel === 'chat' && !chat && (messages.length > 0
+                ? messages.map(message => (
+                  <div key={message.id} className='mb-3' data-testid='room-message'>
+                    <p className='m-0 text-xs font-bold text-foreground/85'>{message.userId === self.userId ? t('You') : message.displayName}</p>
+                    <p className='m-0 text-sm text-foreground/80 break-words whitespace-pre-wrap'>{message.message}</p>
+                  </div>
+                ))
+                : <p className='m-0 text-sm text-foreground/55'>{t('No messages in this room yet.')}</p>)}
+              {panel === 'people' && everyone.map(person => (
+                <div key={person.id} className='flex items-center gap-2.5 py-1.5' data-testid='room-person'>
+                  <Avatar name={person.name} picture={person.picture} size={30} />
+                  <span className='flex-1 min-w-0 truncate text-sm font-semibold'>{nameOf(person)}</span>
+                  {handUp(person) && <Hand className='w-3.5 h-3.5 text-selected' />}
+                  {person.screenShareEnabled && <MonitorUp className='w-3.5 h-3.5 text-selected' />}
+                  {hostActionsFor(person)}
+                  {person.audioEnabled ? <Mic className='w-3.5 h-3.5 text-foreground/60' /> : <MicOff className='w-3.5 h-3.5 text-foreground/40' />}
+                </div>
+              ))}
+            </div>
+            {panel === 'chat' && !chat && !canChatHere && (
+              <p className='m-0 p-2 border-t border-foreground/10 text-center text-xs font-semibold text-foreground/60' role='status'>
+                {chatMode === 'off' ? t('Chat is off in this room') : t('Only hosts can post here')}
+              </p>
+            )}
+            {panel === 'chat' && !chat && canChat && (
+              <div className='p-2 border-t border-foreground/10 flex gap-2'>
+                <input
+                  value={draft}
+                  onChange={event => setDraft(event.target.value)}
+                  onKeyDown={event => { if (event.key === 'Enter') send() }}
+                  placeholder={t('Message the room')}
+                  aria-label={t('Message the room')}
+                  maxLength={2000}
+                  data-testid='room-chat-input'
+                  className='flex-1 min-w-0 h-9 rounded-lg border-2 border-foreground/20 bg-card text-sm text-foreground px-3 outline-none focus:border-focus'
+                />
+                <button type='button' onClick={send} disabled={!draft.trim()} className='h-9 px-3 rounded-lg bg-selected text-white text-sm font-bold disabled:opacity-50'>
+                  {t('Send')}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
