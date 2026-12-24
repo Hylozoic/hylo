@@ -5,7 +5,7 @@ import { createComment } from './comment'
 import createPost from '../../models/post/createPost'
 import updatePost from '../../models/post/updatePost'
 import { answerLiveRoomKnock, assertCanChatInLiveRoom, checkLiveRoomGuests, endLiveRoom, endLiveRoomPreview, enforceLiveRoomGuestsSafely, forgetLiveRoomStill, groupLiveRooms, guestPolicy, joinLiveRoom, liveRoomForPost, liveRoomOverrides, liveRoomStatus, previewLiveRoom, saveLiveRoomStill, setLiveCountSource, setPresenceSource, updateLiveRoomSettings } from './live_rooms'
-import { addProviderParticipant, addProviderViewer, createProviderMeeting, getProviderPresence, kickProviderParticipants, providerRoleDefinition, providerRoleName, providerViewerRoleDefinition } from '../../../lib/liveRoomProvider'
+import { JOIN_TOKEN_MINUTES, addProviderParticipant, addProviderViewer, createProviderMeeting, getProviderPresence, kickProviderParticipants, providerRoleDefinition, providerRoleName, providerViewerRoleDefinition } from '../../../lib/liveRoomProvider'
 
 describe('live rooms', () => {
   let steward, member, author, outsider, moderator, group, other
@@ -202,6 +202,9 @@ describe('live rooms', () => {
     const seen = {}
     const asMember = await joinLiveRoom({ userId: member.id, roomId: room.id }, deps(seen))
     expect(asMember).to.include({ authToken: 'join-token', role: 'participant', canRecord: false })
+    // The browser is told when its token stops being good for joining, to ask for a new one after that
+    const expiresAt = new Date(Date.now() + 10 * 60000).toISOString()
+    expect(await joinLiveRoom({ userId: member.id, roomId: room.id }, { ...deps(), addParticipant: async () => ({ token: 't', participantId: 'p', expiresAt }) })).to.include({ authTokenExpiresAt: expiresAt })
     expect(asMember.me).to.deep.equal({ id: String(member.id), name: 'Ned Member' })
     expect(seen.participant).to.deep.equal({ meetingId: 'meeting-1', userId: member.id, name: 'Ned Member', picture: null, role: 'participant', mode: 'video', captions: false, stage: false, share: true, speak: true })
 
@@ -500,6 +503,67 @@ describe('live rooms', () => {
     expect(await joinLiveRoom({ userId: member.id, roomId: audio.room.id }, deps(seen))).to.include({ askToSpeak: false, canSpeak: true })
   })
 
+  describe('a room in a space', () => {
+    let space, spaceMember
+    const openInSpace = (extra = {}, userId = steward.id) => open({ group_ids: [space.id], ...extra }, userId)
+
+    before(async () => {
+      space = await factories.group({ name: 'Garden space', type: 'space', parent_id: group.id }).save()
+      spaceMember = await factories.user({ name: 'Sid Space' }).save()
+      await spaceMember.joinGroup(group)
+      await spaceMember.joinGroup(space)
+      await steward.joinGroup(space)
+      await moderator.joinGroup(space)
+    })
+    afterEach(() => bookshelf.knex('group_views').where('group_id', space.id).del())
+
+    it('takes its plan, settings, own settings and hosts from the parent group', async () => {
+      // The space's menu gets "Live rooms" with its first room, though the parent already has rooms
+      await open()
+      await bookshelf.knex('group_views').insert({ group_id: space.id, type: 'all', order: 0 })
+      await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { micOnJoin: 'unmuted' } })
+      const { post, room } = await openInSpace({ liveRoomSettings: { screenShare: 'hosts' } })
+      expect(await bookshelf.knex('group_views').where('group_id', space.id).orderBy('order').pluck('type')).to.deep.equal(['all', 'live-rooms'])
+      const row = await bookshelf.knex('live_rooms').where('id', room.id).first()
+      expect(String(row.group_id)).to.equal(String(group.id))
+
+      // The room's own settings are kept with the parent's settings, and read back from there
+      expect(liveRoomOverrides(await Group.find(group.id), room.id)).to.deep.equal({ screenShare: 'hosts' })
+      expect(((await Group.find(space.id)).get('settings') || {}).liveRoomOverrides).to.be.undefined
+      await updatePost(steward.id, post.id, { name: 'Garden Studio', group_ids: [space.id], liveRoomSettings: { screenShare: 'hosts', chat: 'hosts' } })
+      expect(liveRoomOverrides(await Group.find(group.id), room.id)).to.deep.equal({ screenShare: 'hosts', chat: 'hosts' })
+      expect((await liveRoomForPost(await Post.find(post.id), { userId: spaceMember.id })).settings).to.deep.equal({ screenShare: 'hosts', chat: 'hosts' })
+
+      // Someone in the space joins with the parent's settings and the room's own, as a member
+      expect(await joinLiveRoom({ userId: spaceMember.id, roomId: room.id }, deps())).to.include({ role: 'participant', micOnJoin: 'unmuted', screenShare: 'hosts', canShareScreen: false, member: true, canChat: false })
+      // The parent's stewards and moderators host it
+      expect(await joinLiveRoom({ userId: moderator.id, roomId: room.id }, deps())).to.include({ role: 'host', canChat: true })
+      expect(await joinLiveRoom({ userId: steward.id, roomId: room.id }, deps())).to.include({ role: 'host' })
+      // Someone in the parent but not the space cannot see the post, so not its room either
+      await expect(joinLiveRoom({ userId: member.id, roomId: room.id }, deps())).to.be.rejectedWith(/Room not found/)
+
+      // The parent's switch and plan decide whether the space has rooms
+      await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { enabled: false } })
+      await expect(openInSpace()).to.be.rejectedWith(/turned off/)
+      await expect(joinLiveRoom({ userId: spaceMember.id, roomId: room.id }, deps())).to.be.rejectedWith(/turned off/)
+      await updateLiveRoomSettings({ userId: steward.id, groupId: group.id, settings: { enabled: true } })
+      await removePro()
+      await expect(openInSpace()).to.be.rejectedWith(/Hylo Pro/)
+      await expect(joinLiveRoom({ userId: spaceMember.id, roomId: room.id }, deps())).to.be.rejectedWith(/Hylo Pro/)
+    })
+
+    it('counts anyone in the space as a member of the room\'s group for the guest rule', async () => {
+      const { post, room } = await openInSpace()
+      await bookshelf.knex('posts').where('id', post.id).update({ is_public: true })
+      await bookshelf.knex('live_rooms').where('id', room.id).update({ provider_meeting_id: `meeting-${room.id}` })
+      const error = await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps()).catch(err => err)
+      expect(error.extensions.code).to.equal('LIVE_ROOM_NEEDS_MEMBER')
+      expect(await joinLiveRoom({ userId: spaceMember.id, roomId: room.id }, deps())).to.include({ guarded: true, member: true })
+      setPresenceSource(async () => ({ sessionId: 's-1', startedAt: new Date().toISOString(), people: [{ userId: String(spaceMember.id), joinedAt: new Date().toISOString(), leftAt: null }] }))
+      expect(await joinLiveRoom({ userId: outsider.id, roomId: room.id }, deps())).to.include({ role: 'participant', member: false })
+    })
+  })
+
   describe('guests in a room on a public post', () => {
     const MIN = 60 * 1000
     const ago = minutes => new Date(Date.now() - minutes * MIN).toISOString()
@@ -646,12 +710,13 @@ describe('live rooms', () => {
       expect(seen.options.headers.Authorization).to.equal('Bearer secret-token')
 
       const joined = await addProviderParticipant({ meetingId: 'm-9', userId: 7, name: 'Ned', role: 'host' }, { fetchImpl: fakeFetch(seen, 201, { success: true, data: { id: 'p-1', token: 'join' } }) })
-      expect(joined).to.deep.equal({ token: 'join', participantId: 'p-1' })
       const { token, ...sent } = JSON.parse(seen.options.body)
+      expect(joined).to.deep.equal({ token: 'join', participantId: 'p-1', expiresAt: token.expires_on })
       expect(sent).to.deep.equal({ name: 'Ned', preset_name: 'hylo_video_host', custom_participant_id: '7' })
-      // The join token is good for hours, not the provider's default of 100 days
-      const hours = (Date.parse(token.expires_on) - Date.now()) / 3600000
-      expect(hours).to.be.within(11.9, 12.1)
+      // The join token is good for ten minutes, not the provider's default of 100 days: long enough
+      // to join with, short enough that one copied out of a browser is soon no use
+      expect(JOIN_TOKEN_MINUTES).to.equal(10)
+      expect((Date.parse(token.expires_on) - Date.now()) / 60000).to.be.within(9.9, 10.1)
     })
 
     it('picks one role from the room\'s mode, the person\'s role and captions', () => {

@@ -141,6 +141,26 @@ describe('live room recordings', () => {
     await expect(groupLiveRoomRecordings({ userId: outsider.id, groupId: group.id }, provider(state))).to.be.rejectedWith(/Only members/)
   })
 
+  it('shows a recording of a room in a space only to people who can see the room', async () => {
+    await turnOn(true)
+    // A room posted in a space is the parent group's, and so are its recordings
+    const space = await factories.group({ type: 'space', parent_id: group.id }).save()
+    await steward.joinGroup(space)
+    const post = await factories.post({ type: 'live_room', user_id: steward.id, is_public: false }).save()
+    await post.groups().attach(space.id)
+    const [row] = await bookshelf.knex('live_rooms').insert({ group_id: group.id, post_id: post.id, name: 'Space Studio', mode: 'video', provider_meeting_id: 'meeting-rec-space' }).returning('id')
+    const state = { remote: { status: 'UPLOADED', downloadUrl: 'https://provider.example/file.mp4', fileSize: 10, durationSeconds: 5 } }
+    const recording = await startLiveRoomRecording({ userId: steward.id, roomId: row.id || row }, provider(state))
+    await refreshLiveRoomRecordings({ groupId: group.id, wait: true }, provider(state))
+
+    const names = async userId => (await groupLiveRoomRecordings({ userId, groupId: group.id }, provider(state))).recordings.map(found => found.roomName)
+    expect(await names(steward.id)).to.include('Space Studio')
+    expect(await liveRoomRecordingUrl({ userId: steward.id, recordingId: recording.id }, provider(state))).to.include({ expiresInSeconds: 3600 })
+    // A member of the parent who is not in the space cannot see the room, so not its recording
+    expect(await names(member.id)).not.to.include('Space Studio')
+    await expect(liveRoomRecordingUrl({ userId: member.id, recordingId: recording.id }, provider(state))).to.be.rejectedWith(/Recording not found/)
+  })
+
   it('lets a steward delete a recording, which removes the file and gives the storage back', async () => {
     await turnOn(true)
     const state = { remote: { status: 'UPLOADED', downloadUrl: 'https://provider.example/file.mp4', fileSize: 7000, durationSeconds: 60 } }

@@ -4,7 +4,7 @@ import { Readable } from 'stream'
 import { getProviderRecording, isLiveRoomProviderConfigured, startProviderRecording, stopProviderRecording } from '../../../lib/liveRoomProvider'
 import { recordUsage, requireAllowance } from '../../../lib/metering'
 import { deleteFromS3, signedPrivateUrl, uploadPrivateStream } from '../../../lib/uploader/storage'
-import { liveRoomFeatures, liveRoomSettings, requireLiveRoomFeature } from './live_rooms'
+import { liveRoomFeatures, liveRoomSettings, onlyRoomsSeenBy, requireLiveRoomFeature } from './live_rooms'
 
 /**
  * Recordings of live rooms (Hylo Pro).
@@ -59,7 +59,7 @@ const presentRecording = row => ({
 const recordingsQuery = () => bookshelf.knex('live_room_recordings')
   .join('live_rooms', 'live_rooms.id', 'live_room_recordings.room_id')
   .leftJoin('users', 'users.id', 'live_room_recordings.started_by_id')
-  .select('live_room_recordings.*', 'live_rooms.name as room_name', 'users.name as started_by_name')
+  .select('live_room_recordings.*', 'live_rooms.name as room_name', 'live_rooms.post_id as room_post_id', 'users.name as started_by_name')
 
 const storageKeyFor = row => `${process.env.UPLOADER_PATH_PREFIX || 'uploads'}/private/group/${row.group_id}/room-recordings/${row.id}_${Date.now()}.mp4`
 
@@ -208,12 +208,14 @@ export async function groupLiveRoomRecordings ({ userId, groupId }, deps = {}) {
   const rows = hasRecording
     ? await recordingsQuery().where('live_room_recordings.group_id', group.id).whereNot('live_room_recordings.status', 'failed').orderBy('live_room_recordings.id', 'desc').limit(100)
     : []
+  // A room in a space is the parent group's, but its recordings are only for those who can see it
+  const seen = await onlyRoomsSeenBy(userId, rows, row => row.room_post_id)
   const steward = await isSteward(userId, group)
   return {
     canRecord: hasRecording && liveRoomSettings(group).recording && steward,
     // Stewards may delete a recording
     canManage: steward,
-    recordings: rows.map(presentRecording)
+    recordings: seen.map(presentRecording)
   }
 }
 
@@ -253,6 +255,7 @@ export async function liveRoomRecordingUrl ({ userId, recordingId }, deps = {}) 
   const row = /^[1-9][0-9]{0,18}$/.test(String(recordingId)) ? await recordingsQuery().where('live_room_recordings.id', recordingId).first() : null
   if (!row) throw new GraphQLError('Recording not found')
   const group = await requireMember(userId, row.group_id)
+  if ((await onlyRoomsSeenBy(userId, [row], found => found.room_post_id)).length === 0) throw new GraphQLError('Recording not found')
   await requireLiveRoomFeature(group, 'recording')
   if (row.status !== 'ready' || !row.storage_key) throw new GraphQLError('This recording is not ready yet')
   const filename = `${row.room_name || 'room'}-${new Date(row.started_at).toISOString().slice(0, 10)}.mp4`

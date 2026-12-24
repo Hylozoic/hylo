@@ -19,6 +19,11 @@ import RedisClient from '../../services/RedisClient'
  *   LIVE_ROOM_PRO_FEATURES), and the room's minutes come out of its allowance.
  * - Stewards of that group decide whether it has rooms at all, and whether
  *   any member may make one or only stewards (groups.settings.liveRooms).
+ * - A room posted in a space is the parent group's in every way: its plan, minutes, settings
+ *   (and the room's own overrides, kept in the parent's settings), its hosts (the parent's
+ *   stewards and moderators, where a space's roles are held), who counts as a member for the
+ *   guest rule (anyone in the space is in the parent too), and where its recordings and
+ *   transcripts are listed. Those are shown only to people who can see the room's post.
  * - A room's hosts are whoever made the post and the stewards and moderators
  *   (manage content) of its group. A host can end the room, mute anyone (who
  *   can unmute again), stop anyone's screen share, and allow someone to share
@@ -26,8 +31,9 @@ import RedisClient from '../../services/RedisClient'
  * - A video room's hosts' browsers send a picture of the room now and then, which
  *   the post shows once the room is over. It is a photo of people, so it is a
  *   private file, and everyone coming into the room is told it is kept.
- * - A join token is asked for on each join, for the person joining. The
- *   browser never sees the provider's API token.
+ * - A join token is asked for on each join, for the person joining, and is good for a few minutes
+ *   (lib/liveRoomProvider.js JOIN_TOKEN_MINUTES). A browser that loses its connection after that
+ *   joins again, through every check here. The browser never sees the provider's API token.
  * - A room on a public post can be seen by people outside its group (guests),
  *   but it is the group's room, on the group's minutes. Guests may be in it only
  *   while a member of the room's group is, or, for a room with a start and end
@@ -663,15 +669,21 @@ export async function saveLiveRoomForPost (post, params, { transacting, userId }
     .returning('id')
   const roomId = row.id || row
   if (overrides && Object.keys(overrides).length) await saveRoomOverrides(group.id, roomId, overrides, { transacting })
-  await addLiveRoomsViewOnce(groupIds[0], group.id, { transacting })
+  await addLiveRoomsViewOnce(groupIds[0], { transacting })
   return roomId
 }
 
 // "Live rooms" joins the menu of the place a first room is posted in, so people can find it. Once:
-// a steward who takes it out of the menu does not get it back with the next room.
-async function addLiveRoomsViewOnce (postedInGroupId, roomGroupId, { transacting } = {}) {
+// a steward who takes it out of the menu does not get it back with the next room. Counted by where
+// rooms were posted, not by the room's group: a space's rooms are its parent's, but a space's first
+// room still puts the view in the space's menu, and the parent's first own room in the parent's.
+async function addLiveRoomsViewOnce (postedInGroupId, { transacting } = {}) {
   const inTrx = q => { if (transacting) q.transacting(transacting) }
-  const [{ count }] = await bookshelf.knex('live_rooms').where('group_id', roomGroupId).count('id').modify(inTrx)
+  const [{ count }] = await bookshelf.knex('live_rooms')
+    .join('groups_posts', 'groups_posts.post_id', 'live_rooms.post_id')
+    .where('groups_posts.group_id', postedInGroupId)
+    .countDistinct('live_rooms.id as count')
+    .modify(inTrx)
   if (Number(count) !== 1) return
   const type = GroupView.Type.LIVE_ROOMS
   const views = await bookshelf.knex('group_views').where({ group_id: postedInGroupId }).whereNotNull('order').pluck('type').modify(inTrx)
@@ -776,6 +788,23 @@ async function roomForViewer (userId, roomId) {
   const group = await Group.find(row.group_id)
   if (!group) throw new GraphQLError('Room not found')
   return { row, post, group }
+}
+
+/**
+ * Of these rows, each about one room, those whose room's post this person can see (`postIdOf` picks
+ * the post's id from a row). A room posted in a space is its parent group's, so the parent's members
+ * are its group's members, but what was said and shown in it (its recordings and transcripts) is
+ * only for those who can see the room itself. A row whose room has no post is kept.
+ */
+export async function onlyRoomsSeenBy (userId, rows, postIdOf = row => row.post_id) {
+  const seen = new Map()
+  const kept = []
+  for (const row of rows) {
+    const postId = postIdOf(row)
+    if (postId && !seen.has(String(postId))) seen.set(String(postId), await Post.isVisibleToUser(postId, userId))
+    if (!postId || seen.get(String(postId))) kept.push(row)
+  }
+  return kept
 }
 
 // A room's hosts are whoever made the post and the stewards and moderators of its group
@@ -934,6 +963,8 @@ export async function joinLiveRoom ({ userId, roomId }, deps = {}) {
   return {
     room: presentRoom(row),
     authToken: participant.token,
+    // When the token stops being good for joining: after that, a browser that loses its connection asks for a new one
+    authTokenExpiresAt: participant.expiresAt || null,
     role,
     captions,
     // Whether what is said will be kept afterwards, so the room can say so to everyone in it
