@@ -7,6 +7,9 @@ process.env.PLAY_APP_SECRET = process.env.PLAY_APP_SECRET || 'quxgrault12345678'
 process.env.PUSH_NOTIFICATIONS_ENABLED = process.env.PUSH_NOTIFICATIONS_ENABLED || 'true'
 process.env.PUSH_NOTIFICATIONS_TESTING_ENABLED = process.env.PUSH_NOTIFICATIONS_TESTING_ENABLED || 'true'
 process.env.HYLO_TESTER_IDS = process.env.HYLO_TESTER_IDS || '1'
+// Here rather than in ./index: a test file can load modules that build a Stripe client before it imports ./index
+process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || 'sk_test_fake_key_for_testing_purposes'
+process.env.STRIPE_API_KEY = process.env.STRIPE_API_KEY || 'sk_test_fake_api_key_for_testing_purposes'
 
 // Tests must never send email (#1722): sendwithus delivers mail sent with a *test* key to the account owner.
 // Blank the key before lib/skiff.js runs dotenv (dotenv never overrides a variable that is already set), and give
