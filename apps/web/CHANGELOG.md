@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+- On a phone, or any window too narrow to show the menu and the view together, opening or refreshing Hylo shows the last group's context menu. Once the app is already loaded, navigation stays on the view.
+
 ## [7.2.0] - 2026-12-22 - Tasks
 
 ### Added

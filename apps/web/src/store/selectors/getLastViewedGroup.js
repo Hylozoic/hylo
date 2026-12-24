@@ -1,6 +1,6 @@
 import { createSelector as ormCreateSelector } from 'redux-orm'
 import { createSelector } from 'reselect'
-import { spaceHomeUrl } from '@hylo/navigation'
+import { localSpaceSlug, spaceUrl } from '@hylo/navigation'
 import orm from 'store/models'
 import { isSpaceGroup } from 'store/selectors/getMyGroups'
 import getMe from './getMe'
@@ -21,7 +21,9 @@ export const getLastViewedGroup = createSelector(
 /**
  * Cold-load reopen path for the last viewed membership group.
  * Spaces must reopen nested under their parent (`/groups/:parent/spaces/:local`),
- * not as a top-level `/groups/:spaceSlug`.
+ * not as a top-level `/groups/:spaceSlug`. The space index lets drawer and
+ * one-column layouts show the space menu; two-column desktop still redirects
+ * that index to the space home view.
  */
 export const getLastViewedGroupPath = ormCreateSelector(
   orm,
@@ -43,7 +45,7 @@ export const getLastViewedGroupPath = ormCreateSelector(
     const parentGroup = Group.withId(groupRef.parentId)
     if (!parentGroup?.slug) return `/groups/${groupRef.slug}`
 
-    return spaceHomeUrl(parentGroup.slug, groupRef)
+    return spaceUrl(parentGroup.slug, localSpaceSlug(parentGroup.slug, groupRef.slug))
   }
 )
 

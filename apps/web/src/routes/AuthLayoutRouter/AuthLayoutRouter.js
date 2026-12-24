@@ -101,6 +101,7 @@ import Management from 'routes/Management'
 import SiteBanners from 'components/SiteBanners/SiteBanners'
 import { getLocaleFromLocalStorage } from 'util/locale'
 import { isCompactLayoutDevice, isDrawerNavLayout, isPhoneDevice } from 'util/mobile'
+import { shouldOpenContextMenuOnColdLoad } from 'util/coldLoadContextMenu'
 import isWebView, { isLegacyWebView } from 'util/webView'
 import store from 'store'
 import { setMembershipLastViewedAt, toggleNavMenu } from './AuthLayoutRouter.store'
@@ -289,6 +290,7 @@ export default function AuthLayoutRouter (props) {
   const navContainerRef = useRef(null)
   const backdropRef = useRef(null)
   const preloadedMenuGroupIdsRef = useRef(new Set())
+  const openedColdLoadMenuRef = useRef(false)
   const isNavOpenRef = useRef(isNavOpen)
   const isDraggingNavRef = useRef(false)
   const compactLayout = isCompactLayoutDevice()
@@ -302,6 +304,21 @@ export default function AuthLayoutRouter (props) {
 
   // Keep isNavOpen ref in sync for use in touch handlers
   useEffect(() => { isNavOpenRef.current = isNavOpen }, [isNavOpen])
+
+  // Cold open / refresh on a drawer layout: show the context menu instead of
+  // the view. In-app navigation leaves isNavOpen alone, so an already loaded
+  // session stays on the view.
+  useLayoutEffect(() => {
+    if (openedColdLoadMenuRef.current) return
+    openedColdLoadMenuRef.current = true
+    if (withoutNav) return
+    if (!shouldOpenContextMenuOnColdLoad({
+      pathname: location.pathname,
+      search: location.search
+    })) return
+    dispatch(toggleNavMenu(true))
+    isNavOpenRef.current = true
+  }, [])
 
   // Callback refs set the initial off-screen position the instant the elements
   // mount into the DOM (after the loading screen), preventing any flash.
