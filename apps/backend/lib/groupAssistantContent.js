@@ -578,15 +578,15 @@ const MAX_CHAT_TEXT = 400
 /**
  * A chat room's messages for a member's "catch me up" summary: chat posts in one group or space,
  * newer than sincePostId (or from the last day when there is none), from members who agreed to
- * share only. Returns { messages: [{ id, author, text, minutesAgo }], notShared, aliases } where
+ * share only. Everyone is named by an alias, authors included, as in fetchAssistantContent.
+ * Returns { messages: [{ id, author, text, minutesAgo }], notShared, aliases } where
  * notShared counts the messages left out and aliases (memberAliases, server only) maps the
  * "Member N" aliases in the text back to people.
  */
 export async function fetchChatForSummary ({ assistantGroupId, chatGroupId, sincePostId = null, now = new Date() }) {
   const knex = bookshelf.knex
-  const consentingSet = await consentingMemberIds(assistantGroupId)
-  const consenting = [...consentingSet]
-  const aliases = await groupMemberAliases(assistantGroupId, consentingSet)
+  const consenting = [...await consentingMemberIds(assistantGroupId)]
+  const aliases = await groupMemberAliases(assistantGroupId)
   const base = () => {
     const query = knex('posts')
       .join('groups_posts', 'groups_posts.post_id', 'posts.id')
@@ -602,11 +602,11 @@ export async function fetchChatForSummary ({ assistantGroupId, chatGroupId, sinc
     .whereIn('posts.user_id', consenting)
     .orderBy('posts.id', 'desc')
     .limit(MAX_CHAT_MESSAGES)
-    .select('posts.id', 'posts.description', 'posts.created_at', 'users.name as author')
+    .select('posts.id', 'posts.user_id', 'posts.description', 'posts.created_at', 'users.name as author')
   const all = await base().count('* as count').first()
   const messages = rows.reverse().map(row => ({
     id: String(row.id),
-    author: row.author || '',
+    author: aliases.person(row.user_id, row.author),
     text: aliases.plain(row.description, MAX_CHAT_TEXT),
     minutesAgo: Math.max(0, Math.round((now.getTime() - new Date(row.created_at).getTime()) / 60000))
   })).filter(message => message.text)

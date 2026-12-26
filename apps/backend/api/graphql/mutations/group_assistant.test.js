@@ -598,24 +598,88 @@ describe('group assistant', () => {
       }
     })
 
-    it('leaves members who share as they are, and puts names back in a member\'s answer', async () => {
+    it('names everyone by an alias in a member\'s question and chat summary, the member asking included, and puts names back in their answer (A-10)', async () => {
       await setAssistantConsent(other.id, group.id, false)
-      await turnOn([group.id])
-      const post = await makePost('Olive question', [group], { description: `<p><a class="mention" data-type="mention" data-id="${member.id}" data-label="Ned Member">Ned Member</a> asked <span class="mention" data-type="mention" data-id="${other.id}" data-label="Olive Other">Olive Other</span></p>` })
-      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { answerMembers: true } })
+      expect(await assistantConsentFor(steward.id, group.id)).to.equal('accepted')
+      expect(await assistantConsentFor(member.id, group.id)).to.equal('accepted')
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { enabled: true, readableGroupIds: [String(group.id), String(space.id)], summarize: true, answerMembers: true } })
+      await space.addMembers([member.id])
+      const mention = person => `<a class="mention" data-type="mention" data-id="${person.id}" data-label="${person.get('name')}">${person.get('name')}</a>`
+      const post = await makePost('Garden rota', [group], {
+        user_id: steward.id,
+        description: `<p>${mention(member)} asked ${mention(other)} to water. Mail maria@example.org or see https://www.hylo.com/members/${steward.id}</p>`
+      })
+      const chat = async (author, description) => {
+        const row = await factories.post({ name: '', description, type: 'chat', user_id: author.id }).save()
+        await bookshelf.knex('groups_posts').insert({ post_id: row.id, group_id: space.id })
+        return row
+      }
+      const chats = [
+        await chat(steward, `<p>Picnic Sunday? ${mention(other)} brings bread, ask ned MEMBER or ned@example.org</p>`),
+        await chat(member, '<p>I am Ned Member, count me in with Maria Steward</p>'),
+        await chat(other, '<p>Olive here, private plans</p>')
+      ]
+      // The real member answer with a fake client, so the test sees exactly what would be sent to the model
+      const client = {
+        beta: {
+          messages: {
+            create: async request => {
+              client.requests.push(request)
+              return { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text: JSON.stringify(client.answer(request)) }] }
+            }
+          }
+        },
+        requests: []
+      }
+      const aliasIn = (text, pattern) => text.match(pattern)[1]
+      const memberDeps = answer => ({ isConfigured: () => true, withinLimit: async () => true, memberAnswer: request => { client.answer = answer; return memberAnswer(request, { client }) } })
+      const sent = () => JSON.stringify(client.requests[client.requests.length - 1])
+      const expectNoNames = payload => {
+        // Nobody's name, mention, user id, email or profile link reaches the model, whether they share or not
+        for (const name of [/olive/i, /maria/i, /ned member/i]) expect(payload).not.to.match(name)
+        for (const email of ['maria@example.org', 'ned@example.org']) expect(payload).not.to.contain(email)
+        expect(payload).not.to.contain('/members/')
+        expect(payload).not.to.contain('data-id')
+        expect(payload).not.to.contain('data-type')
+      }
       try {
-        const seen = {}
-        const result = await askGroupQuestion({ userId: member.id, groupId: group.id, text: 'What did olive other ask?' }, {
-          isConfigured: () => true,
-          withinLimit: async () => true,
-          memberAnswer: async request => { seen.request = request; return { text: 'Ned Member asked Member 1.', postIds: [String(post.id)] } }
-        })
-        expect(seen.request.contentSummary).to.contain('Ned Member asked Member 1')
-        expect(seen.request.question).to.equal('What did Member 1 ask?')
-        expect(result.text).to.equal('Ned Member asked Olive Other.')
+        // Ask Axl
+        let olive, maria, ned
+        const answered = await askGroupQuestion({ userId: member.id, groupId: group.id, text: 'What did I ask olive other? I am Ned Member (ned@example.org)' }, memberDeps(request => {
+          const prompt = request.messages[0].content
+          ned = aliasIn(prompt, /Question from the member asking, (Member \d+):/)
+          olive = aliasIn(prompt, /What did I ask (Member \d+)\?/)
+          maria = aliasIn(prompt, new RegExp(`Post #${post.id} \\[discussion\\] in "[^"]*" by (Member \\d+)`))
+          return { text: `${ned} asked ${olive} to water, says ${maria}.`, postIds: [String(post.id)] }
+        }))
+        let payload = sent()
+        expectNoNames(payload)
+        expect(new Set([olive, maria, ned]).size).to.equal(3)
+        expect(payload).to.contain(`${ned} asked ${olive} to water. Mail [email address] or see ${maria}`)
+        expect(payload).to.contain(`I am ${ned} ([email address])`)
+        // The member sees the names
+        expect(answered.text).to.equal('Ned Member asked Olive Other to water, says Maria Steward.')
+        expect(answered.posts).to.deep.equal([{ id: String(post.id), title: 'Garden rota' }])
+
+        // Catch me up: the member who did not agree is left out, everyone else is named by an alias
+        const summary = await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chats[0].id - 1 }, memberDeps(request => {
+          const prompt = request.messages[0].content
+          ned = aliasIn(prompt, /for the member asking, (Member \d+)\./)
+          maria = aliasIn(prompt, /#\d+ (Member \d+), \d+ minutes ago, says: Picnic/)
+          olive = aliasIn(prompt, /Picnic Sunday\? (Member \d+) brings bread/)
+          return { text: `${maria} plans a picnic, ${olive} brings bread and ${ned} is in.`, postIds: [] }
+        }))
+        payload = sent()
+        expectNoNames(payload)
+        expect(payload).not.to.contain('private plans')
+        expect(new Set([olive, maria, ned]).size).to.equal(3)
+        expect(payload).to.contain(`brings bread, ask ${ned} or [email address]`)
+        expect(payload).to.contain(`${ned}, 0 minutes ago, says: I am ${ned}, count me in with ${maria}`)
+        expect(summary).to.deep.equal({ text: 'Maria Steward plans a picnic, Olive Other brings bread and Ned Member is in.', messagesRead: 2, notShared: 1 })
       } finally {
-        await bookshelf.knex('groups_posts').where('post_id', post.id).del()
-        await bookshelf.knex('posts').where('id', post.id).del()
+        const ids = [post.id, ...chats.map(row => row.id)]
+        await bookshelf.knex('groups_posts').whereIn('post_id', ids).del()
+        await bookshelf.knex('posts').whereIn('id', ids).del()
       }
     })
 
@@ -863,6 +927,7 @@ describe('group assistant', () => {
       const result = await askGroupQuestion({ userId: member.id, groupId: group.id, text: 'When is the tool library open?' }, memberDeps)
       expect(result).to.deep.equal({ text: 'Saturdays.', posts: [{ id: String(postInSpace.id), title: 'Tool library hours' }] })
       expect(seen.request).to.include({ kind: 'answer', question: 'When is the tool library open?' })
+      expect(seen.request.member).to.match(/^Member \d+$/)
       expect(seen.request.contentSummary).not.to.contain('Members in total')
       await expect(askGroupQuestion({ userId: member.id, groupId: group.id, text: ' ' }, memberDeps)).to.be.rejectedWith(/Write a question/)
     })
