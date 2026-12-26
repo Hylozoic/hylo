@@ -73,7 +73,7 @@ export default function CookiePreferencesPanel () {
         {/* Header and description */}
         <div className={cn('text-left')}>
           <h2 className={cn('text-sm font-bold mb-1')}>{t('Cookie Preferences')}</h2>
-          <p className={cn('text-sm text-muted-foreground')}>{t('We use essential cookies to help understand whether you are logged in and to understand your preferences and where you are in Hylo.')}</p>
+          <p className={cn('text-sm text-muted-foreground')}>{t('The use of the session cookie is essential to Hylo knowing that you are logged in. We also have optional cookies, one for support chat (Intercom) and one for internal analytics (Mixpanel). These optional cookies allow us to more directly help folks on the platform and to also understand where people are getting lost or stuck. Please help us help you by consenting to their use.')}</p>
         </div>
 
         {/* Switches */}
@@ -138,7 +138,7 @@ export default function CookiePreferencesPanel () {
             {t('When people on Hylo need help or want to report a bug, they are interacting with a service called Intercom. Intercom stores cookies in your browser to keep track of conversations with us, the development team.')}
           </p>
         )}
-        {/* Buttons */}
+        {/* Buttons: both styled the same so neither choice is favored */}
         <div className={cn('flex gap-2 w-full items-center')}>
           <Button
             size='sm'
@@ -152,7 +152,7 @@ export default function CookiePreferencesPanel () {
             size='sm'
             data-testid='cookie-consent-save'
             onClick={handleSave}
-            className='w-full max-w-xs mx-auto justify-center px-1 bg-foreground border-none text-background'
+            className='w-full max-w-xs mx-auto justify-center'
           >
             {nothingSelected ? t('Accept analytics') : t('Save and Continue')}
           </Button>

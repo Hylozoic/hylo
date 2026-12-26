@@ -36,6 +36,17 @@ describe('CookiePreferencesPanel', () => {
     expect(screen.getByTestId('cookie-consent-save')).toHaveTextContent('Accept analytics')
   })
 
+  it('explains the session cookie and the optional cookies', () => {
+    renderPanel()
+    expect(screen.getByText(/The use of the session cookie is essential to Hylo knowing that you are logged in\./)).toBeInTheDocument()
+  })
+
+  it('styles both buttons the same so neither is favored', () => {
+    renderPanel()
+    expect(screen.getByTestId('cookie-consent-save').className)
+      .toBe(screen.getByTestId('cookie-consent-reject').className)
+  })
+
   it('shows the saved choice when one exists', () => {
     getCookieConsent.mockReturnValue({ analytics: false, support: true })
     renderPanel()
