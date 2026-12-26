@@ -102,13 +102,20 @@ the embed <video> tags that HyloHTML turns into YouTube and Vimeo iframes.
 
 */
 export function sanitizeHTML (contentHTML) {
-  if (!contentHTML) return contentHTML
-  const options = TextHelpers.insaneOptions()
-  return insane(contentHTML, {
-    ...options,
-    allowedTags: [...options.allowedTags, 'video'],
-    allowedAttributes: { ...options.allowedAttributes, video: ['src', 'data-type'] }
-  })
+  return TextHelpers.sanitizeHTML(contentHTML)
+}
+
+/*
+
+Sanitizes a field that holds either editor HTML or legacy plain text / markdown
+(e.g. group descriptions). Text without HTML tags is returned as stored. Where legacy
+text mixes tags with other angle brackets (<3, <a@b.org>), those are escaped first,
+because the sanitizer drops everything after a < that does not start a tag.
+
+*/
+export function sanitizeIfHTML (content) {
+  if (!TextHelpers.hasHTMLTags(content)) return content
+  return sanitizeHTML(content.replace(/<(?!\/?[a-z][a-z0-9]*[\s/>])/gi, '&lt;'))
 }
 
 /*

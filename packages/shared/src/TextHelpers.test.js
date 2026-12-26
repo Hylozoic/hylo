@@ -64,6 +64,40 @@ describe('richTextToHTML', () => {
     expect(TextHelpers.richTextToHTML('**bold**')).toBe('<p><strong>bold</strong></p>\n')
     expect(TextHelpers.richTextToHTML('<p>Hello <strong>world</strong></p>')).toBe('<p>Hello <strong>world</strong></p>')
   })
+
+  it('keeps the paragraphs of legacy text that has HTML tags typed into it', () => {
+    expect(TextHelpers.richTextToHTML('First.\n\nSecond <strong>bold</strong>\nthird')).toBe('<p>First.</p>\n<p>Second <strong>bold</strong><br/>third</p>\n')
+  })
+
+  it('keeps text in angle brackets in legacy text', () => {
+    const html = TextHelpers.richTextToHTML('We <3 you, write to <hi@example.org> or see <https://example.org>')
+    expect(html).toContain('We &lt;3 you, write to <a href="mailto:hi@example.org">')
+    expect(html).toContain('<a href="https://example.org">https://example.org</a>')
+  })
+
+  it('strips scripts and event handlers from editor HTML and legacy text', () => {
+    expect(TextHelpers.richTextToHTML('<p>Hi<script>alert(1)</script></p><img src="x" onerror="alert(2)">')).toBe('<p>Hi</p><img src="x"/>')
+    expect(TextHelpers.richTextToHTML('Hi <img src="x" onerror="alert(2)">')).toBe('<p>Hi <img src="x"/></p>\n')
+  })
+
+  it('returns an empty string for empty values', () => {
+    expect(TextHelpers.richTextToHTML(null)).toBe('')
+    expect(TextHelpers.richTextToHTML('')).toBe('')
+  })
+})
+
+describe('hasHTMLTags', () => {
+  it('finds tags', () => {
+    expect(TextHelpers.hasHTMLTags('<p>Hi</p>')).toBe(true)
+    expect(TextHelpers.hasHTMLTags('Hi <img/onerror=alert(1) src=x>')).toBe(true)
+    expect(TextHelpers.hasHTMLTags('line<br/>break')).toBe(true)
+  })
+
+  it('ignores plain text that uses angle brackets', () => {
+    expect(TextHelpers.hasHTMLTags('Write to <hi@example.org> or see <https://example.org/a>')).toBe(false)
+    expect(TextHelpers.hasHTMLTags('We <3 you > all')).toBe(false)
+    expect(TextHelpers.hasHTMLTags(null)).toBe(false)
+  })
 })
 
 describe('insaneOptions', () => {

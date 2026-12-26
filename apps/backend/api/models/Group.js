@@ -1101,9 +1101,9 @@ module.exports = bookshelf.Model.extend(merge({
     if (Object.prototype.hasOwnProperty.call(saneAttrs, 'accepted_post_types')) {
       saneAttrs.accepted_post_types = lockProjectPostType(this.get('accepted_post_types'), saneAttrs.accepted_post_types)
     }
-    // Editor HTML is stored raw; plain text and markdown stay untouched.
-    if (typeof saneAttrs.description === 'string' && /<\/?[a-z][\s\S]*>/i.test(saneAttrs.description)) {
-      saneAttrs.description = RichText.sanitizeHTML(saneAttrs.description)
+    // Editor HTML is sanitized before storing; plain text and markdown stay untouched.
+    if (saneAttrs.description) {
+      saneAttrs.description = RichText.sanitizeIfHTML(saneAttrs.description)
     }
     const wasAutoAdd = this.get('type') === 'space' && !!this.getSetting('auto_add_members')
     const hadMurmurationsProfile = this.hasMurmurationsProfile()

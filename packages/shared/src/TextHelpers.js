@@ -114,7 +114,15 @@ export function textLengthHTML (htmlOrText, options) {
 }
 
 const MARKDOWN_EXTRA_TAGS = ['del', 'table', 'thead', 'tbody', 'tr', 'th', 'td']
-const HTML_TAG = /<\/?[a-z][\s\S]*>/i
+// A real tag, so not an email or link in angle brackets (<a@b.org>, <https://b.org>)
+const HTML_TAG = /<\/?[a-z][a-z0-9]*([\s/][^>]*)?>/i
+// The editor always wraps its content in a block element
+const EDITOR_HTML = /^\s*<(blockquote|div|h[1-6]|hr|iframe|img|ol|p|pre|ul|video)[\s/>]/i
+
+/** True when text contains HTML tags, whether it came from the editor or was typed into plain text. */
+export function hasHTMLTags (text) {
+  return typeof text === 'string' && HTML_TAG.test(text)
+}
 
 /**
  * Sanitizes editor HTML stored raw (group pages, group descriptions), keeping
@@ -132,11 +140,11 @@ export function sanitizeHTML (contentHTML) {
 
 /**
  * HTML for display and the editor. Saved editor HTML is sanitized as-is.
- * Legacy plain text and markdown are converted first.
+ * Legacy plain text and markdown are converted first, including any that has a few HTML tags typed into it.
  */
 export function richTextToHTML (value) {
   if (!value) return ''
-  if (HTML_TAG.test(value)) return sanitizeHTML(value) || ''
+  if (EDITOR_HTML.test(value)) return sanitizeHTML(value) || ''
   return markdown(value)
 }
 

@@ -32,6 +32,36 @@ describe('Group', function () {
     expect(parsed.required_roles).to.deep.equal([1, 2])
   })
 
+  describe('update with a description', function () {
+    let group, user
+
+    before(async function () {
+      user = await factories.user().save()
+      group = await factories.group({ description: 'Legacy\n\ntext' }).save()
+    })
+
+    it('keeps editor formatting and strips unsafe HTML', async function () {
+      await group.update({
+        description: '<h2>About</h2><p><strong>Us</strong><script>alert(1)</script></p><img src="x" onerror="alert(2)">'
+      }, user.id)
+      await group.refresh()
+      expect(group.get('description')).to.equal('<h2>About</h2><p><strong>Us</strong></p><img src="x"/>')
+    })
+
+    it('stores plain text untouched', async function () {
+      const text = 'We <3 this.\n\nWrite to <hi@example.org>'
+      await group.update({ description: text }, user.id)
+      await group.refresh()
+      expect(group.get('description')).to.equal(text)
+    })
+
+    it('can be cleared', async function () {
+      await group.update({ description: '' }, user.id)
+      await group.refresh()
+      expect(group.get('description')).to.equal('')
+    })
+  })
+
   it('creates with default banner and avatar', async function () {
     const data = {
       name: 'my group',
