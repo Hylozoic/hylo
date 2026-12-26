@@ -2,6 +2,7 @@ import { get } from 'lodash/fp'
 import React, { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector, useDispatch } from 'react-redux'
+import { Navigate } from 'react-router-dom'
 
 import EditProfileTab from './EditProfileTab/EditProfileTab'
 import UserGroupsTab from './UserGroupsTab/'
@@ -124,6 +125,10 @@ const UserSettings = () => {
       name: t('Authorized apps'),
       path: 'authorized-apps',
       component: <AuthorizedAppsTab />
+    },
+    {
+      path: 'subscriptions',
+      component: <Navigate to='/my/transactions' replace />
     }
   ]
 
