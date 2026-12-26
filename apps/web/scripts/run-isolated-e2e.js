@@ -365,6 +365,8 @@ const runE2E = async () => {
     E2E_WEB_PORT: e2eWebPort,
     E2E_BACKEND_PORT: e2eBackendPort,
     VITE_API_HOST: `http://localhost:${e2eBackendPort}`,
+    /** The browser's socket must reach the isolated API too (.env points it at :3001), or no live update ever arrives */
+    VITE_SOCKET_HOST: `http://localhost:${e2eBackendPort}`,
     PORT: e2eWebPort,
     /** Pipe `[Hylo GraphQL]` / `[Hylo checkLogin]` from the browser to the test runner terminal */
     E2E_FORWARD_BROWSER_LOGS: process.env.E2E_FORWARD_BROWSER_LOGS || '',

@@ -40,6 +40,55 @@ describe('Comment', () => {
     })
   })
 
+  describe('createActivities', () => {
+    let author, other, post
+
+    beforeEach(async () => {
+      await setup.clearDb()
+      author = await factories.user().save()
+      other = await factories.user().save()
+      const group = await factories.group().save()
+      post = await factories.post({ user_id: other.id }).save()
+      await group.posts().attach(post)
+      await post.addFollowers([author.id, other.id])
+    })
+
+    const mention = user => `<a class="mention" data-type="mention" data-id="${user.id}" data-label="${user.get('name')}">${user.get('name')}</a>`
+
+    it('does not notify the commenter about mentioning themselves', async () => {
+      const comment = await factories.comment({
+        post_id: post.id,
+        user_id: Number(author.id),
+        text: `note to self ${mention(author)} and ${mention(other)}`
+      }).save()
+
+      await comment.createActivities()
+
+      const authorActivities = await Activity.where({ comment_id: comment.id, reader_id: author.id }).fetchAll()
+      expect(authorActivities.length).to.equal(0)
+
+      const otherActivity = await Activity.where({ comment_id: comment.id, reader_id: other.id }).fetch()
+      expect(otherActivity.get('meta').reasons).to.include('commentMention')
+    })
+  })
+
+  describe('addReaction', () => {
+    // Every country flag in the picker used to fail with
+    // "Cannot read properties of null (reading 'shortcodes')" (#1839)
+    it('saves country flags and emoji newer than the emoji data, with a label', async () => {
+      const reactor = await factories.user().save()
+      const post = await factories.post().save()
+      const comment = await factories.comment({ post_id: post.id }).save()
+      await comment.addReaction(reactor.id, '🇧🇷')
+      await comment.addReaction(reactor.id, '🙂‍↔️')
+      const reactions = await comment.reactions().query(q => q.orderBy('id')).fetch()
+      expect(reactions.map(r => [r.get('emoji_full'), r.get('emoji_label')])).to.deep.equal([
+        ['🇧🇷', ':flag-br:'],
+        ['🙂‍↔️', '🙂‍↔️']
+      ])
+    })
+  })
+
   describe('sendDigests', () => {
     let u1, u2, post, comments, log, now, group
     let originalEmailNotificationsEnabled

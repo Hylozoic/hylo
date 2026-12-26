@@ -1,6 +1,6 @@
 import { cn } from 'util/index'
 import { get } from 'lodash/fp'
-import { Compass, Globe, HelpCircle, Plus, PlusCircle, Bell, MessagesSquare, ChevronDown, Settings, LogOut, User, Edit, Users, Mail, Bell as BellIcon, Palette, Languages, UserX, Search, Shield, BookOpen, Download, Heart, Wrench } from 'lucide-react'
+import { Compass, Globe, HelpCircle, Plus, PlusCircle, Bell, MessagesSquare, ChevronDown, Settings, LogOut, User, Edit, Users, Mail, Bell as BellIcon, Palette, Languages, UserX, Search, Shield, BookOpen, Download, Heart, Wrench, KeyRound } from 'lucide-react'
 import React, { Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTour, { driveTour, isTourTestMode } from 'tours/useTour'
@@ -8,7 +8,7 @@ import { GLOBAL_CHROME_TOUR_ID, globalChromeTourSteps } from 'tours/globalChrome
 import { tourCatalog, isTourAvailable } from 'tours/catalog'
 import { useIntercom } from 'react-use-intercom'
 import { useSelector, useDispatch } from 'react-redux'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { replace } from 'redux-first-history'
 import {
   DndContext,
@@ -350,6 +350,10 @@ function SettingsMenu ({ currentUser, triggerClassName, contentSide = 'right', c
     navigate('/my/account')
   }
 
+  const handleAuthorizedApps = () => {
+    navigate('/my/authorized-apps')
+  }
+
   const handleManagement = () => {
     navigate('/management')
   }
@@ -519,6 +523,10 @@ function SettingsMenu ({ currentUser, triggerClassName, contentSide = 'right', c
         <DropdownMenuItem onClick={handleSavedSearches}>
           <Search className='mr-2 h-4 w-4' />
           <span>{t('Saved Searches')}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleAuthorizedApps}>
+          <KeyRound className='mr-2 h-4 w-4' />
+          <span>{t('Authorized apps')}</span>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={handleAccountSettings}>
           <Shield className='mr-2 h-4 w-4' />
@@ -1261,7 +1269,7 @@ export default function GlobalNav (props) {
                   <span>{t('Take a tour')} ({availableTourIds.size})</span>
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className='z-[200] bg-card'>
-                  <DropdownMenuLabel className='text-foreground/60 font-normal'>{t('Tours for this view')}</DropdownMenuLabel>
+                  <DropdownMenuLabel className='text-foreground-muted font-normal'>{t('Tours for this view')}</DropdownMenuLabel>
                   {allTours.map(tour => (
                     <DropdownMenuItem
                       key={tour.id}
@@ -1283,6 +1291,12 @@ export default function GlobalNav (props) {
                   <BookOpen className='mr-2 h-4 w-4' />
                   <span>{t('User Guide')}</span>
                 </a>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to='/developer' className='text-foreground hover:text-foreground' data-testid='help-menu-developer'>
+                  <KeyRound className='mr-2 h-4 w-4' />
+                  <span>{t('Developer')}</span>
+                </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <a href='http://hylo.com/terms/' target='_blank' rel='noreferrer' className='text-foreground hover:text-foreground'>

@@ -47,6 +47,13 @@ exports.pt = {
   rsvpNotGoing: () => 'ausente de',
   moderationYouFlaggedPostEmailContent: ({ post, group }) => `Você denunciou a publicação “${post.summary()}” no grupo ${group.get('name')} por violar um acordo do grupo. \n`,
   moderationYourPostWasFlagged: () => 'Sua publicação foi denunciada',
+  moderationYouFlaggedAComment: () => 'Você denunciou um comentário',
+  moderationYourCommentWasFlagged: () => 'Seu comentário foi denunciado',
+  moderationClearedFlagFromYourComment: () => 'Um moderador removeu uma denúncia do seu comentário',
+  moderationYouFlaggedCommentEmailContent: ({ summary, group }) => `Você denunciou o comentário “${summary}” no grupo ${group.get('name')} por violar um acordo do grupo. \n`,
+  moderationFlaggedCommentEmailContent: ({ summary, group }) => `Seu comentário “${summary}” no grupo ${group.get('name')} foi denunciado por violar um acordo do grupo. \n`,
+  moderationClearedCommentEmailContent: ({ summary, group }) => `Seu comentário “${summary}” no grupo ${group.get('name')} foi liberado de violação de acordo do grupo. \n`,
+  moderationReporterClearedCommentEmailContent: ({ summary, group }) => `O comentário “${summary}” no grupo ${group.get('name')} que você denunciou foi liberado de violação de acordo do grupo. \n`,
   moderationPostClosedEmailSubject: () => 'Sua publicação foi fechada',
   moderationPostReopenedEmailSubject: () => 'Sua publicação foi reaberta',
   moderationPostClosedEmailContent: ({ post, group, actor }) => `${actor.get('name')} fechou sua publicação "${post.summary()}" no grupo ${group.get('name')}. \n`,
@@ -83,6 +90,12 @@ exports.pt = {
     ? `${actor.get('name')} pediu para entrar em ${groupName} em ${parentGroupName}`
     : `${actor.get('name')} pediu para entrar em ${groupName}`,
   textForMemberJoinedGroup: ({ group, actor }) => `Novo membro entrou em ${group.get('name')}: ${actor.get('name')}`,
+  textForTask: ({ post, actor, reason, meta = {} }) => {
+    const name = post.summary()
+    if (reason === 'taskAssigned') return `${actor.get('name')} atribuiu a você a tarefa "${name}"`
+    if (reason === 'taskStatusChanged') return `${actor.get('name')} moveu "${name}" para ${meta.statusName}`
+    return meta.when === 'today' ? `"${name}" vence hoje` : `"${name}" vence amanhã`
+  },
   textForPostModeratedFulfillment: ({ post, actor, reason }) => {
     const postName = post.summary()
     if (reason === 'postUnfulfilled') {

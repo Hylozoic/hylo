@@ -18,6 +18,7 @@ import { useViewHeader } from 'contexts/ViewHeaderContext'
 import { useKeyJoinRequestsByGroupId } from 'hooks/useGetJoinRequests'
 import useRouteParams from 'hooks/useRouteParams'
 import GroupViewPresenter, { avatarForView, iconForView } from '@hylo/presenters/GroupViewPresenter'
+import { isProjectSpace } from 'components/TaskBoard/boardState'
 import { createJoinRequest } from 'routes/GroupDetail/GroupDetail.store'
 import PaywallOfferingsSection from 'routes/GroupDetail/PaywallOfferingsSection'
 import fetchForGroup from 'store/actions/fetchForGroup'
@@ -281,7 +282,7 @@ export default function SpaceJoinPage () {
                 ? <BadgeDollarSign className='w-9 h-9 shrink-0 text-foreground/60' />
                 : <Icon name={accessibilityIcon(spaceGroup.accessibility)} className='shrink-0 text-foreground/60 text-4xl leading-none' />}
               <div className='min-w-0'>
-                <div className='text-[10px] font-bold uppercase tracking-wider text-foreground/50'>{t('Access')}</div>
+                <div className='text-[10px] font-bold uppercase tracking-wider text-foreground-muted'>{t('Access')}</div>
                 <div className='text-sm font-medium text-foreground'>{accessDescription}</div>
               </div>
             </div>
@@ -306,7 +307,7 @@ export default function SpaceJoinPage () {
                 : canJoinDirectly || canJoinViaInviteDirectly
                   ? (
                     <Button variant='highVisibility' className='w-full justify-center' onClick={handleJoinSpace} disabled={joining}>
-                      {joining ? t('Joining...') : t('Join Space')}
+                      {joining ? t('Joining...') : isProjectSpace(spaceGroup) ? t('Join project') : t('Join Space')}
                     </Button>
                     )
                   : spaceGroup.paywall
@@ -318,13 +319,13 @@ export default function SpaceJoinPage () {
                       )
                     : isRoleGated && hasJoinOrInviteLink
                       ? (
-                        <p className='text-sm text-foreground/60'>
+                        <p className='text-sm text-foreground-muted'>
                           {t('This invitation link requires you to have the {{roleNames}} role to join this space', { roleNames: requiredRoles.map(r => [r.emoji, r.name].filter(Boolean).join(' ')).join(', ') })}
                         </p>
                         )
                       : isRoleGated
                         ? (
-                          <p className='text-sm text-foreground/60'>
+                          <p className='text-sm text-foreground-muted'>
                             {t('You do not have a role needed to join this space')}
                           </p>
                           )
@@ -338,11 +339,11 @@ export default function SpaceJoinPage () {
                               )
                             : (
                               <Button variant='highVisibility' className='w-full justify-center' onClick={handleRequestToJoin} disabled={requesting}>
-                                {requesting ? t('Requesting...') : t('Request to Join Space')}
+                                {requesting ? t('Requesting...') : isProjectSpace(spaceGroup) ? t('Request to join project') : t('Request to Join Space')}
                               </Button>
                               )
                           : (
-                            <p className='text-sm text-foreground/60'>
+                            <p className='text-sm text-foreground-muted'>
                               {t('This space is invite only. You need an invitation to join.')}
                             </p>
                             )}

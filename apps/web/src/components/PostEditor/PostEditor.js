@@ -4,7 +4,7 @@ import useTour from 'tours/useTour'
 import { POST_EDITOR_TOUR_ID, postEditorTourSteps } from 'tours/postEditorTour'
 import { debounce, get, isEqual, isEmpty, uniqBy, uniqueId } from 'lodash/fp'
 import { TriangleAlert, X } from 'lucide-react'
-import { DateTimeHelpers } from '@hylo/shared'
+import { DateTimeHelpers, publicPostBlocker } from '@hylo/shared'
 import { getLocaleFromLocalStorage } from 'util/locale'
 import React, { useCallback, useMemo, useRef, useEffect, useState, forwardRef, useImperativeHandle } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
@@ -76,12 +76,9 @@ import getQuerystringParam from 'store/selectors/getQuerystringParam'
 import hasResponsibilityForGroup from 'store/selectors/hasResponsibilityForGroup'
 import { fetchLocation, ensureLocationIdIfCoordinate } from 'components/LocationInput/LocationInput.store'
 import {
-  CREATE_POST,
-  CREATE_PROJECT,
   FETCH_POST,
   RESP_ADMINISTRATION,
-  RESP_MANAGE_CONTENT,
-  UPDATE_POST
+  RESP_MANAGE_CONTENT
 } from 'store/constants'
 import createPost from 'store/actions/createPost'
 import updatePost from 'store/actions/updatePost'
@@ -99,12 +96,13 @@ import {
   getLinkPreview,
   getPostEditorDestinationGroups
 } from './PostEditor.store'
-import { MAX_POST_TOPICS } from 'util/constants'
+import { MAX_POST_TITLE_LENGTH, MAX_POST_TOPICS } from 'util/constants'
 import generateTempID from 'util/generateTempId'
 import { setQuerystringParam } from '@hylo/navigation'
 import { isMeetingUrl, sanitizeURL } from 'util/url'
 import isPlayableVideoUrl from 'util/isPlayableVideoUrl'
 import ActionsBar from './ActionsBar'
+import TaskColumnSelectors from './TaskColumnSelectors'
 import insertTextAtSelection from 'util/insertTextAtSelection'
 import HyloHTML from 'components/HyloHTML'
 import useDraft, { hasDraftContent, hasPostDraftPayloadContent } from 'hooks/useDraft'
@@ -157,7 +155,7 @@ function sameGroupId (a, b) {
 }
 
 const emojiOptions = ['', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟', '✅✅', '👍', '👎', '⁉️', '‼️', '❓', '❗', '🚫', '➡️', '🛑', '✅', '🛑🛑', '🌈', '🔴', '🔵', '🟤', '🟣', '🟢', '🟡', '🟠', '⚫', '⚪', '🤷🤷', '📆', '🤔', '❤️', '👏', '🎉', '🔥', '🤣', '😢', '😡', '🤷', '💃🕺', '⛔', '🙏', '👀', '🙌', '💯', '🔗', '🚀', '💃', '🕺', '🫶💯']
-const MAX_TITLE_LENGTH = 80
+const MAX_TITLE_LENGTH = MAX_POST_TITLE_LENGTH
 
 const getGroupNameForId = ormCreateSelector(
   orm,
@@ -187,6 +185,8 @@ const getMyAdminGroups = createSelector(
  * @param {Function} props.onCancel - Callback when cancel is clicked
  * @param {Function} props.onSave - Callback when save is clicked
  * @param {Function} props.afterSave - Callback after post is successfully saved
+ * @param {Function} props.onCarriedContentDeclined - Called when a saved draft is loaded in place of
+ *   text brought along in location.state (newPostTitle / newPostDetails)
  * @param {string} props.selectedLocation - Pre-selected location if any
  */
 
@@ -201,6 +201,7 @@ function PostEditorInner ({
   onCancel,
   onSave,
   afterSave,
+  onCarriedContentDeclined,
   selectedLocation,
   draftId
 }, ref) {
@@ -278,6 +279,17 @@ function PostEditorInner ({
   const viewId = getQuerystringParam('viewId', urlLocation)
 
   const postType = getQuerystringParam('newPostType', urlLocation)
+  // A new task's column, when the editor was opened from a board column (newTaskStatusId in the URL)
+  const newTaskStatusId = getQuerystringParam('newTaskStatusId', urlLocation)
+  // A new post's title brought along from elsewhere (the text typed in a board column's "Add task"),
+  // and its details when that text was too long for a title (HTML)
+  const carriedTitle = !editing && typeof urlLocation?.state?.newPostTitle === 'string' ? urlLocation.state.newPostTitle : ''
+  const carriedDetails = !editing && typeof urlLocation?.state?.newPostDetails === 'string' ? urlLocation.state.newPostDetails : ''
+  const hasCarriedContent = !!(carriedTitle || carriedDetails)
+  const onCarriedContentDeclinedRef = useRef(onCarriedContentDeclined)
+  onCarriedContentDeclinedRef.current = onCarriedContentDeclined
+  // A new task's starting column on each board: { [groupId]: taskStatusId }, filled in by TaskColumnSelectors
+  const [taskColumnChoices, setTaskColumnChoices] = useState({})
   const eventDateParam = getQuerystringParam('eventDate', urlLocation)
   // Prefer explicit newPostType (if still allowed), else top dropdown option (POST_TYPES order)
   const createPostType = (() => {
@@ -358,8 +370,10 @@ function PostEditorInner ({
     state => getAttachments(state, { type: 'post', id: attachmentPostId, attachmentType: 'file' }),
     (a, b) => a.length === b.length && a.every((item, index) => item?.url === b[index]?.url)
   )
-  const postPending = useSelector(state => isPendingFor([CREATE_POST, CREATE_PROJECT, UPDATE_POST], state))
   const loading = useSelector(state => isPendingFor(FETCH_POST, state)) || !!uploadAttachmentPending
+  // This editor's own save. The global CREATE_POST pending flag is also set by a chat
+  // send, which would disable Post here until that request finished.
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   let inputPost = propsPost
   const _editingPost = useSelector(state => getPost(state, editingPostId))
@@ -426,6 +440,8 @@ function PostEditorInner ({
       type: createPostType,
       votingMethod: VOTING_METHOD_SINGLE,
       ...(inputPost || {}),
+      ...(!inputPost && carriedTitle ? { title: carriedTitle } : {}),
+      ...(!inputPost && carriedDetails ? { details: carriedDetails } : {}),
       // The chat room loads its posts without their groups. A chat only lives in its
       // room's group, which the route gives us, so use that (as the inline chat edit does)
       ...(editing && inputPost?.type === 'chat' && isEmpty(inputPost.groups) && currentGroup ? { groups: [currentGroup] } : {}),
@@ -435,7 +451,7 @@ function PostEditorInner ({
       startTime: typeof inputPost?.startTime === 'string' ? new Date(inputPost.startTime) : (inputPost?.startTime || prefilledEventTimes.startTime),
       endTime: typeof inputPost?.endTime === 'string' ? new Date(inputPost.endTime) : (inputPost?.endTime || prefilledEventTimes.endTime)
     }
-  }, [inputPost?.id, inputPost?.location, inputPost?.locationId, inputPost?.linkPreview?.id, inputPost?.linkPreviewFeatured, createPostType, currentGroup, topic, context, editing, eventDateParam, inputPost?.startTime, inputPost?.endTime, currentTrack?.actionDescriptor, selectedLocation, t])
+  }, [inputPost?.id, inputPost?.location, inputPost?.locationId, inputPost?.linkPreview?.id, inputPost?.linkPreviewFeatured, createPostType, currentGroup, topic, context, editing, eventDateParam, inputPost?.startTime, inputPost?.endTime, currentTrack?.actionDescriptor, selectedLocation, carriedTitle, carriedDetails, t])
 
   const [currentPost, setCurrentPostState] = useState(initialPost)
   const [editorInitialContent, setEditorInitialContent] = useState(initialPost.details || '')
@@ -566,6 +582,19 @@ function PostEditorInner ({
       return
     }
 
+    // Carried text starts the post, unless a draft of a new post of this type was saved: the draft
+    // is loaded instead, and the page the text came from is told (onCarriedContentDeclined), so it
+    // can keep the text (a board column puts it back in its "Add task")
+    if (!editing && hasCarriedContent && !sessionDraft) {
+      if (serverDraft && hasPostDraftPayloadContent(serverDraft)) {
+        onCarriedContentDeclinedRef.current?.()
+        applyPostToEditor(mergeDraftIntoPost({ ...initialPost, title: '', details: '' }, serverDraft, groupOptions))
+        return
+      }
+      applyPostToEditor(initialPost)
+      return
+    }
+
     let mergedPost = mergeDraftIntoPost(initialPost, sessionDraft || serverDraft, groupOptions)
     // Chat edits only restore the body. Type and the other post fields stay as saved.
     if (editing && initialPost.type === 'chat') {
@@ -579,7 +608,7 @@ function PostEditorInner ({
       }
     }
     applyPostToEditor(mergedPost)
-  }, [applyPostToEditor, createPostType, draftContextKey, editing, serverDraftLoaded, groupOptions, initialPost, loadDraftJSON])
+  }, [applyPostToEditor, hasCarriedContent, createPostType, draftContextKey, editing, serverDraftLoaded, groupOptions, initialPost, loadDraftJSON])
 
   useEffect(() => {
     if (editing || !currentGroup?.id) return
@@ -657,6 +686,15 @@ function PostEditorInner ({
       g && currentPost.groups.some((g2) => g2 && sameGroupId(g.id, g2.id))
     )
   }, [currentPost?.groups, groupOptions])
+
+  // A post can be public only when one of its groups is in The Commons (a space is in the Commons
+  // when its parent group is) and none is hidden or a space of a hidden group: the same rule as the
+  // backend, which drops isPublic otherwise. Null when it can be public, else the reason
+  const publicBlocker = useMemo(() => publicPostBlocker(selectedGroups, g => {
+    const parentId = g.parentId || g.parentGroup?.id
+    if (!isSpaceGroup(g) || !parentId) return null
+    return groupOptions.find(p => p && sameGroupId(p.id, parentId)) || g.parentGroup || null
+  }), [groupOptions, selectedGroups])
 
   // Someone other than the creator editing (a group admin the creator allowed, #1727): they can
   // change the content, but only the creator decides where it is posted and who else can edit
@@ -1272,6 +1310,7 @@ function PostEditorInner ({
         }
         break
       case 'project':
+      case 'task':
         if ((donationsLink?.length > 0 && !sanitizeURL(donationsLink)) || (projectManagementLink?.length > 0 && !sanitizeURL(projectManagementLink))) {
           errorMessages.push(t('Donations and project management links must be valid URLs'))
         }
@@ -1317,6 +1356,7 @@ function PostEditorInner ({
   const save = useCallback(async () => {
     if (isSubmittingRef.current) return
     isSubmittingRef.current = true
+    setIsSubmitting(true)
     setSaveError(null)
 
     try {
@@ -1374,6 +1414,11 @@ function PostEditorInner ({
         locationId
       })
       const meetingLinkValue = meetingLinkInputRef.current?.value ?? meetingLink
+      // A new task starts in the column chosen on each of its boards
+      const taskPlacements = type === 'task' && !isEditing
+        ? (groups || []).filter(g => g && taskColumnChoices[String(g.id)])
+            .map(g => ({ groupId: g.id, taskStatusId: taskColumnChoices[String(g.id)] }))
+        : undefined
 
       const postToSave = {
         id,
@@ -1397,7 +1442,7 @@ function PostEditorInner ({
         imageAttachments, // For optimistic display of the new post
         imageUrls,
         isAnonymousVote,
-        isPublic: type === 'submission' ? false : isPublic,
+        isPublic: type === 'submission' || publicBlocker ? false : isPublic,
         isStrictProposal,
         linkPreview,
         linkPreviewFeatured,
@@ -1416,6 +1461,7 @@ function PostEditorInner ({
         quorum,
         sendAnnouncement: announcementSelected,
         startTime,
+        taskPlacements,
         timezone,
         title,
         topicNames,
@@ -1453,15 +1499,17 @@ function PostEditorInner ({
         }
       } else {
         isSubmittingRef.current = false
+        setIsSubmitting(false)
         // Keep the user's work: let draft saves resume and show why the save failed.
         isSubmittedRef.current = false
         setSaveError(postSaveErrorMessage(savedPost?.payload, t, i18n?.language))
       }
     } catch (error) {
       isSubmittingRef.current = false
+      setIsSubmitting(false)
       throw error
     }
-  }, [afterSave, announcementSelected, cancelPendingSave, clearDraft, currentFundingRound?.id, currentPost, currentTrack?.id, currentUser, dispatch, editing, editingPost?.type, editingPost?.creator?.id, fileAttachments, imageAttachments, isEditing, isOtherEditor, onSave, selectedLocation, setIsDirty, showGroupAdminsCanEdit, syncDetailsToCurrentPost, t, i18n?.language, viewId])
+  }, [afterSave, announcementSelected, cancelPendingSave, clearDraft, currentFundingRound?.id, currentPost, currentTrack?.id, currentUser, dispatch, editing, editingPost?.type, editingPost?.creator?.id, fileAttachments, imageAttachments, isEditing, isOtherEditor, onSave, publicBlocker, selectedLocation, setIsDirty, showGroupAdminsCanEdit, syncDetailsToCurrentPost, t, i18n?.language, taskColumnChoices, viewId])
 
   /** Adds an image or file dropped or pasted onto the description as an attachment */
   const handleDroppedAttachment = useCallback((attachment) => {
@@ -1474,7 +1522,7 @@ function PostEditorInner ({
    * Shows announcement modal or warning if needed
    */
   const doSave = useEventCallback(() => {
-    if (!isValid || loading || postPending) return
+    if (!isValid || loading || isSubmittingRef.current) return
 
     const _save = announcementSelected ? toggleAnnouncementModal : save
     if (currentPost.type === 'proposal' && isEditing) {
@@ -1484,7 +1532,7 @@ function PostEditorInner ({
     } else {
       _save()
     }
-  }, [announcementSelected, currentPost.type, currentPost.proposalOptions, isEditing, isValid, initialPost.proposalOptions, save, loading, postPending])
+  }, [announcementSelected, currentPost.type, currentPost.proposalOptions, isEditing, isValid, initialPost.proposalOptions, save, loading])
 
   // Allow parents (e.g. CreatePostModal) to trigger save/reset flows without duplicating editor logic
   useImperativeHandle(ref, () => ({
@@ -1493,10 +1541,10 @@ function PostEditorInner ({
   }))
 
   const buttonLabel = useCallback(() => {
-    if (postPending) return t('Posting...')
+    if (isSubmitting) return t('Posting...')
     if (isEditing) return t('Save')
     return t('Post')
-  }, [postPending, isEditing])
+  }, [isSubmitting, isEditing])
 
   const toggleAnnouncementModal = useCallback(() => {
     setShowAnnouncementModal(!showAnnouncementModal)
@@ -1645,7 +1693,7 @@ function PostEditorInner ({
       </div>
       {showSubmissionCriteria && (
         <div className='flex flex-col gap-2 rounded-lg border border-foreground/20 bg-foreground/5 p-3 text-xs text-foreground/80'>
-          <div className='text-xs uppercase tracking-wide text-foreground/60'>{t('Submission Criteria')}</div>
+          <div className='text-xs uppercase tracking-wide text-foreground-muted'>{t('Submission Criteria')}</div>
           <div
             ref={submissionCriteriaRef}
             className={cn(
@@ -1675,7 +1723,7 @@ function PostEditorInner ({
           data-tour='post-to'
           onClick={handleToFieldContainerClick}
         >
-          <div className='text-xs text-foreground/50 px-2'>{t('To')}</div>
+          <div className='text-xs text-foreground-muted px-2'>{t('To')}</div>
           <div className='border-foreground w-full min-w-0'>
             <ToField
               options={toOptions}
@@ -1693,7 +1741,7 @@ function PostEditorInner ({
       )}
       {!isChat && (
         <div className={cn('PostEditorTitle flex w-full items-center bg-input rounded p-1 transition-all border-2 border-transparent', { 'border-2 border-focus': titleFocused })}>
-          <div className='text-xs text-foreground/50 px-2'>{t('Title')}</div>
+          <div className='text-xs text-foreground-muted px-2'>{t('Title')}</div>
           <input
             type='text'
             data-testid='post-editor-title'
@@ -1773,9 +1821,9 @@ function PostEditorInner ({
           />
         </div>
       </AttachmentDropZone>
-      {currentPost.type === 'project' && (
-        <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
-          <div className='text-xs text-foreground/50 w-[120px]'>{t('Project Members')}</div>
+      {(currentPost.type === 'task' || currentPost.type === 'project') && (
+        <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2' data-testid='task-assignees-field'>
+          <div className='text-xs text-foreground-muted w-[120px]'>{currentPost.type === 'project' ? t('Project Members') : t('Who’s on it')}</div>
           <div className='w-full'>
             <MemberSelector
               initialMembers={currentPost.members || []}
@@ -1787,6 +1835,15 @@ function PostEditorInner ({
             />
           </div>
         </div>
+      )}
+      {currentPost.type === 'task' && !editing && (
+        <TaskColumnSelectors
+          groups={currentPost.groups}
+          choices={taskColumnChoices}
+          onChange={setTaskColumnChoices}
+          preselectStatusId={newTaskStatusId}
+          readOnly={loading}
+        />
       )}
       {/* <div className='flex w-full items-center bg-input rounded p-1'>
         <div className='text-sm text-foreground/80 whitespace-nowrap mr-4'>{t('Topics')}</div>
@@ -1803,13 +1860,13 @@ function PostEditorInner ({
           <PublicToggle
             togglePublic={togglePublic}
             isPublic={!!currentPost.isPublic}
-            selectedGroups={selectedGroups}
+            blocker={publicBlocker}
           />
         </div>
       )}
       {currentPost.type === 'proposal' && currentPost.proposalOptions.length === 0 && (
         <div className='border-2 border-transparent transition-all flex items-center gap-2 bg-input rounded-md p-2'>
-          <div className='text-xs text-foreground/50'>{t('Proposal template')}</div>
+          <div className='text-xs text-foreground-muted'>{t('Proposal template')}</div>
           <div>
             <Select
               onValueChange={(template) => handleUseTemplate(template)}
@@ -1836,7 +1893,7 @@ function PostEditorInner ({
       )}
       {currentPost.type === 'proposal' && currentPost.proposalOptions && (
         <div className='border-2 border-transparent transition-all flex items-center gap-2 bg-input rounded-md p-2'>
-          <div className='text-xs text-foreground/50 w-[130px]'>
+          <div className='text-xs text-foreground-muted w-[130px]'>
             {t('Proposal options')}*
           </div>
           <div className='flex flex-col gap-2'>
@@ -1917,7 +1974,7 @@ function PostEditorInner ({
               </div>
             )}
             {currentPost.proposalOptions.length === 0 && (
-              <div className='flex items-center gap-2 text-foreground/50 text-xs'>
+              <div className='flex items-center gap-2 text-foreground-muted text-xs'>
                 <TriangleAlert className='h-5 w-5' />
                 <span>{t('Proposals require at least one option')}</span>
               </div>
@@ -1927,7 +1984,7 @@ function PostEditorInner ({
       )}
       {currentPost.type === 'proposal' && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
-          <div className='text-xs text-foreground/50'>{t('Voting method')}</div>
+          <div className='text-xs text-foreground-muted'>{t('Voting method')}</div>
 
           <div>
             <Select
@@ -1951,7 +2008,7 @@ function PostEditorInner ({
       )}
       {currentPost.type === 'proposal' && (
         <div className='border-2 border-transparent transition-all flex items-center gap-2 bg-input rounded-md p-2'>
-          <div className='text-xs text-foreground/50 w-[100px]'>{t('Quorum')} <Icon name='Info' className='text-xs' data-tip={t('quorumExplainer')} data-tip-for='quorum-tt' /></div>
+          <div className='text-xs text-foreground-muted w-[100px]'>{t('Quorum')} <Icon name='Info' className='text-xs' data-tip={t('quorumExplainer')} data-tip-for='quorum-tt' /></div>
           <SliderInput percentage={currentPost.quorum || 0} setPercentage={handleSetQuorum} />
           <ReactTooltip
             backgroundColor='rgba(35, 65, 91, 1.0)'
@@ -1978,7 +2035,7 @@ function PostEditorInner ({
           {nativeTimePickers
             ? (
               <div className='flex flex-col border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2 min-w-0' data-testid='post-editor-timeframe'>
-                <div className='text-xs text-foreground/50'>{currentPost.type === 'proposal' ? t('Voting window') : t('Timeframe')}</div>
+                <div className='text-xs text-foreground-muted'>{currentPost.type === 'proposal' ? t('Voting window') : t('Timeframe')}</div>
                 {/* Touch devices: OS date/time pickers, one full-width row each for start and end */}
                 <div className='grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-2'>
                   <span aria-hidden='true' />
@@ -1991,7 +2048,7 @@ function PostEditorInner ({
                     onChange={handleStartTimeChange}
                     endAdornment={clearStartTimeButton}
                   />
-                  <div className='text-xs text-foreground/50'>{t('to')}</div>
+                  <div className='text-xs text-foreground-muted'>{t('to')}</div>
                   <DateTimePicker
                     id='post-editor-end-time'
                     ref={endTimeRef}
@@ -2007,7 +2064,7 @@ function PostEditorInner ({
               )
             : (
               <div className='flex flex-wrap items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2 min-w-0' data-testid='post-editor-timeframe'>
-                <div className='text-xs text-foreground/50 shrink-0'>{currentPost.type === 'proposal' ? t('Voting window') : t('Timeframe')}</div>
+                <div className='text-xs text-foreground-muted shrink-0'>{currentPost.type === 'proposal' ? t('Voting window') : t('Timeframe')}</div>
                 <div className='flex flex-1 flex-wrap items-center gap-1 min-w-0'>
                   <DateTimePicker
                     hourCycle={hourCycle}
@@ -2018,7 +2075,7 @@ function PostEditorInner ({
                     onMonthChange={() => {}}
                     endAdornment={clearStartTimeButton}
                   />
-                  <div className='text-xs text-foreground/50 shrink-0'>{t('to')}</div>
+                  <div className='text-xs text-foreground-muted shrink-0'>{t('to')}</div>
                   <DateTimePicker
                     ref={endTimeRef}
                     hourCycle={hourCycle}
@@ -2034,7 +2091,7 @@ function PostEditorInner ({
               )}
           {/* Grid, not flex: the select's column is capped by the card (minmax(0, 1fr)) whatever the trigger's intrinsic width */}
           <div className='grid grid-cols-[auto_minmax(0,1fr)] items-center border-2 border-transparent transition-all bg-input rounded-md py-0 px-2 gap-2 min-w-0 max-w-full' data-testid='post-editor-timezone-row'>
-            <div className='text-xs text-foreground/50'>{t('Timezone')}</div>
+            <div className='text-xs text-foreground-muted'>{t('Timezone')}</div>
             <TimezoneSelect
               data-testid='post-editor-timezone'
               className='border-none bg-transparent'
@@ -2059,7 +2116,7 @@ function PostEditorInner ({
       )}
       {showLocation && !isChat && (
         <div className={cn('flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2')}>
-          <div className='text-xs text-foreground/50'>{locationLabel}</div>
+          <div className='text-xs text-foreground-muted'>{locationLabel}</div>
           <LocationInput
             saveLocationToDB
             inputPosition='top'
@@ -2073,7 +2130,7 @@ function PostEditorInner ({
       )}
       {currentPost.type === 'event' && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
-          <div className={cn('text-xs text-foreground/50 w-[100px]', { 'text-destructive': !!currentPost.meetingLink && !sanitizeURL(currentPost.meetingLink) })}>{t('Join link')}</div>
+          <div className={cn('text-xs text-foreground-muted w-[100px]', { 'text-destructive': !!currentPost.meetingLink && !sanitizeURL(currentPost.meetingLink) })}>{t('Join link')}</div>
           <input
             type='text'
             className='w-full outline-none border-none bg-transparent placeholder:text-foreground/50'
@@ -2087,7 +2144,7 @@ function PostEditorInner ({
       )}
       {currentPost.type === 'event' && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2'>
-          <div className='text-xs text-foreground/50 w-[100px]'>{t('Invite People')}</div>
+          <div className='text-xs text-foreground-muted w-[100px]'>{t('Invite People')}</div>
           <div className='w-full'>
             <MemberSelector
               initialMembers={currentPost.eventInvitations || []}
@@ -2110,14 +2167,14 @@ function PostEditorInner ({
                 className='mr-[55px]'
               />
               {!currentPost.acceptContributions && (
-                <div className='text-[13px] leading-[19px] text-foreground/60'>
+                <div className='text-[13px] leading-[19px] text-foreground-muted'>
                   {t('If you turn Accept Contributions on, people will be able to send money to your Stripe connected account to support this project.')}
                 </div>
               )}
             </div>
           )}
           {!hasStripeAccount && (
-            <div className='w-full text-[13px] leading-[19px] text-foreground/60'>
+            <div className='w-full text-[13px] leading-[19px] text-foreground-muted'>
               {t(`To accept financial contributions for this project, you have
               to connect a Stripe account. Go to`)}
               <a href='/settings/payment'>{t('Settings')}</a>{' '}{t('to set it up.')}
@@ -2126,9 +2183,10 @@ function PostEditorInner ({
           )}
         </div>
       )}
+      {/* The donation link, project management link and budget are not offered on tasks for now; legacy projects keep them */}
       {currentPost.type === 'project' && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
-          <div className={cn('text-xs text-foreground/50 w-[100px]', { 'text-destructive': !!currentPost.donationsLink && !sanitizeURL(currentPost.donationsLink) })}>{t('Donation Link')}</div>
+          <div className={cn('text-xs text-foreground-muted w-[100px]', { 'text-destructive': !!currentPost.donationsLink && !sanitizeURL(currentPost.donationsLink) })}>{t('Donation Link')}</div>
           <div className='w-full'>
             <input
               type='text'
@@ -2143,7 +2201,7 @@ function PostEditorInner ({
       )}
       {currentPost.type === 'project' && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
-          <div className={cn('text-xs text-foreground/50 w-[160px]', { 'text-destructive': !!currentPost.projectManagementLink && !sanitizeURL(currentPost.projectManagementLink) })}>{t('Project Management')}</div>
+          <div className={cn('text-xs text-foreground-muted w-[160px]', { 'text-destructive': !!currentPost.projectManagementLink && !sanitizeURL(currentPost.projectManagementLink) })}>{t('Project Management')}</div>
           <div className='w-full'>
             <input
               type='text'
@@ -2158,7 +2216,7 @@ function PostEditorInner ({
       )}
       {(currentPost.type === 'project' || (currentPost.type === 'submission' && currentFundingRound?.requireBudget)) && (
         <div className='flex items-center border-2 border-transparent transition-all bg-input rounded-md p-2 gap-2'>
-          <div className='text-xs text-foreground/50 mr-2 whitespace-nowrap'>
+          <div className='text-xs text-foreground-muted mr-2 whitespace-nowrap'>
             {t('Budget Total')}
           </div>
           <div className='w-full'>
@@ -2189,7 +2247,7 @@ function PostEditorInner ({
         invalidMessage={invalidMessage}
         isEditing={isEditing}
         loading={loading}
-        submitting={postPending}
+        submitting={isSubmitting}
         myAdminGroups={myAdminGroups}
         doSave={doSave}
         save={save}
@@ -2286,7 +2344,7 @@ function ClearTimeButton ({ label, testId, onClick, disabled }) {
         onClick()
       }}
       disabled={disabled}
-      className='flex items-center justify-center shrink-0 h-8 w-8 sm:h-7 sm:w-7 rounded-full text-foreground/50 hover:text-foreground hover:bg-foreground/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 touch-manipulation'
+      className='flex items-center justify-center shrink-0 h-8 w-8 sm:h-7 sm:w-7 rounded-full text-foreground-muted hover:text-foreground hover:bg-foreground/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 touch-manipulation'
     >
       <X className='h-4 w-4' />
     </button>

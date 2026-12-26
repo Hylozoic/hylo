@@ -1,11 +1,8 @@
-import data from '@emoji-mart/data'
-import { init, getEmojiDataFromNative } from 'emoji-mart'
 import { TextHelpers } from '@hylo/shared'
 import { notifyAboutMessage, sendDigests } from './comment/notifications'
 import EnsureLoad from './mixins/EnsureLoad'
 import * as RichText from '../services/RichText'
-
-init({ data })
+import emojiLabel from '../../lib/emojiLabel'
 
 module.exports = bookshelf.Model.extend(Object.assign({
   tableName: 'comments',
@@ -73,8 +70,6 @@ module.exports = bookshelf.Model.extend(Object.assign({
       const userReaction = userReactions.filter(reaction => reaction.attributes?.emoji_full === emojiFull)[0]
 
       if (!userReaction) {
-        const emojiObject = await getEmojiDataFromNative(emojiFull)
-
         await new Reaction({
           date_reacted: new Date(),
           entity_id: this.id,
@@ -82,7 +77,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
           emoji_base: emojiFull,
           emoji_full: emojiFull,
           entity_type: 'comment',
-          emoji_label: emojiObject.shortcodes
+          emoji_label: emojiLabel(emojiFull)
         }).save({}, { transacting: trx })
 
         return this
@@ -138,12 +133,12 @@ module.exports = bookshelf.Model.extend(Object.assign({
     })
 
     const newCommentActivities = followers
-      .filter(u => u.id !== actorId)
+      .filter(u => String(u.id) !== String(actorId))
       .map(u => u.id)
       .map(createActivity('newComment'))
 
     const mentionActivities = mentionedIds
-      .filter(u => u.id !== actorId)
+      .filter(id => String(id) !== String(actorId))
       .map(createActivity('commentMention'))
 
     return Activity.saveForReasons(

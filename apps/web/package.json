@@ -1,7 +1,7 @@
 {
   "name": "web",
   "description": "Hylo Frontend",
-  "version": "7.1.11",
+  "version": "7.2.0",
   "private": true,
   "license": "Apache-2.0",
   "author": "Hylo <hello@hylo.com>",
@@ -118,6 +118,7 @@
     "@tiptap/extension-mention": "2.11.5",
     "@tiptap/extension-placeholder": "2.11.5",
     "@tiptap/extension-text-style": "2.11.5",
+    "@tiptap/extension-underline": "2.11.5",
     "@tiptap/pm": "2.11.5",
     "@tiptap/react": "2.11.5",
     "@tiptap/starter-kit": "2.11.5",

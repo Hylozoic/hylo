@@ -79,6 +79,14 @@ const postFieldsFragment = (withComments, withCompletion = false, withAllComplet
   isAnonymousVote
   isPublic
   fulfilledAt
+  taskPlacements {
+    id
+    groupId
+    taskStatusId
+    statusName
+    statusCategory
+    position
+  }
   canEdit
   groupAdminsCanEdit
   startTime
@@ -89,7 +97,7 @@ const postFieldsFragment = (withComments, withCompletion = false, withAllComplet
   projectManagementLink
   myEventResponse
   savedAt
-  following
+  isFollowing
   commentersTotal
   commentsTotal
   ${withComments

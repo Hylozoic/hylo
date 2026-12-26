@@ -15,6 +15,7 @@ import NotificationSettingsTab from './NotificationSettingsTab'
 import AccountSettingsTab from './AccountSettingsTab/AccountSettingsTab'
 import PaymentSettingsTab from './PaymentSettingsTab/PaymentSettingsTab'
 import SavedSearchesTab from './SavedSearchesTab/SavedSearchesTab'
+import AuthorizedAppsTab from './AuthorizedAppsTab/AuthorizedAppsTab'
 import FullPageModal from 'routes/FullPageModal'
 import deactivateMe from 'store/actions/deactivateMe'
 import deleteMe from 'store/actions/deleteMe'
@@ -28,7 +29,6 @@ import getMyMemberships from 'store/selectors/getMyMemberships'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
 import {
   updateUserSettings,
-  unlinkAccount,
   registerStripeAccount
 } from './UserSettings.store'
 import { fetchLocation } from 'components/LocationInput/LocationInput.store'
@@ -68,8 +68,6 @@ const UserSettings = () => {
         <EditProfileTab
           currentUser={currentUser}
           updateUserSettings={(...args) => dispatch(updateUserSettings(...args))}
-          loginWithService={() => {}} // This action is not provided in the original code
-          unlinkAccount={(...args) => dispatch(unlinkAccount(...args))}
           setConfirm={setConfirm}
           fetchLocation={(...args) => dispatch(fetchLocation(...args))}
           fetchPending={fetchPending}
@@ -124,6 +122,11 @@ const UserSettings = () => {
       name: t('Saved Searches'),
       path: 'saved-searches',
       component: <SavedSearchesTab />
+    },
+    {
+      name: t('Authorized apps'),
+      path: 'authorized-apps',
+      component: <AuthorizedAppsTab />
     },
     {
       path: 'subscriptions',

@@ -1,14 +1,14 @@
 import { createSelector } from 'reselect'
-import { filter, isFunction } from 'lodash'
+import { debounce, filter, isFunction } from 'lodash'
 import { Check, Play, CircleDashed, BookmarkCheck, Bookmark, Bell, BellOff, Pencil, Link2, Flag, Copy, Pin, PinOff, Trash2, Library, LibraryBig } from 'lucide-react'
 import { DateTime } from 'luxon'
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import ReactDOM from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { push } from 'redux-first-history'
 import { Link, useLocation } from 'react-router-dom'
-import { MAX_PINNED_POSTS_PER_VIEW, TextHelpers } from '@hylo/shared'
+import { AnalyticsEvents, MAX_PINNED_POSTS_PER_VIEW, TextHelpers } from '@hylo/shared'
 import { formatUserDatePair } from 'util/dateFormat'
 import Avatar from 'components/Avatar'
 import Dropdown from 'components/Dropdown'
@@ -19,9 +19,11 @@ import FlagBadge from 'components/FlagBadge'
 import Icon from 'components/Icon'
 import Tooltip from 'components/Tooltip'
 import PostCompletion from '../PostCompletion'
+import TaskStatusChip from 'components/TaskStatusChip'
+import ConvertProjectPill from 'components/ConvertProjectPill'
 import { getPostTypeIcon, PROPOSAL_STATUS_CASUAL, PROPOSAL_STATUS_COMPLETED } from 'store/models/Post'
 import { RESP_ADMINISTRATION, RESP_MANAGE_CONTENT } from 'store/constants'
-import { removePostFromUrl, editPostUrl, duplicatePostUrl, postUrl, groupUrl, personUrl, tagSearchUrl, spaceUrl } from '@hylo/navigation'
+import { removePostFromUrl, editPostUrl, duplicatePostUrl, postUrl as buildPostUrl, groupUrl, personUrl, tagSearchUrl, spaceUrl } from '@hylo/navigation'
 import getMe from 'store/selectors/getMe'
 import deletePostAction from 'store/actions/deletePost'
 import removePostAction from 'store/actions/removePost'
@@ -34,14 +36,16 @@ import useCurrentPinnableView from 'hooks/useCurrentPinnableView'
 import { displayNameForView } from '@hylo/presenters/GroupViewPresenter'
 import { useEffectiveGroupSlug, useGroupRouteOpts } from 'contexts/SpaceGroupContext'
 import pinPostAction from 'store/actions/pinPost'
+import { fetchTaskPlacements } from 'store/actions/taskActions'
+import { showTaskDoneToast, undoTaskDoneChange } from 'components/TaskBoard/taskDoneToast'
+import { followPost as followPostAction, unfollowPost as unfollowPostAction } from 'store/actions/followPost'
+import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
 import { cn } from 'util/index'
 import {
   unfulfillPost as unfulfillPostAction,
   fulfillPost as fulfillPostAction,
   savePost as savePostAction,
   unsavePost as unsavePostAction,
-  followPost as followPostAction,
-  unfollowPost as unfollowPostAction,
   getGroup,
   updateProposalOutcome as updateProposalOutcomeAction
 } from './PostHeader.store'
@@ -70,7 +74,7 @@ const selectPostHeaderStateProps = createSelector(
     currentUser,
     group,
     moderationActionsGroupUrl: group && groupUrl(group.slug, 'moderation'),
-    postUrl: postUrl(postId, routeParams),
+    postUrl: buildPostUrl(postId, routeParams),
     responsibilities,
     roles
   })
@@ -114,7 +118,7 @@ function PostHeader (props) {
     timezone,
     fulfilledAt,
     savedAt,
-    following,
+    isFollowing,
     canEdit: canEditFromServer,
     groups: postGroups = []
   } = post
@@ -142,6 +146,10 @@ function PostHeader (props) {
   // Other group admins can edit too when the creator allowed it (#1727); the server decides
   const canEdit = isCreator || !!canEditFromServer
   const canFlag = !isCreator
+  // A legacy project post can become a project space. Only its creator is offered this, and
+  // only in a group where they are allowed to create spaces.
+  const canConvertToSpace = type === 'project' && isCreator && !!group?.id && group.type !== 'space' &&
+    responsibilities.includes(RESP_ADMINISTRATION)
   const canModerate = !isCreator && responsibilities.includes(RESP_MANAGE_CONTENT)
   const pinnableView = useCurrentPinnableView()
   const belongsToCurrentGroup = (postGroups || []).length === 0 ||
@@ -231,23 +239,50 @@ function PostHeader (props) {
     onRemovePost?.(id)
   }, [canModerate, id, groupSlug, dispatch, closeUrl, onRemovePost])
 
-  const fulfillPost = useCallback(() => {
-    if (!canCompletePost) return
+  // A task is completed by anyone who can work on it, as on its board. Completing or reopening
+  // it moves it to a done (or not done) column, so its status is reloaded afterwards.
+  const isTask = type === 'task'
+  const canFulfill = isTask ? canEdit && !!currentUser : canCompletePost
+  const refreshTask = useCallback(() => {
+    if (isTask) dispatch(fetchTaskPlacements(id))
+  }, [isTask, id, dispatch])
+
+  // Completing or reopening a task says so, with an Undo that reverses it and puts the task back
+  // in the column and place it had on each of its boards
+  const announceTaskDone = useCallback((done) => {
+    if (!isTask) return
+    showTaskDoneToast({
+      t,
+      task: post,
+      done,
+      onUndo: async () => {
+        await undoTaskDoneChange({ dispatch, t, postId: id })
+        refreshTask()
+      }
+    })
+  }, [isTask, post, id, dispatch, refreshTask, t])
+
+  const fulfillPost = useCallback(async () => {
+    if (!canFulfill) return
     if (fulfillPostProp) {
       fulfillPostProp(id)
     } else {
-      dispatch(fulfillPostAction(id))
+      await dispatch(fulfillPostAction(id))
+      refreshTask()
+      announceTaskDone(true)
     }
-  }, [canCompletePost, fulfillPostProp, id, dispatch])
+  }, [canFulfill, fulfillPostProp, id, dispatch, refreshTask, announceTaskDone])
 
-  const unfulfillPost = useCallback(() => {
-    if (!canCompletePost) return
+  const unfulfillPost = useCallback(async () => {
+    if (!canFulfill) return
     if (unfulfillPostProp) {
       unfulfillPostProp(id)
     } else {
-      dispatch(unfulfillPostAction(id))
+      await dispatch(unfulfillPostAction(id))
+      refreshTask()
+      announceTaskDone(false)
     }
-  }, [canCompletePost, unfulfillPostProp, id, dispatch])
+  }, [canFulfill, unfulfillPostProp, id, dispatch, refreshTask, announceTaskDone])
 
   const savePost = useCallback(() => {
     if (savePostProp) {
@@ -265,6 +300,21 @@ function PostHeader (props) {
     }
   }, [unsavePostProp, id, dispatch])
 
+  // Typed locally and saved once typing pauses (or the field loses focus)
+  const [proposalOutcomeInput, setProposalOutcomeInput] = useState(proposalOutcome || '')
+  useEffect(() => {
+    setProposalOutcomeInput(proposalOutcome || '')
+  }, [proposalOutcome])
+  const saveProposalOutcome = useMemo(() => debounce((outcome) => {
+    if (!canEdit) return
+    dispatch(updateProposalOutcomeAction(id, outcome))
+  }, 600), [canEdit, id, dispatch])
+  useEffect(() => () => saveProposalOutcome.flush(), [saveProposalOutcome])
+  const handleProposalOutcomeChange = useCallback((event) => {
+    setProposalOutcomeInput(event.target.value)
+    saveProposalOutcome(event.target.value)
+  }, [saveProposalOutcome])
+
   const followPost = useCallback(() => {
     dispatch(followPostAction(id))
   }, [id, dispatch])
@@ -272,11 +322,6 @@ function PostHeader (props) {
   const unfollowPost = useCallback(() => {
     dispatch(unfollowPostAction(id))
   }, [id, dispatch])
-
-  const updateProposalOutcome = useCallback((proposalOutcome) => {
-    if (!canEdit) return
-    dispatch(updateProposalOutcomeAction(id, proposalOutcome))
-  }, [canEdit, id, dispatch])
 
   const flagPostFunc = () =>
     canFlag ? () => { setFlaggingVisible(true) } : undefined
@@ -315,7 +360,12 @@ function PostHeader (props) {
   if (!creator) return null
 
   const copyLink = () => {
-    navigator.clipboard.writeText(`${window.location.protocol}//${window.location.host}${postUrl}`)
+    // A link copied while the post is open over search is /search/post/:id.
+    // Opening that later shows the post on a blank search page, and leaving
+    // the post returns to it. Share the standalone post URL instead.
+    const sharePath = routeParams.context === 'search' ? buildPostUrl(id, { context: '' }) : postUrl
+    navigator.clipboard.writeText(`${window.location.protocol}//${window.location.host}${sharePath}`)
+    dispatch(trackAnalyticsEvent(AnalyticsEvents.POST_SHARED, { postId: id, type, source: 'copy_link' }))
   }
 
   const creatorUrl = personUrl(creator.id, routeParams.groupSlug)
@@ -362,7 +412,7 @@ function PostHeader (props) {
       copyLinkItem,
       { icon: pinned ? <PinOff className='w-4 h-4 text-foreground' /> : <Pin className={cn('w-4 h-4', pinDisabled ? 'text-foreground/40' : 'text-foreground')} />, label: pinned ? t('Unpin from View') : t('Pin to View'), onClick: canPin ? handlePinPost : undefined, disabled: pinDisabled, tooltip: pinTooltip },
       { icon: savedAt ? <BookmarkCheck className='w-4 h-4 text-foreground' /> : <Bookmark className='w-4 h-4 text-foreground' />, label: savedAt ? t('Unsave Post') : t('Save Post'), onClick: savedAt ? unsavePost : savePost },
-      { icon: following ? <BellOff className='w-4 h-4 text-foreground' /> : <Bell className='w-4 h-4 text-foreground' />, label: following ? t('Unfollow Post') : t('Follow Post'), onClick: following ? unfollowPost : followPost },
+      { icon: isFollowing ? <BellOff className='w-4 h-4 text-foreground' /> : <Bell className='w-4 h-4 text-foreground' />, label: isFollowing ? t('Unfollow Post') : t('Follow Post'), onClick: isFollowing ? unfollowPost : followPost },
       { icon: <Flag className='w-4 h-4 text-foreground' />, label: t('Flag'), onClick: flagPostFunc() },
       { icon: <Copy className='w-4 h-4 text-foreground' />, label: t('Duplicate'), onClick: duplicatePost },
       addToCollectionItem,
@@ -371,10 +421,11 @@ function PostHeader (props) {
       { icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Remove From Group'), onClick: canModerate ? () => removePost(t('Are you sure you want to remove this post? You cannot undo this.')) : undefined, red: true }
     ], item => item && (isFunction(item.onClick) || item.disabled || item.items?.length))
 
-  const typesWithTimes = ['action', 'offer', 'request', 'resource', 'project', 'proposal']
+  const typesWithTimes = ['action', 'offer', 'request', 'resource', 'project', 'task', 'proposal']
   const canHaveTimes = typesWithTimes.includes(type)
 
-  const typesWithCompletion = ['offer', 'request', 'resource', 'project', 'proposal']
+  // A task can also be completed by moving it to a done column (see TaskStatusChip)
+  const typesWithCompletion = ['offer', 'request', 'resource', 'project', 'proposal', 'task']
   const canBeCompleted = typesWithCompletion.includes(type) && (type !== 'proposal' || (proposalStatus === PROPOSAL_STATUS_COMPLETED || proposalStatus === PROPOSAL_STATUS_CASUAL))
   const actualEndTime = fulfilledAt && fulfilledAt < endTime ? fulfilledAt : endTime
 
@@ -402,7 +453,9 @@ function PostHeader (props) {
   if (fulfilledAt && fulfilledAt <= endTime) {
     endString = t('Completed: {{endTime}}', { endTime: endDisplay })
   } else {
-    endString = TextHelpers.isDateInTheFuture(endTime) ? t('Ends: {{endTime}}', { endTime: endDisplay }) : actualEndTime ? t('Ended: {{endTime}}', { endTime: endDisplay }) : false
+    endString = type === 'task' && endTime
+      ? t('Due: {{endTime}}', { endTime: endDisplay })
+      : TextHelpers.isDateInTheFuture(endTime) ? t('Ends: {{endTime}}', { endTime: endDisplay }) : actualEndTime ? t('Ended: {{endTime}}', { endTime: endDisplay }) : false
   }
 
   let timeWindow = ''
@@ -432,14 +485,14 @@ function PostHeader (props) {
                 </Link>
                 {/* Where a child post lives, under the author — replaces the tab that floated above the card */}
                 {childGroupLabel && (
-                  <span className='text-xs text-foreground/50 truncate leading-tight'>{childGroupLabel}</span>
+                  <span className='text-xs text-foreground-muted truncate leading-tight'>{childGroupLabel}</span>
                 )}
               </div>
             </Highlight>
             {/* Wraps rather than clips: on phones the badge drops to the next
                 line instead of getting cropped by the header's overflow-hidden */}
             <div className='flex items-center flex-wrap gap-y-1 ml-2'>
-              <span className='text-foreground/50 text-2xs whitespace-nowrap mr-3' data-tooltip-id={`dateTip-${id}`} data-tooltip-content={exactCreatedTimestamp}>
+              <span className='text-foreground-muted text-2xs whitespace-nowrap mr-3' data-tooltip-id={`dateTip-${id}`} data-tooltip-content={exactCreatedTimestamp}>
                 {createdTimestamp}
               </span>
               {/* Phones keep just the gold pin square; the label returns at xs */}
@@ -488,32 +541,44 @@ function PostHeader (props) {
       </div>
 
       <div className={cn('flex flex-col xs:flex-row justify-between')}>
+        {type === 'task' && (
+          <div className={cn('ml-2 mb-1', { hidden: constrained })}>
+            <TaskStatusChip post={post} groupId={group?.id} canEdit={canEdit && !!currentUser} />
+          </div>
+        )}
+        {canConvertToSpace && (
+          <div className={cn('ml-2 mb-1', { hidden: constrained })}>
+            <ConvertProjectPill postId={id} group={group} />
+          </div>
+        )}
         {canHaveTimes && timeWindow.length > 0 && (
           <div className={cn('ml-2 mb-1 bg-selected/10 p-1 rounded-lg text-selected text-xs font-bold flex items-center justify-center inline-block px-2', { hidden: constrained })}>
             {timeWindow}
           </div>
         )}
       </div>
-      {canBeCompleted && canCompletePost && expanded && (
+      {canBeCompleted && canFulfill && expanded && (
         <PostCompletion
           type={type}
           startTime={startTime}
           endTime={endTime}
           isFulfilled={!!fulfilledAt}
-          isModerator={canCompleteAsModerator}
+          isModerator={!isTask && canCompleteAsModerator}
           fulfillPost={fulfillPost}
           unfulfillPost={unfulfillPost}
         />
       )}
       {
-        canEdit && expanded && fulfilledAt && type === 'proposal' && (
+        canEdit && expanded && type === 'proposal' && (fulfilledAt || proposalStatus === PROPOSAL_STATUS_COMPLETED) && (
           <div className='bg-muted text-muted-foreground text-sm flex flex-col gap-2 justify-between m-2 p-2 border border-dashed rounded'>
             <input
               type='text'
               className='pl-3 h-9 w-full outline-none border-none rounded disabled:text-gray-400 placeholder:text-gray-300'
-              placeholder='Summarize the outcome'
-              value={proposalOutcome || ''}
-              onChange={e => updateProposalOutcome(e.target.value)}
+              placeholder={t('Summarize the outcome')}
+              aria-label={t('Summarize the outcome')}
+              value={proposalOutcomeInput}
+              onChange={handleProposalOutcomeChange}
+              onBlur={() => saveProposalOutcome.flush()}
             />
           </div>
         )
@@ -524,6 +589,7 @@ function PostHeader (props) {
           <FlagContent
             type='post'
             linkData={flagPostData}
+            groupNames={(postGroups || []).map(postGroup => postGroup.name)}
             onClose={() => setFlaggingVisible(false)}
           />,
           document.body
@@ -534,6 +600,7 @@ function PostHeader (props) {
           <FlagGroupContent
             type='post'
             linkData={flagPostData}
+            groupNames={(postGroups || []).map(postGroup => postGroup.name)}
             onClose={() => setFlaggingVisible(false)}
           />,
           document.body

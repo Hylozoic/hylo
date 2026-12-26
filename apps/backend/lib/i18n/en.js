@@ -47,6 +47,13 @@ exports.en = {
   rsvpNotGoing: () => 'Not Going to',
   moderationYouFlaggedPostEmailContent: ({ post, group }) => `You flagged post "${post.summary()}" in group ${group.get('name')} as violating a group agreement. \n`,
   moderationYourPostWasFlagged: () => 'Your post was flagged',
+  moderationYouFlaggedAComment: () => 'You flagged a comment',
+  moderationYourCommentWasFlagged: () => 'Your comment was flagged',
+  moderationClearedFlagFromYourComment: () => 'Moderator cleared a flag from your comment',
+  moderationYouFlaggedCommentEmailContent: ({ summary, group }) => `You flagged the comment "${summary}" in group ${group.get('name')} as violating a group agreement. \n`,
+  moderationFlaggedCommentEmailContent: ({ summary, group }) => `Your comment "${summary}" in group ${group.get('name')} was flagged as violating a group agreement. \n`,
+  moderationClearedCommentEmailContent: ({ summary, group }) => `Your comment "${summary}" in group ${group.get('name')} was cleared of a group agreement violation. \n`,
+  moderationReporterClearedCommentEmailContent: ({ summary, group }) => `The comment "${summary}" in group ${group.get('name')} that you flagged was cleared of a group agreement violation. \n`,
   moderationPostClosedEmailSubject: () => 'Your post was closed',
   moderationPostReopenedEmailSubject: () => 'Your post was reopened',
   moderationPostClosedEmailContent: ({ post, group, actor }) => `${actor.get('name')} closed your post "${post.summary()}" in group ${group.get('name')}. \n`,
@@ -83,6 +90,12 @@ exports.en = {
     ? `${actor.get('name')} asked to join ${groupName} in ${parentGroupName}`
     : `${actor.get('name')} asked to join ${groupName}`,
   textForMemberJoinedGroup: ({ group, actor }) => `New member has joined ${group.get('name')}: ${actor.get('name')}`,
+  textForTask: ({ post, actor, reason, meta = {} }) => {
+    const name = post.summary()
+    if (reason === 'taskAssigned') return `${actor.get('name')} assigned you to "${name}"`
+    if (reason === 'taskStatusChanged') return `${actor.get('name')} moved "${name}" to ${meta.statusName}`
+    return meta.when === 'today' ? `"${name}" is due today` : `"${name}" is due tomorrow`
+  },
   textForPostModeratedFulfillment: ({ post, actor, reason }) => {
     const postName = post.summary()
     if (reason === 'postUnfulfilled') {

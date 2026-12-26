@@ -1,7 +1,5 @@
 /* globals _, ProjectContribution */
 
-import data from '@emoji-mart/data'
-import { init, getEmojiDataFromNative } from 'emoji-mart'
 import { difference, filter, get, omitBy, uniq, uniqBy, isEmpty, intersection, isUndefined, pick } from 'lodash/fp'
 import { DateTime } from 'luxon'
 import format from 'pg-format'
@@ -23,8 +21,7 @@ import { defaultTimezone, wherePostedInGroups } from '../../lib/group/digest2/ut
 import { publishPostUpdate } from '../../lib/postSubscriptionPublisher'
 import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
 import { groupIdsForPost, track as recordActivity } from '../../lib/analytics/track'
-
-init({ data })
+import emojiLabel from '../../lib/emojiLabel'
 
 /** Records a proposal vote after it has been saved. */
 function recordProposalVote (post, userId, vote) {
@@ -246,8 +243,9 @@ module.exports = bookshelf.Model.extend(Object.assign({
     return type ? relation.query({ where: { type } }) : relation
   },
 
+  // Reports about the post itself; reports about one of its comments are left out
   moderationActions: function () {
-    return this.hasMany(ModerationAction)
+    return this.hasMany(ModerationAction).query(q => q.whereNull('moderation_actions.comment_id'))
   },
 
   postMemberships: function () {
@@ -439,13 +437,6 @@ module.exports = bookshelf.Model.extend(Object.assign({
     if (!userId) return null
     const pu = await this.loadPostInfoForUser(userId)
     return (pu && pu.get('saved_at')) || null
-  },
-
-  /** Whether this user is subscribed to updates on the post. */
-  async followingForUser (userId) {
-    if (!userId) return false
-    const pu = await this.loadPostInfoForUser(userId)
-    return !!(pu && pu.get('following') && pu.get('active'))
   },
 
   presentForEmail: function ({ clickthroughParams = '', context, fundingRound, group, type = 'full', locale }) {
@@ -815,8 +806,6 @@ module.exports = bookshelf.Model.extend(Object.assign({
       const reactionsSummary = this.get('reactions_summary') || {}
       const reactionCount = reactionsSummary[emojiFull] || 0
 
-      const emojiObject = await getEmojiDataFromNative(emojiFull)
-
       await new Reaction({
         date_reacted: new Date(),
         entity_id: this.id,
@@ -824,7 +813,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
         emoji_base: emojiFull,
         emoji_full: emojiFull,
         entity_type: 'post',
-        emoji_label: emojiObject.shortcodes
+        emoji_label: emojiLabel(emojiFull)
       }).save({}, { transacting: trx })
 
       await this.addFollowers([userId])
@@ -914,6 +903,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
     REQUEST: 'request',
     RESOURCE: 'resource',
     SUBMISSION: 'submission',
+    TASK: 'task',
     THREAD: 'thread',
     WELCOME: 'welcome'
   },
@@ -1055,7 +1045,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
     const startingSoon = await Post.collection().query(function (qb) {
       wherePostedInGroups(qb, groupIds)
       qb.whereRaw('(posts.start_time between ? and ?)', [startTime, endTime])
-      qb.whereIn('posts.type', ['event', 'offer', 'project', 'proposal', 'resource', 'request'])
+      qb.whereIn('posts.type', ['event', 'offer', 'project', 'task', 'proposal', 'resource', 'request'])
       qb.where('posts.fulfilled_at', null)
       qb.where('posts.active', true)
       qb.orderBy('posts.start_time', 'asc')

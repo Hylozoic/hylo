@@ -42,6 +42,14 @@ export default function postCardFieldsFragment ({ includeGroups = true } = {}) {
     }
   }
   fulfilledAt
+  taskPlacements {
+    id
+    groupId
+    taskStatusId
+    statusName
+    statusCategory
+    position
+  }
   groupAdminsCanEdit
   isAnonymousVote
   isPublic
@@ -74,7 +82,7 @@ export default function postCardFieldsFragment ({ includeGroups = true } = {}) {
   proposalStatus
   quorum
   savedAt
-  following
+  isFollowing
   startTime
   timezone
   title

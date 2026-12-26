@@ -12,6 +12,7 @@ const OIDCAdapter = require('./api/services/oidc/KnexAdapter')
 const { computeDueSnapshots } = require('./lib/analytics/snapshots')
 const { computeDailyCounts } = require('./lib/analytics/dailyCounts')
 const { utcDay } = require('./lib/analytics/periods')
+const { sendTaskDueReminders } = require('./api/models/task/notifications')
 
 const sendAndLogDigests = type =>
   digest2.sendAllDigests(type)
@@ -55,6 +56,12 @@ const daily = now => {
   sails.log.debug('Sending expired access notifications')
   tasks.push(ContentAccess.sendExpiredAccessNotifications().then(count => sails.log.debug(`Sent ${count} expired access notification emails`)))
 
+  sails.log.debug('Emailing API key expiry reminders')
+  tasks.push(ApiKey.sendExpiryReminders().then(count => {
+    sails.log.debug(`Sent ${count} API key expiry reminders`)
+    return count
+  }).catch(err => sails.log.error('API key expiry reminders failed; continuing daily tasks', err)))
+
   sails.log.debug('Cleaning up expired OIDC payloads')
   tasks.push(OIDCAdapter.cleanupExpired().then(count => {
     sails.log.debug(`Removed ${count} expired OIDC payloads`)
@@ -66,6 +73,12 @@ const daily = now => {
 
 const hourly = now => {
   const tasks = [
+    sendTaskDueReminders()
+      .then(count => sails.log.debug(`Sent ${count} task due reminders`))
+      .catch(err => {
+        sails.log.error('Task due reminders failed; continuing hourly tasks', err)
+        return 0
+      }),
     GroupViewUser.sendDigests()
       .then(count => sails.log.debug(`Sent ${count} chat digests`))
       .catch(err => {

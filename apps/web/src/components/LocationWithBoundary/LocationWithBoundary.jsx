@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import ErrorBoundary from 'components/ErrorBoundary'
 import LocationInput from 'components/LocationInput/LocationInput'
 import { cn } from 'util/index'
+import { getBrowserPosition } from 'util/browserPosition'
 
 // The drawing map pulls in deck.gl + mapbox; only load it once someone opens it
 const EditableMap = lazy(() => import('components/Map/EditableMap/EditableMap'))
@@ -56,9 +57,8 @@ export default function LocationWithBoundary ({
 
   // With no location chosen yet, start the map near the person drawing instead of the map's generic fallback
   useEffect(() => {
-    if (!showMap || locationObject?.center || browserCenter || !navigator.geolocation) return
-    navigator.geolocation.getCurrentPosition(position =>
-      setBrowserCenter({ lat: position.coords.latitude, lng: position.coords.longitude }))
+    if (!showMap || locationObject?.center || browserCenter) return
+    getBrowserPosition(setBrowserCenter)
   }, [showMap, locationObject?.center, browserCenter])
 
   const mapLocation = locationObject?.center ? locationObject : (browserCenter ? { center: browserCenter } : null)
@@ -88,7 +88,7 @@ export default function LocationWithBoundary ({
           <button
             type='button'
             onClick={() => setShowMap(true)}
-            className='absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-semibold text-foreground/50 hover:text-foreground hover:bg-foreground/5 transition-colors'
+            className='absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-semibold text-foreground-muted hover:text-foreground hover:bg-foreground/5 transition-colors'
             data-testid='draw-boundary'
           >
             <VectorPolygonIcon className='w-3.5 h-3.5' />
@@ -99,7 +99,7 @@ export default function LocationWithBoundary ({
       {showMap && (
         <div ref={editorRef} className='flex flex-col gap-2' data-testid='boundary-editor'>
           <div className='flex items-center justify-between gap-3'>
-            <span className='text-xs text-foreground/60'>
+            <span className='text-xs text-foreground-muted'>
               {geoShape
                 ? t('Boundary drawn. Use the pen to redraw it.')
                 : t('Click the map to add points. Click the first point or press Enter to finish.')}
@@ -107,7 +107,7 @@ export default function LocationWithBoundary ({
             <button
               type='button'
               onClick={removeBoundary}
-              className='shrink-0 text-xs font-semibold text-foreground/60 hover:text-foreground transition-colors'
+              className='shrink-0 text-xs font-semibold text-foreground-muted hover:text-foreground transition-colors'
             >
               {geoShape ? t('Remove boundary') : t('Cancel')}
             </button>

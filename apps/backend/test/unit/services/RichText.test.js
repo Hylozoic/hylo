@@ -67,6 +67,11 @@ describe('RichText', function () {
       )
       expect(actual).to.equal('<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>')
     })
+
+    it('keeps underline and strikethrough', () => {
+      const html = '<p><u>underlined</u> and <s>struck</s></p>'
+      expect(RichText.processHTML(html)).to.equal(html)
+    })
   })
 
   describe('sanitizeHTML', () => {
@@ -84,6 +89,11 @@ describe('RichText', function () {
         '<iframe src="https://evil.example/"></iframe>'
       )
       expect(actual).to.equal('<video data-type="embed" src="https://player.vimeo.com/video/70509133"></video>')
+    })
+
+    it('keeps underline and strikethrough', () => {
+      const html = '<p><u>underlined</u> and <s>struck</s></p>'
+      expect(RichText.sanitizeHTML(html)).to.equal(html)
     })
 
     it('returns empty values unchanged', () => {

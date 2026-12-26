@@ -93,6 +93,7 @@ import SpaceContent from 'routes/SpaceContent'
 import SpaceCollection from 'routes/SpaceCollection'
 import Themes from 'routes/Themes'
 import UserSettings from 'routes/UserSettings'
+import DeveloperPortal from 'routes/DeveloperPortal'
 import WelcomeWizardRouter from 'routes/WelcomeWizardRouter'
 import { VIEW_DRAFTS } from 'store/constants'
 import { isAtReturnToPath } from 'util/returnToPath'
@@ -167,7 +168,9 @@ export default function AuthLayoutRouter (props) {
       { path: 'my/*', context: 'my' },
       { path: 'my', context: 'my' },
       { path: 'management/*', context: 'management' },
-      { path: 'management', context: 'management' }
+      { path: 'management', context: 'management' },
+      { path: 'developer/*', context: 'developer' },
+      { path: 'developer', context: 'developer' }
     ]
     const match = matches.find(match => matchPath(match, location.pathname))
     const matchResult = match ? matchPath(match, location.pathname) : null
@@ -1050,6 +1053,7 @@ export default function AuthLayoutRouter (props) {
                 {!isCardMenuUser && <Route path='my/*' element={<ContextMenu context={pathMatchParams?.context} currentGroup={currentGroup} mapView={isMapView} />} />}
                 {!isCardMenuUser && <Route path='all/*' element={<ContextMenu context={pathMatchParams?.context} currentGroup={currentGroup} mapView={isMapView} />} />}
                 {currentUser?.isAdmin && <Route path='management/*' element={<ContextMenu currentGroup={null} mapView={false} />} />}
+                <Route path='developer/*' element={<ContextMenu currentGroup={null} mapView={false} />} />
                 <Route path='groups/:joinGroupSlug/join/:accessCode' element={null} />
                 {/* Simple groups: ContextMenu only renders for /settings (the settings sidebar).
                     Group home shows just the GlobalNav + ContextMenuGrid — no sidebar context menu. */}
@@ -1079,6 +1083,8 @@ export default function AuthLayoutRouter (props) {
                 <Route path='all/stream/*' element={<RedirectStreamToAll basePath='/all' />} />
                 <Route path='public/all/*' element={<ViewContent context='public' view='all' />} />
                 <Route path='public/stream/*' element={<RedirectStreamToAll basePath='/public' />} />
+                <Route path='all/tasks/*' element={<ViewContent context='all' view='tasks' />} />
+                <Route path='public/tasks/*' element={<ViewContent context='public' view='tasks' />} />
                 <Route path='all/projects/*' element={<ViewContent context='all' view='projects' />} />
                 <Route path='public/projects/*' element={<ViewContent context='public' view='projects' />} />
                 <Route path='all/proposals/*' element={<ViewContent context='all' view='proposals' />} />
@@ -1133,6 +1139,7 @@ export default function AuthLayoutRouter (props) {
                             <Route path='discussions/*' element={<ViewContent context='groups' view='discussions' />} />
                             <Route path='events/*' element={<ViewContent context='groups' view='events' />} />
                             <Route path='resources/*' element={<ViewContent context='groups' view='resources' />} />
+                            <Route path='tasks/*' element={<ViewContent context='groups' view='tasks' />} />
                             <Route path='projects/*' element={<ViewContent context='groups' view='projects' />} />
                             <Route path='proposals/*' element={<ViewContent context='groups' view='proposals' />} />
                             <Route path='requests-and-offers/*' element={<ViewContent context='groups' view='requests-and-offers' />} />
@@ -1204,6 +1211,7 @@ export default function AuthLayoutRouter (props) {
                 <Route path='messages' element={<MessagesLayout />} />
                 <Route path='post/:postId/*' element={<PostDetail />} />
                 {/* Keep old settings paths for mobile */}
+                <Route path='developer/*' element={<DeveloperPortal />} />
                 <Route path='settings/*' element={<UserSettings />} />
                 <Route path='search/*' element={<Search />} />
                 <Route path='themes' element={<Themes />} />

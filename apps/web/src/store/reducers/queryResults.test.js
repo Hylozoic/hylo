@@ -473,10 +473,27 @@ describe('matchNewPostToPostsQuery', () => {
     expect(matchNewPostToPostsQuery(post, { ...groupStream, filter: 'event' })).toBe(null)
   })
 
+  it('respects the due date filter of task views', () => {
+    const task = { ...post, type: 'task' }
+    const dated = { ...task, endTime: '2030-01-01T00:00:00.000Z' }
+    const tasks = { ...groupStream, types: ['task'] }
+    expect(matchNewPostToPostsQuery(dated, { ...tasks, hasDueDate: true })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(task, { ...tasks, hasDueDate: true })).toBe(null)
+    expect(matchNewPostToPostsQuery(task, { ...tasks, hasDueDate: false })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(dated, { ...tasks, hasDueDate: false })).toBe(null)
+    expect(matchNewPostToPostsQuery(dated, tasks)).toBe('prepend')
+  })
+
   it('respects the topic filter of custom views and topic streams', () => {
     expect(matchNewPostToPostsQuery(post, { ...groupStream, types: ['discussion'], topics: ['123', '456'] })).toBe('prepend')
     expect(matchNewPostToPostsQuery(post, { ...groupStream, types: ['discussion'], topics: ['456'] })).toBe(null)
     expect(matchNewPostToPostsQuery(post, { ...groupStream, topic: '456' })).toBe(null)
+  })
+
+  it('matches custom views, which filter by topic name', () => {
+    expect(matchNewPostToPostsQuery(post, { ...groupStream, types: ['discussion'], topics: ['garden'] })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(post, { ...groupStream, types: ['discussion'], topics: ['webinar'] })).toBe(null)
+    expect(matchNewPostToPostsQuery({ ...post, topics: [] }, { ...groupStream, types: ['discussion'], topics: ['garden'] })).toBe(null)
   })
 
   it('only matches the groups the post is in, and parent groups that include child posts', () => {
@@ -493,8 +510,24 @@ describe('matchNewPostToPostsQuery', () => {
     expect(matchNewPostToPostsQuery(chat, { context: 'groups', slug: 'bar', filter: 'chat', sortBy: 'id', order: 'desc', childPostInclusion: 'no' })).toBe('prepend')
   })
 
-  it('leaves out searches and public streams for non-public posts', () => {
-    expect(matchNewPostToPostsQuery(post, { ...groupStream, search: 'garden' })).toBe(null)
+  it('matches searches as the backend does: title, details or creator name, ignoring case', () => {
+    const found = { ...post, title: 'Spring Planting', details: '<p>Bring <strong>seeds</strong></p>', creator: { id: '7', name: 'Ana Silva' } }
+    expect(matchNewPostToPostsQuery(found, { ...groupStream, search: 'planting' })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(found, { ...groupStream, search: 'SEEDS' })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(found, { ...groupStream, search: 'silva' })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(found, { ...groupStream, search: '  ' })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(found, { ...groupStream, search: 'harvest' })).toBe(null)
+  })
+
+  it('needs both the topic and the search term in custom views that have both', () => {
+    const found = { ...post, title: 'Webinar recording', creator: { id: '7', name: 'Ana' } }
+    const view = { ...groupStream, types: ['discussion'], topics: ['garden'], search: 'webinar' }
+    expect(matchNewPostToPostsQuery(found, view)).toBe('prepend')
+    expect(matchNewPostToPostsQuery({ ...found, title: 'Other' }, view)).toBe(null)
+    expect(matchNewPostToPostsQuery({ ...found, topics: [] }, view)).toBe(null)
+  })
+
+  it('leaves out public streams for non-public posts', () => {
     expect(matchNewPostToPostsQuery(post, { context: 'public' })).toBe(null)
     expect(matchNewPostToPostsQuery({ ...post, isPublic: true }, { context: 'public' })).toBe('prepend')
   })
@@ -506,6 +539,27 @@ describe('matchNewPostToPostsQuery', () => {
     expect(matchNewPostToPostsQuery(event, { ...upcoming, afterTime: '2030-02-01T00:00:00Z' })).toBe(null)
     expect(matchNewPostToPostsQuery(event, { ...upcoming, afterTime: undefined, beforeTime: '2030-01-01T00:00:00Z' })).toBe(null)
     expect(matchNewPostToPostsQuery(post, { ...groupStream, sortBy: 'votes' })).toBe('refetch')
+  })
+
+  it('keeps a new task out of streams, which show tasks only in their summary card', () => {
+    const task = { ...post, type: 'task' }
+    expect(matchNewPostToPostsQuery(task, groupStream)).toBe(null)
+    expect(matchNewPostToPostsQuery(task, { ...groupStream, filter: 'all' })).toBe(null)
+    expect(matchNewPostToPostsQuery(task, { ...groupStream, filter: 'all+notices' })).toBe(null)
+    expect(matchNewPostToPostsQuery(task, { ...groupStream, filter: 'chat' })).toBe(null)
+    // A view of tasks still gets it
+    expect(matchNewPostToPostsQuery(task, { ...groupStream, types: ['task'] })).toBe('prepend')
+    expect(matchNewPostToPostsQuery(task, { ...groupStream, filter: 'task' })).toBe('prepend')
+  })
+
+  it('puts a post with only one time in a calendar window when that time is inside it', () => {
+    const march = { ...groupStream, types: ['event', 'task'], sortBy: 'start_time', order: 'asc', afterTime: '2031-03-01T00:00:00Z', beforeTime: '2031-04-01T00:00:00Z' }
+    const due = time => ({ ...post, type: 'task', endTime: time })
+    expect(matchNewPostToPostsQuery(due('2031-03-15T09:00:00Z'), march)).toBe('refetch')
+    expect(matchNewPostToPostsQuery(due('2031-02-27T09:00:00Z'), march)).toBe(null)
+    expect(matchNewPostToPostsQuery(due('2031-04-02T09:00:00Z'), march)).toBe(null)
+    expect(matchNewPostToPostsQuery({ ...post, type: 'task', startTime: '2031-03-20T09:00:00Z' }, march)).toBe('refetch')
+    expect(matchNewPostToPostsQuery({ ...post, type: 'task' }, march)).toBe(null)
   })
 
   it('matches a collection only when the post was created into it', () => {
@@ -586,6 +640,38 @@ describe('RECEIVE_POST chat_activity', () => {
       hasMore: true,
       ids: ['500', '18', '11'],
       total: 3
+    })
+  })
+
+  it('removes a chat activity card that no longer has chats', () => {
+    const allActivityKey = '{"type":"FETCH_POSTS","params":{"childPostInclusion":"yes","context":"groups","filter":"all+notices","slug":"bar","sortBy":"created"}}'
+    const optimisticId = `${OPTIMISTIC_NOTICE_PREFIX}10:2026-08-14T04`
+    const state = {
+      [allActivityKey]: {
+        hasMore: true,
+        ids: ['500', optimisticId, '18'],
+        total: 3
+      }
+    }
+    const action = {
+      type: RECEIVE_POST,
+      payload: {
+        data: {
+          post: {
+            id: '500',
+            type: 'chat_activity',
+            active: false,
+            noticeData: { bucketKey: '10:2026-08-14T04', postCount: 0, recentPostIds: [] },
+            groups: [{ slug: 'bar' }]
+          }
+        }
+      }
+    }
+
+    expect(queryResults(state, action)[allActivityKey]).toEqual({
+      hasMore: true,
+      ids: ['18'],
+      total: 1
     })
   })
 })

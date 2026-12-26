@@ -59,11 +59,13 @@ import fetchGroupTopic from 'store/actions/fetchGroupTopic'
 import fetchTopic from 'store/actions/fetchTopic'
 import fetchPosts from 'store/actions/fetchPosts'
 import fetchViewPinnedPosts from 'store/actions/fetchViewPinnedPosts'
+import TaskActivityCard from 'components/TaskActivityCard'
+import TaskBoard from 'components/TaskBoard'
 import { reorderViewPost } from 'store/actions/groupViews'
 // import toggleGroupTopicSubscribe from 'store/actions/toggleGroupTopicSubscribe'
 import { FETCH_POSTS, FETCH_TOPIC, FETCH_GROUP_TOPIC, CONTEXT_MY, VIEW_MENTIONS, VIEW_ANNOUNCEMENTS, VIEW_INTERACTIONS, VIEW_POSTS, VIEW_SAVED_POSTS, VIEW_DRAFTS, RESP_ADMINISTRATION, RESP_MANAGE_CONTENT } from 'store/constants'
 import presentPost from 'store/presenters/presentPost'
-import { buildKey, makeDropQueryResults } from 'store/reducers/queryResults'
+import { buildKey, makeDropQueryResults, STREAM_POST_TYPES } from 'store/reducers/queryResults'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import { getGroupViewById } from 'store/selectors/getGroupViews'
 import getMe from 'store/selectors/getMe'
@@ -78,11 +80,11 @@ import { TYPED_BADGE_VIEW_TYPES } from 'util/viewUnreadBadges'
 import { cn } from 'util/index'
 import useTour from 'tours/useTour'
 import { STREAM_TOUR_ID, streamTourSteps } from 'tours/streamTour'
-import { createPostUrl, groupUrl, spaceUrl } from '@hylo/navigation'
+import { createGroupModalUrl, createPostUrl, groupUrl, publicGroupsUrl, spaceUrl } from '@hylo/navigation'
 import { getLocaleFromLocalStorage } from 'util/locale'
 import { STREAM_MAIN_COLUMN_CLASS } from 'util/mainContentColumn'
 import { StreamSkeleton } from 'components/PostCard/PostCardSkeleton'
-import { shouldInheritUserStreamFilters } from './viewStreamFilters'
+import { shouldInheritUserStreamFilters, taskViewFilters } from './viewStreamFilters'
 
 const viewComponent = {
   cards: PostCard,
@@ -93,6 +95,10 @@ const viewComponent = {
 }
 
 const dropPostResults = makeDropQueryResults(FETCH_POSTS)
+
+// What a calendar shows when its view doesn't limit the post types: the stream's types plus tasks,
+// which the stream itself shows only in its summary card. Only posts with a date are on it.
+export const CALENDAR_POST_TYPES = [...STREAM_POST_TYPES, 'task']
 
 const MOUSE_ACTIVATION = { distance: 5 }
 const TOUCH_ACTIVATION = { delay: 180, tolerance: 8 }
@@ -237,12 +243,21 @@ export default function ViewContent (props) {
   const defaultActivePostsOnly = systemView?.defaultActivePostsOnly || get('settings.activePostsOnly', currentUser) || false
   const defaultChildPostInclusion = get('settings.streamChildPosts', currentUser) || systemView?.defaultChildPostInclusion || 'yes'
 
-  const querystringParams = getQuerystringParam(['s', 't', 'v', 'c', 'search', 'timeframe', 'activeOnly', 'rsvpFilter', 'calendarMode', 'calendarDate'], location)
+  const querystringParams = getQuerystringParam(['s', 't', 'v', 'c', 'search', 'timeframe', 'activeOnly', 'rsvpFilter', 'calendarMode', 'calendarDate', 'dueDate'], location)
 
   const search = querystringParams.search || (streamViewConfig?.type === 'stream' ? streamViewConfig.searchText : undefined)
-  const configuredViewMode = querystringParams.v || streamViewConfig?.defaultViewMode || defaultViewMode
-  const viewMode = configuredViewMode === 'map' ? 'cards' : configuredViewMode
+  // A typed view's own default (set in its view settings) comes before the system default
+  const typedViewDefaultViewMode = pinnableView?.type === view ? pinnableView?.settings?.defaultViewMode : undefined
+  // The view mode shown when the URL doesn't name one
+  const baseViewMode = streamViewConfig?.defaultViewMode || typedViewDefaultViewMode || defaultViewMode
+  const configuredViewMode = querystringParams.v || baseViewMode
+  // The kanban board belongs to one group's Tasks view; anywhere else it falls back to a list
+  const canShowKanban = view === 'tasks' && context === 'groups' && !!group?.id
+  const viewMode = configuredViewMode === 'map'
+    ? 'cards'
+    : (configuredViewMode === 'kanban' && !canShowKanban ? 'list' : configuredViewMode)
   const isCalendarViewMode = viewMode === 'calendar'
+  const isKanbanViewMode = viewMode === 'kanban'
   const collectionDefaultSort = streamViewConfig?.type === 'collection' ? 'order' : defaultSortBy
   let sortBy = querystringParams.s || streamViewConfig?.defaultSort || collectionDefaultSort
   if (!streamViewConfig && sortBy === 'order') {
@@ -275,6 +290,11 @@ export default function ViewContent (props) {
   }, [querystringParams.t, defaultPostType, postTypesAvailable])
 
   const topics = topic ? [topic.id] : streamViewConfig?.type === 'stream' ? streamViewConfig.topics : []
+
+  // Task views offer the due date filter (dueDate in the URL) and, in a space, no child groups toggle
+  const { showsOnlyTasks, dueDateFilter, hasDueDate, hideChildPostToggle } = taskViewFilters({
+    view, postTypeFilter, postTypesAvailable, groupType: group?.type, dueDate: querystringParams.dueDate
+  })
 
   const calendarModes = ['day', 'week', 'month']
   const calendarMode = calendarModes.includes(querystringParams.calendarMode)
@@ -311,6 +331,7 @@ export default function ViewContent (props) {
         first: 0,
         forCollection: null,
         groupId: group?.id,
+        hasDueDate,
         search,
         slug: groupSlug,
         sortBy,
@@ -333,6 +354,7 @@ export default function ViewContent (props) {
       first: numPostsToLoad,
       forCollection: streamViewConfig?.type === 'collection' ? streamViewConfig.collectionId : null,
       groupId: group?.id,
+      hasDueDate,
       search,
       slug: groupSlug,
       sortBy,
@@ -347,9 +369,10 @@ export default function ViewContent (props) {
       params.afterTime = luxonDate.startOf('month').startOf('week', { useLocaleWeeks: true }).startOf('day').toISO()
       params.beforeTime = luxonDate.endOf('month').endOf('week', { useLocaleWeeks: true }).plus({ day: 1 }).endOf('day').toISO()
       params.order = 'asc'
-      // Stream calendar has no view-level postTypes; events view already sets types: ['event']
+      // A calendar with no view-level postTypes (All Activity) shows every type of post with a date,
+      // tasks too (by due date); the events view already sets types: ['event']
       if (!params.filter && !params.types?.length) {
-        params.filter = 'event'
+        params.types = CALENDAR_POST_TYPES
       }
     } else if (view === 'events') {
       const today = DateTimeHelpers.dateTimeNow(getLocaleFromLocalStorage()).toISO()
@@ -379,7 +402,7 @@ export default function ViewContent (props) {
       }
     }
     return params
-  }, [activePostsOnly, calendarFetchMonthKey, isCalendarViewMode, childPostInclusion, context, streamViewConfig, group?.id, groupSlug, postTypeFilter, rsvpFilter, search, showChatActivity, sortBy, timeframe, topic?.id, topicName, view])
+  }, [activePostsOnly, calendarFetchMonthKey, isCalendarViewMode, childPostInclusion, context, streamViewConfig, group?.id, groupSlug, hasDueDate, postTypeFilter, rsvpFilter, search, showChatActivity, sortBy, timeframe, topic?.id, topicName, view])
 
   let name = presentedGroupView
     ? displayNameForView(presentedGroupView, t)
@@ -543,12 +566,13 @@ export default function ViewContent (props) {
   }, [dispatch, fetchPostsParam, isCalendarViewMode, view])
 
   useEffect(() => {
-    if (isDraftsView) return
+    // The kanban board loads its own columns and cards
+    if (isDraftsView || isKanbanViewMode) return
     if ((!customViewId || streamViewConfig?.type === 'stream' || streamViewConfig?.type === 'collection') && (!topicName || topic)) {
       // Fetch posts, unless the custom view has not fully loaded yet, or the topic has not fully loaded yet
       fetchPostsFrom(0)
     }
-  }, [fetchPostsParam, isDraftsView])
+  }, [fetchPostsParam, isDraftsView, isKanbanViewMode])
 
   // A post was just created into this list while it was on screen — reload its first page.
   // (A list that went stale while unmounted is replaced by the fetch above.)
@@ -588,10 +612,12 @@ export default function ViewContent (props) {
     dispatch(changeQuerystringParam(location, 's', sort, 'all'))
   }, [location])
 
-  const changeView = useCallback(view => {
-    dispatch(updateUserSettings({ settings: { streamViewMode: view } }))
-    dispatch(changeQuerystringParam(location, 'v', view, 'cards'))
-  }, [location])
+  const changeView = useCallback(mode => {
+    // Kanban only exists on Tasks views, so it is not remembered as the person's mode for every stream
+    if (mode !== 'kanban') dispatch(updateUserSettings({ settings: { streamViewMode: mode } }))
+    // The URL only carries the mode when it differs from what this view shows by default
+    dispatch(changeQuerystringParam(location, 'v', mode, baseViewMode))
+  }, [location, baseViewMode])
 
   const changeActivePostsOnly = useCallback(v => {
     dispatch(changeQuerystringParam(location, 'activeOnly', v, false))
@@ -602,8 +628,9 @@ export default function ViewContent (props) {
     dispatch(changeQuerystringParam(location, 'c', childPostsBool, 'yes'))
   }, [location])
 
-  const changeSearch = useCallback(search => {
-    dispatch(changeQuerystringParam(location, 'search', search, 'all'))
+  // The board's search-as-you-type replaces the history entry rather than adding one per search
+  const changeSearch = useCallback((search, { replace } = {}) => {
+    dispatch(changeQuerystringParam(location, 'search', search, 'all', replace))
   }, [location])
 
   const changeTimeframe = useCallback(timeframe => {
@@ -612,6 +639,11 @@ export default function ViewContent (props) {
 
   const changeRsvpFilter = useCallback(rsvpValue => {
     dispatch(changeQuerystringParam(location, 'rsvpFilter', rsvpValue, 'all'))
+  }, [location])
+
+  // 'with', 'without', or undefined for both (which leaves dueDate out of the URL)
+  const changeDueDateFilter = useCallback(value => {
+    dispatch(changeQuerystringParam(location, 'dueDate', value))
   }, [location])
 
   const updateCalendarQueryParams = useCallback((updates) => {
@@ -684,9 +716,16 @@ export default function ViewContent (props) {
     return null
   }, [streamViewConfig, topicName, t])
 
-  const noPostsMessage = view === 'events'
-    ? t('No {{timeFrame}} events', { timeFrame: timeframe === 'future' ? t('upcoming') : t('past') })
-    : t('Nothing here yet')
+  // Someone in no groups sees an empty stream wherever they land, so point them at groups instead
+  const showNoGroupsState = !!currentUser && !currentUserHasMemberships && !group && context !== 'public'
+  const exploreGroups = useCallback(() => dispatch(push(`${publicGroupsUrl()}/groups`)), [dispatch])
+  const createGroup = useCallback(() => dispatch(push(createGroupModalUrl(location))), [dispatch, location])
+
+  const noPostsMessage = showNoGroupsState
+    ? t('You\'re not in any groups yet')
+    : view === 'events'
+      ? t('No {{timeFrame}} events', { timeFrame: timeframe === 'future' ? t('upcoming') : t('past') })
+      : t('Nothing here yet')
 
   // The empty-state create button pre-selects the view's post type when there
   // is exactly one (events view, a filtered stream, a single-type custom view)
@@ -804,11 +843,13 @@ export default function ViewContent (props) {
             <div className='flex-1 min-w-0'>
               <ViewControls
                 routeParams={routeParams} view={view} postTypeFilter={postTypeFilter} postTypesAvailable={postTypesAvailable} customViewType={streamViewConfig?.type}
-                sortBy={sortBy} viewMode={viewMode} searchValue={search}
+                sortBy={sortBy} viewMode={viewMode} searchValue={search} allowKanban={canShowKanban}
                 changePostTypeFilter={changePostTypeFilter} context={context} changeSort={changeSort} changeView={changeView} changeSearch={changeSearch}
                 changeChildPostInclusion={changeChildPostInclusion} childPostInclusion={childPostInclusion}
                 changeTimeframe={changeTimeframe} timeframe={timeframe} activePostsOnly={activePostsOnly} changeActivePostsOnly={changeActivePostsOnly}
                 rsvpFilter={rsvpFilter} changeRsvpFilter={changeRsvpFilter}
+                dueDateFilter={dueDateFilter} changeDueDateFilter={showsOnlyTasks ? changeDueDateFilter : undefined}
+                hideChildPostToggle={hideChildPostToggle}
               />
             </div>
           </div>
@@ -819,8 +860,9 @@ export default function ViewContent (props) {
         id='stream-inner-container'
         className={cn(
           'flex flex-col flex-1',
-          !isCalendarViewMode && STREAM_MAIN_COLUMN_CLASS,
-          isCalendarViewMode && 'w-full mx-auto p-1 sm:p-4'
+          !isCalendarViewMode && !isKanbanViewMode && STREAM_MAIN_COLUMN_CLASS,
+          isCalendarViewMode && 'w-full mx-auto p-1 sm:p-4',
+          isKanbanViewMode && 'w-full min-h-0 px-2 sm:px-4 pb-2'
         )}
       >
         {showPaywallBlock
@@ -851,7 +893,20 @@ export default function ViewContent (props) {
                   />
                 </div>
               )}
-              {!isCalendarViewMode && (
+              {context === 'groups' && view === 'all' && group?.id && !isCalendarViewMode && (
+                <TaskActivityCard groupId={group.id} routeParams={routeParams} />
+              )}
+              {isKanbanViewMode && (
+                <TaskBoard
+                  group={group}
+                  routeParams={routeParams}
+                  currentUser={currentUser}
+                  canManageColumns={canModerateContent}
+                  hasDueDate={hasDueDate}
+                  search={search}
+                />
+              )}
+              {!isCalendarViewMode && !isKanbanViewMode && (
                 <CollectionPostsGrid
                   canReorder={canReorderCollection}
                   sensors={collectionSensors}
@@ -862,8 +917,10 @@ export default function ViewContent (props) {
                   showEmptyStream={showEmptyStream || showFetchError}
                   noPostsMessage={showFetchError ? t('Couldn\'t load posts') : noPostsMessage}
                   hasPostPrompt={hasPostPrompt && !showFetchError}
-                  onCreateFromEmpty={showFetchError ? () => fetchPostsFrom(0, true) : createFromEmpty}
-                  emptyActionLabel={showFetchError ? t('Try Again') : null}
+                  onCreateFromEmpty={showFetchError ? () => fetchPostsFrom(0, true) : (showNoGroupsState ? exploreGroups : createFromEmpty)}
+                  emptyActionLabel={showFetchError ? t('Try Again') : (showNoGroupsState ? t('Explore Groups') : null)}
+                  emptySecondaryActionLabel={!showFetchError && showNoGroupsState ? t('Create a group') : null}
+                  onEmptySecondaryAction={createGroup}
                   routeParams={routeParams}
                   group={group}
                   currentUser={currentUser}
@@ -895,14 +952,15 @@ export default function ViewContent (props) {
                 </div>
               )}
 
-              {(pending || waitingForFirstPage || topicBlockingStreams || customViewLoading) && !isCalendarViewMode && (
+              {/* The kanban board shows its own skeleton while it loads */}
+              {(pending || waitingForFirstPage || topicBlockingStreams || customViewLoading) && !isCalendarViewMode && !isKanbanViewMode && (
                 posts.length === 0
                   ? <StreamSkeleton wrapWithMainColumn={false} />
                   : <StreamSkeleton wrapWithMainColumn={false} placeholderCount={2} />
               )}
               {calendarInitialLoading && <Loading />}
 
-              {!isCalendarViewMode && (
+              {!isCalendarViewMode && !isKanbanViewMode && (
                 <ScrollListener
                   onBottom={() => fetchPostsFrom(posts.length)}
                   elementId='stream-outer-container'
@@ -928,6 +986,8 @@ function CollectionPostsGrid ({
   hasPostPrompt,
   onCreateFromEmpty,
   emptyActionLabel,
+  emptySecondaryActionLabel,
+  onEmptySecondaryAction,
   routeParams,
   group,
   currentUser,
@@ -979,7 +1039,17 @@ function CollectionPostsGrid ({
       gap={8}
       className={gridClassName}
     >
-      {showEmptyStream ? <NoPosts message={noPostsMessage} actionLabel={emptyActionLabel || (hasPostPrompt ? t('Create something') : null)} onAction={onCreateFromEmpty} /> : ''}
+      {showEmptyStream
+        ? (
+          <NoPosts
+            message={noPostsMessage}
+            actionLabel={emptyActionLabel || (hasPostPrompt ? t('Create something') : null)}
+            onAction={onCreateFromEmpty}
+            secondaryActionLabel={emptySecondaryActionLabel}
+            onSecondaryAction={onEmptySecondaryAction}
+          />
+          )
+        : ''}
       {postItems}
     </MasonryGrid>
   )
