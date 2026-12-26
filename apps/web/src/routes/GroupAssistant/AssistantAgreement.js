@@ -17,7 +17,7 @@ export function useAssistantAgreementText () {
   const { t } = useTranslation()
   return {
     title: t('Sharing member content with a third-party AI'),
-    description: t('The group admins have turned on features that allow member data to be shared with a third-party AI (Claude, made by Anthropic), through the Hylo Group Assistant. If you agree, your posts and replies in the spaces the stewards choose, and your name, join date and when you last posted, may be sent to it to help the stewards and answer members’ questions. If you do not agree, none of your posts, replies or member details are sent, and you keep using the group as before. You can change your choice at any time on the group’s About page.')
+    description: t('The group’s stewards have turned on the Hylo Group Assistant, which sends some group content to a third-party AI (Claude, made by Anthropic) to help them. If you agree, your posts and replies in the spaces the stewards choose may be sent to it with your name and, if the stewards allow it, your join date and when you last posted. Nothing else from your profile, such as your email, location or bio, is sent. If you do not agree, none of your posts, replies or member details are sent, and you keep using the group as before. When someone who agreed mentions you or types your full name, it is replaced with a label such as “Member 7” before it is sent, but a first name or nickname they type may still be sent. Only the stewards see the assistant’s answers, with real names put back in. You can change your choice at any time on the group’s About page.')
   }
 }
 

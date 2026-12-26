@@ -1,6 +1,6 @@
 /* eslint-disable no-unused-expressions */
 /* global Group, GroupMembership, HyloProSubscription, Queue, bookshelf */
-import { GROUP_ASSISTANT_PRO_FEATURE } from '@hylo/shared'
+import { GROUP_ASSISTANT_AGREEMENT, GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS, GROUP_ASSISTANT_PRO_FEATURE } from '@hylo/shared'
 import factories from '../../../test/setup/factories'
 import { askGroupAssistant as startAsking, assistantForMember, groupAssistant, markGroupAssistantDraftPosted, runAssistantTurn, saveGroupAssistantVoiceNote, setGroupAssistantConsent, updateGroupAssistantSettings, updateGroupAssistantVoice } from './group_assistant'
 import { getAiJob, runAiJob, startAiJob } from '../../../lib/aiJobs'
@@ -575,6 +575,21 @@ describe('group assistant', () => {
       await membership.acceptAgreements()
       expect((await GroupMembership.forPair(person.id, lone.id).fetch()).getSetting('agreementsAcceptedAt')).to.be.a('string')
       expect(await assistantConsentFor(person.id, lone.id)).to.equal('pending')
+    })
+
+    it('keeps the same agreement, and members\' answers, when its wording changes', async () => {
+      const agreementId = await assistantAgreementRowId()
+      expect(await groupAssistantAgreementId(group.id)).to.equal(agreementId)
+      // As stored before the wording changed
+      await bookshelf.knex('agreements').where('id', agreementId).update({ description: GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS[0] })
+      const changedAt = (await Group.find(group.id)).getSetting('agreements_last_updated_at')
+
+      expect(await groupAssistantAgreementId(group.id)).to.equal(agreementId)
+      expect((await bookshelf.knex('agreements').where('id', agreementId).first('description')).description).to.equal(GROUP_ASSISTANT_AGREEMENT.description)
+      expect(await bookshelf.knex('agreements').where({ title: GROUP_ASSISTANT_AGREEMENT.title }).count('id as n').first()).to.deep.equal({ n: '1' })
+      expect(await assistantConsentFor(member.id, group.id)).to.equal('accepted')
+      // Not an agreements change: no one is asked again
+      expect((await Group.find(group.id)).getSetting('agreements_last_updated_at')).to.equal(changedAt)
     })
 
     it('only members can answer, and only while the group has the agreement', async () => {

@@ -171,7 +171,7 @@ export default function GroupAssistantSettingsTab ({ group }) {
           <>
             {consent && (
               <p className='m-0 text-sm text-foreground/80' data-testid='assistant-consent-count'>
-                {t('{{agreed}} of {{members}} members have agreed to share with Axl. Nothing of anyone else is read.', consent)}
+                {t('{{agreed}} of {{members}} members have agreed to share with Axl. Nothing anyone else posts is read. When a post mentions them or names them in full, Axl sees a label such as “Member 7” instead, and you see their real name.', consent)}
               </p>
             )}
             <div>
