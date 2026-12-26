@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+- Profile taglines can be up to 120 characters, and skills and interests up to 60. The API now enforces the tagline limit, and both limits are shared with the web app through `@hylo/shared`.
+
+### Fixed
+- Reactions with flags and a few other emoji are saved instead of failing, and some emoji no longer get the wrong label
+- Submitting the same proposal vote twice keeps one vote and no longer returns a database error
+- The check for whether a URL is taken accepts long space URLs, which include the parent group's URL
+- Loading a group's posts without a logged-in user returns only that group's own public posts instead of failing
+- Looking up a post or person with a malformed id returns nothing instead of a database error
+
 ## [7.2.0] - 2026-12-22 - Tasks
 
 ### Added

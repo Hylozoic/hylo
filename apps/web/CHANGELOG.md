@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+- Profile taglines can be up to 120 characters, and skills and interests up to 60. Both limits are double what they were in the editor.
+- In list view on phones and in narrow columns, the post title gets its own space, with the creator, post type and comment count below it. The post type is now translated.
+- If a reaction can't be saved, a message says so and only that reaction is removed.
+
+### Fixed
+- Reactions with flags and a few other emoji no longer disappear right after you add them
+- Line breaks and paragraphs show in the Description and Purpose on group and space About pages
+- Custom views with a topic filter no longer show posts without that topic, and saving a view's settings no longer clears its topics
+- New posts with a matching topic show up in custom views without a refresh
+- An open message thread no longer marks itself read every few seconds, which could also clear the unread count for other threads
+- The page no longer reloads endlessly when a file keeps failing to load
+- Crash when checking whether a group or space URL is available, and spaces with long URLs now get that check
+- Clicking twice quickly on a proposal option no longer submits the vote twice
+- Crash when a scrolling list closes while you scroll
+- Authorized apps and funding round submissions pages crashing in the sandbox
+- Stop reporting routine socket disconnects and logged-out visits as errors in Sentry
+
 ## [7.2.0] - 2026-12-22 - Tasks
 
 ### Added
