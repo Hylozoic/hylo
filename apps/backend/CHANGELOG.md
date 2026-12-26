@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+- Profile taglines can be up to 120 characters, and skills and interests up to 60. The API now enforces the tagline limit, and both limits are shared with the web app through `@hylo/shared`.
+- Password reset, verification, purchase, renewal and refund emails are no longer marked as bulk mail, so they are less likely to land in spam or Promotions.
+- RSVP, export and comment digest emails use the reader's language.
+- "Introduce yourself" in the join-approved email opens the post composer.
+
+### Fixed
+- Reactions with flags and a few other emoji are saved instead of failing, and some emoji no longer get the wrong label
+- Submitting the same proposal vote twice keeps one vote and no longer returns a database error
+- The check for whether a URL is taken accepts long space URLs, which include the parent group's URL
+- Loading a group's posts without a logged-in user returns only that group's own public posts instead of failing
+- Looking up a post or person with a malformed id returns nothing instead of a database error
+- Emails and push notifications that fail to send are retried instead of being marked as sent
+- One failed recipient no longer stops a comment, message or group digest run, or makes comment and message digests go out twice
+- Subscription and payment links in payment emails go to My Transactions instead of a page that doesn't exist
+- Full refunds made in the Stripe dashboard for one-time purchases now update the purchase in Hylo and email the buyer
+- The email for refunds made with Hylo's own Refund button is now sent
+- Keep underlined text when posts, comments and pages are shown
+
 ## [7.2.0] - 2026-12-22 - Tasks
 
 ### Added
