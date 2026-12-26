@@ -2,6 +2,7 @@ import { URL } from 'react-native-url-polyfill'
 import { DEFAULT_APP_HOST } from './config'
 
 const HYLO_WEB_ORIGINS = new Set([
+  'https://hylo.com',
   'https://www.hylo.com',
   'https://staging.hylo.com'
 ])
