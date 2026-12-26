@@ -15,7 +15,7 @@ import { safeFetch } from '../../lib/safeFetch'
 import mixpanel from '../../lib/mixpanel'
 import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
 import { track } from '../../lib/analytics/track'
-import { AnalyticsEvents, LocationHelpers, POST_TYPE_TO_TYPED_VIEW } from '@hylo/shared'
+import { AnalyticsEvents, LocationHelpers, POST_TYPE_TO_TYPED_VIEW, TextHelpers } from '@hylo/shared'
 import HasSettings from './mixins/HasSettings'
 import { lockProjectPostType, withoutNewProjectType } from './post/validatePostData'
 import findOrCreateThread from './post/findOrCreateThread'
@@ -183,6 +183,25 @@ function boundaryGeometry (geoJSON) {
     return { type: 'Polygon', coordinates: polygons[0] }
   }
   return { type: 'MultiPolygon', coordinates: polygons }
+}
+
+// Options for turning an HTML description into text that reads well outside Hylo:
+// no hard wrapping, headings as typed, and no image URLs.
+const PLAIN_TEXT_OPTIONS = {
+  selectors: [
+    { selector: 'a', options: { ignoreHref: true } },
+    { selector: 'img', format: 'skip' },
+    ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map(selector => ({ selector, options: { uppercase: false } }))
+  ],
+  wordwrap: false
+}
+
+/** A group description without HTML tags. Plain text and markdown are returned as stored, to keep their line breaks. */
+function descriptionToPlainText (description) {
+  if (!TextHelpers.hasHTMLTags(description)) return description || ''
+  return TextHelpers.presentHTMLToText(TextHelpers.richTextToHTML(description), {
+    providedConvertHtmlToTextOptions: PLAIN_TEXT_OPTIONS
+  })
 }
 
 module.exports = bookshelf.Model.extend(merge({
@@ -1036,7 +1055,7 @@ module.exports = bookshelf.Model.extend(merge({
       name: this.get('name'),
       primary_url: this.get('website_url') || Frontend.Route.group(this),
       mission: this.get('purpose') || '',
-      description: this.get('description') || '',
+      description: descriptionToPlainText(this.get('description')),
       image: this.get('avatar_url') || '',
       full_address: this.get('location') || '',
       relationships: publicParents.concat(publicChildren)
@@ -1100,6 +1119,10 @@ module.exports = bookshelf.Model.extend(merge({
     // Project can stay on, or be turned off, but a group that does not already accept it cannot add it
     if (Object.prototype.hasOwnProperty.call(saneAttrs, 'accepted_post_types')) {
       saneAttrs.accepted_post_types = lockProjectPostType(this.get('accepted_post_types'), saneAttrs.accepted_post_types)
+    }
+    // Editor HTML is sanitized before storing; plain text and markdown stay untouched.
+    if (saneAttrs.description) {
+      saneAttrs.description = RichText.sanitizeIfHTML(saneAttrs.description)
     }
     const wasAutoAdd = this.get('type') === 'space' && !!this.getSetting('auto_add_members')
     const hadMurmurationsProfile = this.hasMurmurationsProfile()

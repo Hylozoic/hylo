@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import ClickCatcher from 'components/ClickCatcher'
 import FundingRoundAboutInfo from 'components/FundingRoundAboutInfo/FundingRoundAboutInfo'
+import GroupDescription, { descriptionHasContent } from 'components/GroupDescription'
 import HyloHTML from 'components/HyloHTML'
 import Icon from 'components/Icon'
 import LucideIcon from 'components/LucideIcon/LucideIcon'
@@ -77,7 +78,7 @@ function GhostButton ({ icon: IconCmp, children, onClick }) {
   )
 }
 
-function AboutPanel ({ group, parentGroup, isSpace, membership, onLeave, onOpenMembers, onBeforeNavigate, t }) {
+function AboutPanel ({ group, parentGroup, isSpace, membership, canEditDescription, onLeave, onOpenMembers, onBeforeNavigate, t }) {
   const [urlCopied, setUrlCopied] = useState(false)
   const [agreementsLinkCopied, setAgreementsLinkCopied] = useState(false)
   const stewards = group.stewards && group.stewards.length > 0 ? group.stewards : null
@@ -107,16 +108,9 @@ function AboutPanel ({ group, parentGroup, isSpace, membership, onLeave, onOpenM
           </div>
         </AboutCard>
       )}
-      {(group.description || websiteUrl) && (
+      {(descriptionHasContent(TextHelpers.richTextToHTML(group.description)) || websiteUrl || canEditDescription) && (
         <AboutCard title={t('Description')}>
-          {group.description && (
-            <div className='text-sm leading-relaxed text-foreground/80 global-postContent [&_p:last-child]:mb-0'>
-              <ClickCatcher groupSlug={group.slug}>
-                {/* Saved as plain text from a textarea: markdown keeps its paragraphs and line breaks, and sanitizes */}
-                <HyloHTML html={TextHelpers.markdown(group.description)} />
-              </ClickCatcher>
-            </div>
-          )}
+          <GroupDescription group={group} canEdit={canEditDescription} />
           {websiteUrl && (
             <>
               <div className='mt-4 text-[10.5px] font-bold uppercase tracking-widest text-foreground-muted'>{t('Website')}</div>
@@ -500,6 +494,7 @@ export default function GroupAboutView ({
                   parentGroup={parentGroup}
                   isSpace={isSpace}
                   membership={membership}
+                  canEditDescription={canAdminister}
                   onLeave={() => setShowLeaveDialog(true)}
                   onOpenMembers={() => handleTab('members')}
                   onBeforeNavigate={onBeforeNavigate}

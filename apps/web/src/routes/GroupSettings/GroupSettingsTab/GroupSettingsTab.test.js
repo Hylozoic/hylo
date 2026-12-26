@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent } from 'util/testing/reactTestingLibraryExtended'
+import { act, render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import GroupSettingsTab from './GroupSettingsTab'
 
 describe('GroupSettingsTab', () => {
@@ -34,7 +34,7 @@ describe('GroupSettingsTab', () => {
     renderComponent()
 
     expect(screen.getByDisplayValue('Foomunity')).toBeInTheDocument()
-    expect(screen.getByLabelText('Description')).toBeInTheDocument()
+    expect(screen.getByText('Description')).toBeInTheDocument()
     expect(screen.getByText('Save Changes')).toBeInTheDocument()
     expect(screen.getByText('Show a welcome page to new members when they first land in the group.')).toBeInTheDocument()
     expect(screen.queryByText('Edit Welcome Page Content')).not.toBeInTheDocument()
@@ -55,5 +55,27 @@ describe('GroupSettingsTab', () => {
 
     expect(screen.getByText('Changes not saved')).toBeInTheDocument()
     expect(screen.getByText('Save Changes')).toBeInTheDocument()
+  })
+
+  it('saves the formatted description along with a field changed before it, and clears it when emptied', async () => {
+    const updateGroupSettings = jest.fn()
+    const { container } = renderComponent({ updateGroupSettings })
+    const { editor } = container.querySelector('.ProseMirror')
+    await waitFor(() => expect(editor.isInitialized).toBe(true))
+
+    fireEvent.change(screen.getByDisplayValue('Foomunity'), { target: { value: 'New Group Name' } })
+    act(() => { editor.commands.setContent('<h2>About</h2><p>We are <strong>open</strong></p>', true) })
+    fireEvent.click(screen.getByText('Save Changes'))
+    await waitFor(() => expect(updateGroupSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+      name: 'New Group Name',
+      description: '<h2>About</h2><p>We are <strong>open</strong></p>'
+    })))
+
+    act(() => { editor.commands.clearContent(true) })
+    fireEvent.click(screen.getByText('Save Changes'))
+    await waitFor(() => expect(updateGroupSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+      name: 'New Group Name',
+      description: ''
+    })))
   })
 })

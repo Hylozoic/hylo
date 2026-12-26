@@ -101,6 +101,24 @@ describe('RichText', function () {
     })
   })
 
+  describe('sanitizeIfHTML', () => {
+    it('sanitizes content that has HTML tags', () => {
+      expect(RichText.sanitizeIfHTML('<p>Hi<script>alert(1)</script></p>')).to.equal('<p>Hi</p>')
+      expect(RichText.sanitizeIfHTML('Hi <img src="x" onerror="alert(1)">')).to.equal('Hi <img src="x"/>')
+    })
+
+    it('keeps the text after other angle brackets when legacy text also has tags', () => {
+      expect(RichText.sanitizeIfHTML('We <3 you, <strong>write</strong> to <hi@example.org> soon'))
+        .to.equal('We &lt;3 you, <strong>write</strong> to &lt;hi@example.org> soon')
+    })
+
+    it('returns plain text and markdown as stored', () => {
+      const text = 'We <3 **this** & that.\n\nWrite to <hi@example.org> or see <https://example.org>'
+      expect(RichText.sanitizeIfHTML(text)).to.equal(text)
+      expect(RichText.sanitizeIfHTML(null)).to.equal(null)
+    })
+  })
+
   describe('.qualifyLinks', function () {
     it('turns relative links into fully-qualified links', function () {
       // Note: This text is legacy, e.g. `data-search` vs `data-label`, `data-user-id` vs `data-id`, etc

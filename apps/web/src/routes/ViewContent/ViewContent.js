@@ -30,7 +30,7 @@ import GroupViewPresenter, { displayNameForView } from '@hylo/presenters/GroupVi
 import CollectionDragHandle from 'components/CollectionDragHandle'
 import Loading from 'components/Loading'
 import NoPosts from 'components/NoPosts'
-import { DateTimeHelpers } from '@hylo/shared'
+import { TextHelpers, DateTimeHelpers } from '@hylo/shared'
 import Calendar from 'components/Calendar'
 import PostDialog from 'components/PostDialog'
 import PostListRow from 'components/PostListRow'
@@ -807,7 +807,7 @@ export default function ViewContent (props) {
       {streamTourInvitation}
       <Helmet>
         <title>{name} | {group ? `${group.name} | ` : context} | Hylo</title>
-        <meta name='description' content={group ? `Posts from ${group.name}. ${group.description}` : 'Group Not Found'} />
+        <meta name='description' content={group ? `Posts from ${group.name}. ${TextHelpers.presentHTMLToText(group.description)}` : 'Group Not Found'} />
       </Helmet>
 
       <Routes>
