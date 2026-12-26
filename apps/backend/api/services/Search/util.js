@@ -1,7 +1,38 @@
 import { GraphQLError } from 'graphql'
-import { chain, curry, includes, isEmpty, values } from 'lodash'
+import { curry, includes, isEmpty, values } from 'lodash'
 import { DateTime } from 'luxon'
 import addTermToQueryBuilder from './addTermToQueryBuilder'
+import prefixTsQuery from './prefixTsQuery'
+
+/**
+ * Keeps the posts whose title, details or creator's name contain the search term, matched
+ * anywhere and case-insensitively (% and _ taken literally), as the stream's search does.
+ * Substring ILIKE rather than full-text search, because FTS prefix matching only hits word starts.
+ * The creator is a left join on the post's own user_id, so Postgres checks the name only for the
+ * posts the rest of the query keeps: an `IN (users whose name matches)` subquery made it scan
+ * every post's text first (see TaskStatus.tasksQuery). A blank term adds no filter.
+ */
+export function addPostSearch (q, search) {
+  const text = isEmpty(search) ? '' : String(search).trim()
+  if (!text) return
+  // Alias avoids conflicting with callers that already join `users` (e.g. forPosts)
+  const term = `%${text.replace(/[%_\\]/g, '\\$&')}%`
+  q.leftJoin('users as post_creators', 'posts.user_id', '=', 'post_creators.id')
+  q.where(function () {
+    this.whereRaw('posts.name ilike ?', [term])
+      .orWhereRaw('posts.description ilike ?', [term])
+      .orWhereRaw('post_creators.name ilike ?', [term])
+  })
+}
+
+/**
+ * Keeps the posts with a due date (end time) when hasDueDate is true, or those without one when
+ * it is false. Undefined or null keeps both.
+ */
+export function addDueDateFilter (q, hasDueDate) {
+  if (hasDueDate === true) q.whereNotNull('posts.end_time')
+  else if (hasDueDate === false) q.whereNull('posts.end_time')
+}
 
 export const filterAndSortPosts = curry((opts, q) => {
   const {
@@ -12,10 +43,13 @@ export const filterAndSortPosts = curry((opts, q) => {
     collectionToFilterOut,
     cursor,
     forCollection,
+    hasDueDate,
     isAnnouncement,
     isFulfilled,
     order,
+    rsvpResponse,
     savedBy,
+    currentUserId,
     search,
     sortBy = 'updated',
     topic,
@@ -68,6 +102,8 @@ export const filterAndSortPosts = curry((opts, q) => {
       })
   }
 
+  addDueDateFilter(q, hasDueDate)
+
   if (activePostsOnly) {
     q.whereNull('posts.fulfilled_at')
       .andWhere(q2 => {
@@ -77,17 +113,15 @@ export const filterAndSortPosts = curry((opts, q) => {
   }
 
   // NB: ongoing posts are returned in both cases
-  // NB: calendarView needs WHERE post.start_time < beforeTime AND post.end_time >= afterTime
+  // NB: calendarView needs WHERE post.start_time < beforeTime AND post.end_time >= afterTime.
+  // A post with only one of the two (a task with just a due date, which is its end time) is
+  // at that one time, so it counts as both its start and its end.
   if (afterTime) {
-    q.where(q2 =>
-      q2.where('posts.end_time', '>=', afterTime)
-    )
+    q.whereRaw('coalesce(posts.end_time, posts.start_time) >= ?', [afterTime])
   }
 
   if (beforeTime) {
-    q.where(q2 =>
-      q2.where('posts.start_time', '<', beforeTime)
-    )
+    q.whereRaw('coalesce(posts.start_time, posts.end_time) < ?', [beforeTime])
   }
 
   if (forCollection) {
@@ -115,6 +149,19 @@ export const filterAndSortPosts = curry((opts, q) => {
     ))
   }
 
+  // Filter by RSVP response for events
+  if (rsvpResponse && currentUserId) {
+    q.join('event_invitations', function () {
+      this.on('event_invitations.event_id', '=', 'posts.id')
+        .andOn('event_invitations.user_id', '=', bookshelf.knex.raw('?', [currentUserId]))
+    })
+    if (rsvpResponse === 'yes+interested') {
+      q.whereIn('event_invitations.response', ['yes', 'interested'])
+    } else {
+      q.where('event_invitations.response', rsvpResponse)
+    }
+  }
+
   const streamTypes = [DISCUSSION, REQUEST, OFFER, PROJECT, PROPOSAL, EVENT, RESOURCE]
   const streamTypesWithNotices = [...streamTypes, ...Post.NOTICE_TYPES]
 
@@ -125,6 +172,9 @@ export const filterAndSortPosts = curry((opts, q) => {
     q.whereIn('posts.type', streamTypesWithNotices)
   } else if ((!type || type === 'all') && !(types && types.length)) {
     q.whereIn('posts.type', streamTypes)
+  } else if (types && types.length && type && type !== 'chat' && includes(values(Post.Type), type)) {
+    // A specific type filter narrows the view's allowed types rather than being overridden by them
+    q.whereIn('posts.type', types.filter(t => t === type))
   } else if (types && types.length) {
     q.whereIn('posts.type', types)
   } else if (type === 'chat') {
@@ -138,18 +188,7 @@ export const filterAndSortPosts = curry((opts, q) => {
     q.where({ 'posts.type': type })
   }
 
-  if (!isEmpty(search)) {
-    // Alias avoids conflicting with callers that already join `users` (e.g. forPosts)
-    // Substring ILIKE so terms match anywhere in the title/description/creator name
-    // (FTS prefix matching only hits word starts).
-    const term = `%${String(search).replace(/[%_\\]/g, '\\$&')}%`
-    q.leftJoin('users as post_creators', 'posts.user_id', '=', 'post_creators.id')
-    q.where(function () {
-      this.whereRaw('posts.name ilike ?', [term])
-        .orWhereRaw('posts.description ilike ?', [term])
-        .orWhereRaw('post_creators.name ilike ?', [term])
-    })
-  }
+  addPostSearch(q, search)
 
   if (topic) {
     topics = topics.concat(topic)
@@ -215,18 +254,14 @@ function applyFundingRoundCapabilityFilter (q, groupId, capability) {
 
 export const filterAndSortUsers = curry(({ autocomplete, boundingBox, groupId, groupRoleId, groupRoleIds, order, search, sortBy, trackCompleted, fundingRoundCapability }, q) => {
   if (autocomplete) {
-    const query = chain(autocomplete.split(/\s*\s/)) // split on whitespace
-      .map(word => word.replace(/[,;|:&()!\\]+/, ''))
-      .reject(isEmpty)
-      .map(word => word + ':*') // add prefix matching
-      .reduce((result, word) => {
-        // build the tsquery string using logical AND operands
-        result += ' & ' + word
-        return result
-      }).value()
+    // Special characters split words, so "o'brien" matches "O'Brien" (indexed as "o" and "brien")
+    const query = prefixTsQuery(autocomplete, { splitWords: true })
 
-    q.whereRaw('to_tsvector(\'simple\', users.name) @@ to_tsquery(\'simple\', ?)', [query])
-    q.orderByRaw('ts_rank_cd(to_tsvector(\'simple\', users.name), to_tsquery(\'simple\', ?)) DESC', [query])
+    // Input with no usable words (only whitespace or punctuation) skips the name filter
+    if (query) {
+      q.whereRaw('to_tsvector(\'simple\', users.name) @@ to_tsquery(\'simple\', ?)', [query])
+      q.orderByRaw('ts_rank_cd(to_tsvector(\'simple\', users.name), to_tsquery(\'simple\', ?)) DESC', [query])
+    }
   }
 
   // Collect all role IDs from single groupRoleId and/or groupRoleIds array, deduplicated
@@ -282,7 +317,10 @@ export const filterAndSortUsers = curry(({ autocomplete, boundingBox, groupId, g
   if (sortBy === 'join') {
     q.orderBy('group_memberships.created_at', order || 'desc')
   } else if (!sortBy || sortBy === 'name') {
-    q.orderByRaw(`lower("users"."name") ${order || 'asc'}`)
+    // Users with no name (null, empty or whitespace only) always go last,
+    // whichever direction the names are sorted in
+    q.orderByRaw('(coalesce("users"."name", \'\') !~ \'\\S\') asc')
+    q.orderByRaw(`lower(trim("users"."name")) ${order || 'asc'}`)
   } else {
     q.orderByRaw(`${sortBy} ${order || 'asc'} NULLS LAST`)
   }
@@ -293,6 +331,28 @@ export const filterAndSortUsers = curry(({ autocomplete, boundingBox, groupId, g
     q.whereRaw('locations.center && ST_MakeEnvelope(?, ?, ?, ?, 4326)', bb)
   }
 })
+
+// "Recently active" counts posts in this many days
+export const RECENT_ACTIVITY_WINDOW_DAYS = 30
+
+// System notices, not something a member posted
+const NON_ACTIVITY_POST_TYPES = ['welcome', 'chat_activity']
+
+/**
+ * CTE body counting each group's posts in the recent-activity window.
+ * Limited to the window so it reads only recent posts (posts_created_at_index).
+ */
+export function recentActivitySql (windowDays = RECENT_ACTIVITY_WINDOW_DAYS) {
+  return bookshelf.knex.raw(`
+    SELECT gp.group_id, count(*)::int AS recent_post_count
+    FROM posts p
+    JOIN groups_posts gp ON gp.post_id = p.id
+    WHERE p.created_at >= now() - make_interval(days => ?)
+      AND p.active = true
+      AND p.type NOT IN (${NON_ACTIVITY_POST_TYPES.map(() => '?').join(', ')})
+    GROUP BY gp.group_id
+  `, [windowDays, ...NON_ACTIVITY_POST_TYPES])
+}
 
 export const filterAndSortGroups = curry((opts, q) => {
   const { search, sortBy = 'name', boundingBox, order } = opts
@@ -317,6 +377,16 @@ export const filterAndSortGroups = curry((opts, q) => {
       SELECT group_id, COUNT(group_id) as size from group_memberships GROUP BY group_id
     `))
     q.join('member_count', 'groups.id', '=', 'member_count.group_id')
+  }
+
+  if (sortBy === 'recent') {
+    // Most posts in the window first; groups with none follow, then by name
+    q.with('recent_activity', recentActivitySql())
+    q.leftJoin('recent_activity', 'groups.id', 'recent_activity.group_id')
+    q.orderByRaw('coalesce(recent_activity.recent_post_count, 0) desc')
+    q.orderByRaw('lower(groups.name) asc')
+    q.orderBy('groups.id', 'asc')
+    return
   }
 
   q.orderBy(sortBy || 'name', order || sortBy === 'size' ? 'desc' : 'asc')

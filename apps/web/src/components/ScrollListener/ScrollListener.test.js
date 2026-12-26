@@ -47,5 +47,49 @@ describe('ScrollListener', () => {
     expect(onTop).toHaveBeenCalled()
   })
 
+  describe('with a pending throttled scroll', () => {
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => jest.useRealTimers())
+
+    it('does nothing when the element is gone by the time it runs', () => {
+      const onTop = jest.fn()
+      const container = document.createElement('div')
+      container.id = 'removed-container'
+      document.body.appendChild(container)
+      render(<ScrollListener elementId='removed-container' onTop={onTop} />)
+
+      container.scrollTop = 1
+      fireEvent.scroll(container)
+      container.scrollTop = 0
+      fireEvent.scroll(container)
+      container.remove()
+
+      expect(() => jest.advanceTimersByTime(200)).not.toThrow()
+      expect(onTop).not.toHaveBeenCalled()
+    })
+
+    it('is cancelled on unmount', () => {
+      const onLeaveTop = jest.fn()
+      const onTop = jest.fn()
+      const element = document.createElement('div')
+      document.body.appendChild(element)
+
+      const { unmount } = render(
+        <ScrollListener element={element} onTop={onTop} onLeaveTop={onLeaveTop} />
+      )
+
+      element.scrollTop = 1
+      fireEvent.scroll(element)
+      expect(onLeaveTop).toHaveBeenCalled()
+      element.scrollTop = 0
+      fireEvent.scroll(element)
+      unmount()
+      jest.advanceTimersByTime(200)
+
+      expect(onTop).not.toHaveBeenCalled()
+      element.remove()
+    })
+  })
+
   // Add more tests for onBottom, onLeaveBottom, etc.
 })

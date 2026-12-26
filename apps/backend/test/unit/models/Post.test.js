@@ -438,6 +438,21 @@ describe('Post', function () {
       expect(post.get('num_people_reacts')).to.equal(0)
       expect(post.get('reactions_summary')).to.deep.equal({ '👍': 0, '😁': 0 })
     })
+
+    // Every country flag in the picker used to fail with
+    // "Cannot read properties of null (reading 'shortcodes')" (#1839)
+    it('saves country flags and emoji newer than the emoji data, with a label', async () => {
+      const flagPost = await factories.post().save()
+      await flagPost.addReaction(user.id, '🇧🇷')
+      await flagPost.addReaction(user.id, '🙂‍↔️')
+      await flagPost.refresh()
+      const reactions = await flagPost.reactions().query(q => q.orderBy('id')).fetch()
+      expect(reactions.map(r => [r.get('emoji_full'), r.get('emoji_label')])).to.deep.equal([
+        ['🇧🇷', ':flag-br:'],
+        ['🙂‍↔️', '🙂‍↔️']
+      ])
+      expect(flagPost.get('reactions_summary')).to.deep.equal({ '🇧🇷': 1, '🙂‍↔️': 1 })
+    })
   })
 
   describe('#unreadCountForUser', () => {
@@ -611,6 +626,25 @@ describe('Post', function () {
       })
 
       expect(createGroupEventCalendarSubscriptionsSpy).to.have.been.called
+    })
+
+    it('does not email an RSVP when silent', async () => {
+      const postInstance = await Post.find(post.id)
+      postInstance.updateEventInvitees = spy(async () => {})
+      postInstance.sendUserRsvp = spy(async () => {})
+      postInstance.createGroupEventCalendarSubscriptions = spy(async () => {})
+      Post.find = spy(() => Promise.resolve(postInstance))
+
+      await Post.processEventCreated({
+        postId: post.id,
+        eventInviteeIds,
+        userId: user.id,
+        params,
+        silent: true
+      })
+
+      expect(postInstance.sendUserRsvp).to.not.have.been.called
+      expect(postInstance.createGroupEventCalendarSubscriptions).to.have.been.called
     })
 
     it('returns early if post is not found', async () => {

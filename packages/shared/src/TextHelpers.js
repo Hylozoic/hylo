@@ -32,7 +32,7 @@ export function insaneOptions (providedInsaneOptions) {
   return merge(
     {
       allowedTags: providedInsaneOptions?.allowedTags || [
-        'a', 'br', 'em', 'p', 's', 'strong',
+        'a', 'br', 'em', 'p', 's', 'strong', 'u',
         'li', 'ol', 'ul', 'img',
         'div', 'iframe', 'mark', 'span',
         'blockquote', 'code', 'hr', 'pre',
@@ -190,7 +190,9 @@ export function humanDate (date, short) {
 }
 
 export function isDateInTheFuture (date) {
-  return typeof date === 'string' ? DateTime.fromISO(date) : DateTime.fromJSDate(date) > DateTime.now()
+  // NOTE: the parens matter, without them the ternary swallows the comparison and
+  // a string date returns a (always truthy) DateTime instead of a boolean
+  return (typeof date === 'string' ? DateTime.fromISO(date) : DateTime.fromJSDate(date)) > DateTime.now()
 }
 
 /**

@@ -47,6 +47,25 @@ describe('CommentForm', () => {
     expect(screen.getByRole('link', { name: 'Sign up to reply' })).toBeInTheDocument()
     expect(screen.queryByTestId('upload-button')).not.toBeInTheDocument()
   })
+
+  it('toggles the formatting toolbar', async () => {
+    const { container } = render(
+      <CommentForm postId='new' createComment={jest.fn()} />,
+      { wrapper: providersWithUser() }
+    )
+
+    const toggle = await screen.findByTestId('comment-toolbar-toggle')
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(container.querySelector('svg.lucide-bold')).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(container.querySelector('svg.lucide-bold')).toBeInTheDocument())
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(container.querySelector('svg.lucide-bold')).not.toBeInTheDocument()
+  })
 })
 
 describe('CommentForm send button', () => {

@@ -7,7 +7,7 @@ import { TRACK_SETUP_TOUR_ID, trackSetupTourSteps } from 'tours/trackSetupTour'
 import { FUNDING_ROUND_SETUP_TOUR_ID, fundingRoundSetupTourSteps } from 'tours/fundingRoundSetupTour'
 import { useDispatch, useSelector } from 'react-redux'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Activity, BadgeDollarSign, Hand, ImagePlus, Layers, LayoutGrid, MapPin, MessageCircleMore, Plus, Settings, Shapes, Users } from 'lucide-react'
+import { Activity, BadgeDollarSign, HeartHandshake, ImagePlus, Layers, LayoutGrid, MapPin, MessageCircleMore, Plus, Settings, Shapes, SquareKanban, Users } from 'lucide-react'
 
 import Button from 'components/ui/button'
 import { FIELD_LABEL_CLASS, INPUT_CLASS } from 'components/ui/form-field'
@@ -16,14 +16,14 @@ import { AdvancedPill, AdvancedSection } from 'components/AdvancedSettings/Advan
 import HomeViewPicker from 'components/HomeViewPicker/HomeViewPicker'
 import HyloEditor from 'components/HyloEditor'
 import IncludedViewsEditor from 'components/IncludedViewsEditor/IncludedViewsEditor'
-import LocationInput from 'components/LocationInput/LocationInput'
+import LocationWithBoundary from 'components/LocationWithBoundary/LocationWithBoundary'
 import PostTypePills from 'components/PostTypePills/PostTypePills'
 import SettingSelectRow from 'components/SettingSelectRow/SettingSelectRow'
 import SwitchStyled from 'components/SwitchStyled'
 import TagInput from 'components/TagInput'
 import UploadAttachmentButton from 'components/UploadAttachmentButton'
 import UnsavedDraftLeaveDialog from 'components/UnsavedDraftLeaveDialog/UnsavedDraftLeaveDialog'
-import { CUSTOM_VIEW_DEFAULT_POST_TYPES, CUSTOM_VIEW_POST_TYPE_OPTIONS } from 'components/CustomViewForm/customViewFormConstants'
+import { DEFAULT_GROUP_ACCEPTED_POST_TYPES, ACCEPTED_POST_TYPE_PILLS } from 'components/CustomViewForm/customViewFormConstants'
 import { addQuerystringToPath, localSpaceSlug, spaceHomeUrl, spaceUrl } from '@hylo/navigation'
 import { nameToSlug } from 'routes/CreateGroup/slug'
 import { createSpace, createGroupView, updateGroupView } from 'store/actions/groupViews'
@@ -43,8 +43,9 @@ import FundingRoundSettingsFields from './FundingRoundSettingsFields'
 import SpaceIconRow from './SpaceIconRow'
 import SpaceSlugField from './SpaceSlugField'
 import TrackSettingsFields from './TrackSettingsFields'
+import ProjectColumnsFields, { defaultProjectColumns, projectColumnsForCreate, projectColumnsValid, projectSpaceViewTypes } from './ProjectColumnsFields'
 import AutoAddMembersSetting from './AutoAddMembersSetting'
-import { accessOptionsForGroup, toIsoOrNull } from './spaceFormConstants'
+import { accessOptionsForGroup, toMinuteIsoOrNull } from './spaceFormConstants'
 
 const STANDARD_VIEW_TYPES = new Set([
   'all',
@@ -60,6 +61,7 @@ const STANDARD_VIEW_TYPES = new Set([
 const SPACE_TYPE_OPTIONS = [
   { value: 'custom', labelKey: 'Custom Space', icon: Layers },
   { value: 'chat', labelKey: 'Chat Space', icon: MessageCircleMore },
+  { value: 'project', labelKey: 'Project', icon: SquareKanban },
   { value: 'track', labelKey: 'Track', icon: Shapes },
   { value: 'funding-round', labelKey: 'Funding Round', icon: BadgeDollarSign }
 ]
@@ -92,6 +94,12 @@ function defaultsForSpaceType (spaceType) {
         standardViewTypes: ['chat'],
         icon: 'MessageCircleMore'
       }
+    case 'project':
+      return {
+        postTypes: ['task'],
+        standardViewTypes: ['tasks', 'chat', 'members'],
+        icon: 'SquareKanban'
+      }
     case 'track':
       return {
         postTypes: [],
@@ -106,7 +114,7 @@ function defaultsForSpaceType (spaceType) {
       }
     default:
       return {
-        postTypes: [...CUSTOM_VIEW_DEFAULT_POST_TYPES],
+        postTypes: [...DEFAULT_GROUP_ACCEPTED_POST_TYPES],
         standardViewTypes: null,
         icon: 'Circle'
       }
@@ -122,7 +130,7 @@ function htmlHasText (html) {
 /** Post-type-derived views for Custom Space (All Activity, Chat, Members, then type views). */
 function customSpaceStandardViews (postTypes, removedStandardTypes) {
   const base = ['all', 'chat', 'members']
-  const postTypeViews = CUSTOM_VIEW_POST_TYPE_OPTIONS
+  const postTypeViews = ACCEPTED_POST_TYPE_PILLS
     .filter(option => option.postTypes.every(type => postTypes.includes(type)))
     .map(option => POST_TYPE_TO_VIEW_TYPE[option.postTypes[0]])
   return [...base, ...postTypeViews].filter(type => !removedStandardTypes.has(type))
@@ -182,6 +190,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
   const [purpose, setPurpose] = useState('')
   const [description, setDescription] = useState('')
   const [locationObject, setLocationObject] = useState(null)
+  const [geoShape, setGeoShape] = useState(null)
   const [postTypes, setPostTypes] = useState(() => defaultsForSpaceType('custom').postTypes)
   const [removedStandardTypes, setRemovedStandardTypes] = useState(() => new Set())
   const [presetStandardViews, setPresetStandardViews] = useState(null)
@@ -210,10 +219,13 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
   const [frVotingMethod, setFrVotingMethod] = useState('token_allocation_constant')
   const [frTotalTokens, setFrTotalTokens] = useState(100)
   const [frTokenType, setFrTokenType] = useState('Votes')
+  const [frMinTokenAllocation, setFrMinTokenAllocation] = useState(0)
+  const [frMaxTokenAllocation, setFrMaxTokenAllocation] = useState(1)
   const [frAllowSelfVoting, setFrAllowSelfVoting] = useState(false)
   const [frAllowLateJoiners, setFrAllowLateJoiners] = useState(false)
   const [frHideFinalResults, setFrHideFinalResults] = useState(false)
   const [frRequireBudget, setFrRequireBudget] = useState(false)
+  const [frShowRealtimeSubmissions, setFrShowRealtimeSubmissions] = useState(false)
   const [frShowRealtimeVotes, setFrShowRealtimeVotes] = useState(false)
   const [frSubmissionDescriptor, setFrSubmissionDescriptor] = useState('Submission')
   const [frSubmissionDescriptorPlural, setFrSubmissionDescriptorPlural] = useState('Submissions')
@@ -226,6 +238,10 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
   const [actionDescriptorPlural, setActionDescriptorPlural] = useState('Actions')
   const [completionRole, setCompletionRole] = useState(null)
   const completionMessageEditorRef = useRef(null)
+
+  // Starting board columns (only used when creating a project space)
+  const [projectColumns, setProjectColumns] = useState(() => defaultProjectColumns(t))
+  const projectColumnsOk = spaceType !== 'project' || projectColumnsValid(projectColumns)
 
   /** Switches space type and resets post types / included views / icon to that type's defaults. */
   const handleSpaceTypeChange = useCallback((value) => {
@@ -413,7 +429,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
   }, [])
 
   const handleCreate = useCallback(async (status) => {
-    if (!name.trim() || !group?.id) return
+    if (!name.trim() || !group?.id || !projectColumnsOk) return
     if (!slugValid) {
       setShowSlugError(true)
       return
@@ -424,9 +440,10 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
       const standardTypesInOrder = orderedRows.filter(row => row.kind === 'standard').map(row => row.type)
       const manualRowsInOrder = orderedRows.filter(row => row.kind === 'manual')
       // Custom spaces put the chosen home first; preset types already lead with theirs.
+      const presetViewTypes = standardTypesInOrder.length > 0 ? standardTypesInOrder : standardViewTypes
       const viewTypes = spaceType === 'custom'
         ? viewTypesForCreate(standardTypesInOrder, standardViewTypes, homeViewType)
-        : (standardTypesInOrder.length > 0 ? standardTypesInOrder : standardViewTypes)
+        : spaceType === 'project' ? projectSpaceViewTypes(presetViewTypes) : presetViewTypes
 
       // The welcome panel's editor wins while mounted; otherwise use the kept draft.
       const effectiveWelcome = welcomeEnabled
@@ -446,6 +463,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
         purpose: purpose.trim() || null,
         location: locationObject?.fullText || null,
         locationId: locationObject?.id || null,
+        geoShape,
         acceptedPostTypes: postTypes,
         visibility: accessOption.visibility,
         accessibility: accessOption.accessibility,
@@ -454,7 +472,8 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
         viewTypes,
         addToMenu: status === 'draft' ? false : addToMenu,
         status,
-        autoAddMembers
+        autoAddMembers,
+        taskStatuses: spaceType === 'project' ? projectColumnsForCreate(projectColumns) : undefined
       }))
 
       const newSpace = result?.payload?.data?.createSpace
@@ -470,17 +489,20 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
       } else if (newSpace?.id && spaceType === 'funding-round') {
         await dispatch(createFundingRound({
           groupId: newSpace.id,
-          submissionsOpenAt: toIsoOrNull(frSubmissionsOpenAt),
-          submissionsCloseAt: toIsoOrNull(frSubmissionsCloseAt),
-          votingOpensAt: toIsoOrNull(frVotingOpensAt),
-          votingClosesAt: toIsoOrNull(frVotingClosesAt),
+          submissionsOpenAt: toMinuteIsoOrNull(frSubmissionsOpenAt),
+          submissionsCloseAt: toMinuteIsoOrNull(frSubmissionsCloseAt),
+          votingOpensAt: toMinuteIsoOrNull(frVotingOpensAt),
+          votingClosesAt: toMinuteIsoOrNull(frVotingClosesAt),
           votingMethod: frVotingMethod,
           totalTokens: frTotalTokens === '' ? null : Number(frTotalTokens),
           tokenType: frTokenType,
+          minTokenAllocation: frMinTokenAllocation === '' ? 0 : Number(frMinTokenAllocation),
+          maxTokenAllocation: frMaxTokenAllocation === '' ? 1 : Number(frMaxTokenAllocation),
           allowSelfVoting: frAllowSelfVoting,
           allowLateJoiners: frAllowLateJoiners,
           hideFinalResultsFromParticipants: frHideFinalResults,
           requireBudget: frRequireBudget,
+          showRealtimeSubmissions: frShowRealtimeSubmissions,
           showRealtimeVotes: frShowRealtimeVotes,
           submissionDescriptor: frSubmissionDescriptor,
           submissionDescriptorPlural: frSubmissionDescriptorPlural,
@@ -575,7 +597,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
     } finally {
       setIsCreating(false)
     }
-  }, [dispatch, group?.id, name, slug, slugValid, description, icon, bannerUrl, purpose, locationObject, postTypes, access, accessOptions, requiredRoles, autoAddMembers, spaceType, orderedRows, standardViewTypes, homeViewType, welcomeEnabled, welcomeExtras, showWelcomePage, onClose, onCreated, navigate, routerLocation.pathname, addToMenu, isOneColumn, actionDescriptor, actionDescriptorPlural, completionRole, frSubmissionsOpenAt, frSubmissionsCloseAt, frVotingOpensAt, frVotingClosesAt, frVotingMethod, frTotalTokens, frTokenType, frAllowSelfVoting, frAllowLateJoiners, frHideFinalResults, frRequireBudget, frShowRealtimeVotes, frSubmissionDescriptor, frSubmissionDescriptorPlural, frSubmitterRoles, frVoterRoles])
+  }, [dispatch, group?.id, name, slug, slugValid, description, icon, bannerUrl, purpose, locationObject, geoShape, postTypes, access, accessOptions, requiredRoles, autoAddMembers, spaceType, orderedRows, standardViewTypes, homeViewType, welcomeEnabled, welcomeExtras, showWelcomePage, onClose, onCreated, navigate, routerLocation.pathname, addToMenu, isOneColumn, actionDescriptor, actionDescriptorPlural, completionRole, frSubmissionsOpenAt, frSubmissionsCloseAt, frVotingOpensAt, frVotingClosesAt, frVotingMethod, frTotalTokens, frTokenType, frMinTokenAllocation, frMaxTokenAllocation, frAllowSelfVoting, frAllowLateJoiners, frHideFinalResults, frRequireBudget, frShowRealtimeSubmissions, frShowRealtimeVotes, frSubmissionDescriptor, frSubmissionDescriptorPlural, frSubmitterRoles, frVoterRoles, projectColumns, projectColumnsOk])
 
   /** True when the user has entered anything beyond the form's initial defaults. */
   const hasEnteredData = useCallback(() => {
@@ -583,7 +605,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
     if (spaceType !== 'custom') return true
     if (name.trim() || slugCustomized) return true
     if (purpose.trim() || description.trim()) return true
-    if (bannerUrl || locationObject) return true
+    if (bannerUrl || locationObject || geoShape) return true
     if (icon !== customDefaults.icon) return true
     if (access !== 'open' || requiredRoles.length > 0) return true
     if (autoAddMembers) return true
@@ -596,7 +618,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
     if (htmlHasText(welcomeEditorRef.current?.getHTML?.()) || htmlHasText(welcomeExtras?.pageContent)) return true
     return false
   }, [
-    spaceType, name, slugCustomized, purpose, description, bannerUrl, locationObject,
+    spaceType, name, slugCustomized, purpose, description, bannerUrl, locationObject, geoShape,
     icon, access, requiredRoles, autoAddMembers, homeView, manualViews, removedStandardTypes,
     welcomeEnabled, postTypes, welcomeExtras
   ])
@@ -632,11 +654,12 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
       label: 'Location',
       defaultSummary: t('No location'),
       render: () => (
-        <LocationInput
+        <LocationWithBoundary
           locationObject={locationObject}
-          location={locationObject?.fullText || ''}
-          onChange={setLocationObject}
-          className={INPUT_CLASS}
+          onLocationChange={setLocationObject}
+          geoShape={geoShape}
+          onGeoShapeChange={setGeoShape}
+          inputClassName={INPUT_CLASS}
         />
       )
     },
@@ -644,16 +667,18 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
       key: 'postTypes',
       icon: LayoutGrid,
       label: 'Post types',
-      defaultSummary: defaultsForSpaceType(spaceType).postTypes.length > 0
-        ? t('Discussions, events, requests, offers')
-        : t('None'),
+      defaultSummary: spaceType === 'project'
+        ? t('Tasks')
+        : defaultsForSpaceType(spaceType).postTypes.length > 0
+          ? t('Discussions, events, requests, offers')
+          : t('None'),
       render: () => (
         <PostTypePills postTypes={postTypes} onPostTypesChange={setPostTypes} label={t('Accepted post types')} />
       )
     },
     {
       key: 'welcome',
-      icon: Hand,
+      icon: HeartHandshake,
       label: 'Welcome',
       defaultSummary: welcomeEnabled ? null : t('No welcome page'),
       render: () => (
@@ -690,10 +715,10 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
         <AutoAddMembersSetting checked={autoAddMembers} onChange={setAutoAddMembers} />
       )
     }
-  ], [t, locationObject, postTypes, spaceType, showWelcomePage, welcomeEnabled, welcomeExtras?.pageContent, group?.id, autoAddMembers])
+  ], [t, locationObject, geoShape, postTypes, spaceType, showWelcomePage, welcomeEnabled, welcomeExtras?.pageContent, group?.id, autoAddMembers])
 
   const revealedSettings = advancedSettings.filter(setting => openAdvanced.has(setting.key))
-  const hideHomePickerCopy = spaceType === 'chat' || spaceType === 'track' || spaceType === 'funding-round'
+  const hideHomePickerCopy = spaceType === 'chat' || spaceType === 'project' || spaceType === 'track' || spaceType === 'funding-round'
 
   /** Closes the dialog when the dimmed overlay (not the panel) is clicked. */
   const handleBackdropClick = (event) => {
@@ -716,7 +741,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
         {trackTourInvitation}
         {roundTourInvitation}
         <div className='flex flex-col gap-3 overflow-y-auto flex-1 min-h-0 p-1 -m-1'>
-          <div className='grid grid-cols-2 sm:grid-cols-4 gap-2' data-tour='space-type'>
+          <div className='grid grid-cols-2 sm:grid-cols-5 gap-2' data-tour='space-type'>
             {SPACE_TYPE_OPTIONS.map(option => {
               const OptionIcon = option.icon
               const isSelected = spaceType === option.value
@@ -725,6 +750,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
                   key={option.value}
                   type='button'
                   data-tour={'space-type-' + option.value}
+                  data-testid={'space-type-' + option.value}
                   onClick={() => handleSpaceTypeChange(option.value)}
                   className={cn(
                     'flex flex-col items-center gap-1 rounded-md border-2 p-2 transition-all',
@@ -758,8 +784,8 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
 
           <SpaceIconRow value={icon} onChange={setIcon} />
 
-          <div className='grid grid-cols-1 sm:grid-cols-[1.35fr_1fr] gap-3 items-start'>
-            <div className='flex flex-col gap-1'>
+          <div className='grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_16rem] gap-3 items-start'>
+            <div className='flex flex-col gap-1 min-w-0'>
               <div className='h-5 flex items-center'>
                 <label className={FIELD_LABEL_CLASS}>{t('Name')}</label>
               </div>
@@ -846,7 +872,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
                 {!hideHomePickerCopy && (
                   <div className='min-w-0'>
                     <span className={FIELD_LABEL_CLASS}>{t("Choose your space's home")}</span>
-                    <p className='text-xs text-foreground/60 mt-0.5 mb-0'>{t('Set the default view members see when they enter your space. You can change this later by editing the space menu.')}</p>
+                    <p className='text-xs text-foreground-muted mt-0.5 mb-0'>{t('Set the default view members see when they enter your space. You can change this later by editing the space menu.')}</p>
                   </div>
                 )}
                 {!showMenuEditor && (
@@ -884,7 +910,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
                     acceptedPostTypes={postTypes}
                     onOrderedRowsChange={setOrderedRows}
                     label={t("These are the menu your members use. The one at the top is your space's home.")}
-                    labelClassName='text-xs text-foreground/60'
+                    labelClassName='text-xs text-foreground-muted'
                   />
                 </AdvancedSection>
                 )
@@ -897,6 +923,10 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
                 />
               )}
           </div>
+
+          {spaceType === 'project' && (
+            <ProjectColumnsFields columns={projectColumns} onChange={setProjectColumns} />
+          )}
 
           {spaceType === 'track' && (
             <TrackSettingsFields
@@ -933,6 +963,10 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
               setTotalTokens={setFrTotalTokens}
               tokenType={frTokenType}
               setTokenType={setFrTokenType}
+              minTokenAllocation={frMinTokenAllocation}
+              setMinTokenAllocation={setFrMinTokenAllocation}
+              maxTokenAllocation={frMaxTokenAllocation}
+              setMaxTokenAllocation={setFrMaxTokenAllocation}
               allowSelfVoting={frAllowSelfVoting}
               setAllowSelfVoting={setFrAllowSelfVoting}
               allowLateJoiners={frAllowLateJoiners}
@@ -941,6 +975,8 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
               setHideFinalResults={setFrHideFinalResults}
               requireBudget={frRequireBudget}
               setRequireBudget={setFrRequireBudget}
+              showRealtimeSubmissions={frShowRealtimeSubmissions}
+              setShowRealtimeSubmissions={setFrShowRealtimeSubmissions}
               showRealtimeVotes={frShowRealtimeVotes}
               setShowRealtimeVotes={setFrShowRealtimeVotes}
               submitterRoles={frSubmitterRoles}
@@ -990,10 +1026,10 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
 
         <div className='flex justify-end gap-2 mt-4 pt-2 border-t border-foreground/10' data-tour='space-publish'>
           <Button variant='primary' onClick={requestClose}>{t('Cancel')}</Button>
-          <Button variant='primary' disabled={!name.trim() || isCreating} onClick={() => handleCreate('draft')}>
+          <Button variant='primary' disabled={!name.trim() || isCreating || !projectColumnsOk} onClick={() => handleCreate('draft')}>
             {isCreating ? t('Creating...') : t('Save as Draft')}
           </Button>
-          <Button variant='secondary' disabled={!name.trim() || isCreating} onClick={() => handleCreate('published')}>
+          <Button variant='secondary' data-testid='space-create-publish' disabled={!name.trim() || isCreating || !projectColumnsOk} onClick={() => handleCreate('published')}>
             {isCreating ? t('Creating...') : t('Create and Publish')}
           </Button>
         </div>
@@ -1006,7 +1042,7 @@ export default function AddSpaceDialog ({ group, onClose, onCreated, addToMenu =
         continueEditingLabel={t('Continue Editing')}
         saveDraftLabel={t('Save as Draft')}
         discardLabel={t('Discard Space')}
-        saveDraftDisabled={!name.trim() || isCreating}
+        saveDraftDisabled={!name.trim() || isCreating || !projectColumnsOk}
         onContinueEditing={handleContinueEditing}
         onDiscard={handleDiscardSpace}
         onSaveDraft={handleSaveDraftAndClose}

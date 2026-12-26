@@ -47,6 +47,13 @@ exports.pt = {
   rsvpNotGoing: () => 'ausente de',
   moderationYouFlaggedPostEmailContent: ({ post, group }) => `Você denunciou a publicação “${post.summary()}” no grupo ${group.get('name')} por violar um acordo do grupo. \n`,
   moderationYourPostWasFlagged: () => 'Sua publicação foi denunciada',
+  moderationYouFlaggedAComment: () => 'Você denunciou um comentário',
+  moderationYourCommentWasFlagged: () => 'Seu comentário foi denunciado',
+  moderationClearedFlagFromYourComment: () => 'Um moderador removeu uma denúncia do seu comentário',
+  moderationYouFlaggedCommentEmailContent: ({ summary, group }) => `Você denunciou o comentário “${summary}” no grupo ${group.get('name')} por violar um acordo do grupo. \n`,
+  moderationFlaggedCommentEmailContent: ({ summary, group }) => `Seu comentário “${summary}” no grupo ${group.get('name')} foi denunciado por violar um acordo do grupo. \n`,
+  moderationClearedCommentEmailContent: ({ summary, group }) => `Seu comentário “${summary}” no grupo ${group.get('name')} foi liberado de violação de acordo do grupo. \n`,
+  moderationReporterClearedCommentEmailContent: ({ summary, group }) => `O comentário “${summary}” no grupo ${group.get('name')} que você denunciou foi liberado de violação de acordo do grupo. \n`,
   moderationPostClosedEmailSubject: () => 'Sua publicação foi fechada',
   moderationPostReopenedEmailSubject: () => 'Sua publicação foi reaberta',
   moderationPostClosedEmailContent: ({ post, group, actor }) => `${actor.get('name')} fechou sua publicação "${post.summary()}" no grupo ${group.get('name')}. \n`,
@@ -83,6 +90,12 @@ exports.pt = {
     ? `${actor.get('name')} pediu para entrar em ${groupName} em ${parentGroupName}`
     : `${actor.get('name')} pediu para entrar em ${groupName}`,
   textForMemberJoinedGroup: ({ group, actor }) => `Novo membro entrou em ${group.get('name')}: ${actor.get('name')}`,
+  textForTask: ({ post, actor, reason, meta = {} }) => {
+    const name = post.summary()
+    if (reason === 'taskAssigned') return `${actor.get('name')} atribuiu a você a tarefa "${name}"`
+    if (reason === 'taskStatusChanged') return `${actor.get('name')} moveu "${name}" para ${meta.statusName}`
+    return meta.when === 'today' ? `"${name}" vence hoje` : `"${name}" vence amanhã`
+  },
   textForPostModeratedFulfillment: ({ post, actor, reason }) => {
     const postName = post.summary()
     if (reason === 'postUnfulfilled') {
@@ -114,6 +127,11 @@ exports.pt = {
     }
     return `${reminderMessages[reminderType] || 'Prazo se aproximando'}`
   },
+  publicListingApprovedSubject: (name) => `Seu grupo ${name} foi adicionado ao Commons`,
+  publicListingDeniedSubject: (name) => `Atualização sobre seu pedido para adicionar ${name} ao Commons`,
+  publicListingApprovedBody: (name) => `Boas notícias! ${name} foi adicionado ao Commons. Seu grupo agora aparece no Explorador de Grupos público e no mapa público, e os membros podem compartilhar publicações no fluxo público.`,
+  publicListingDeniedBody: (name) => `Obrigado por pedir para adicionar ${name} ao Commons. Após analisar seu pedido, a equipe Hylo decidiu não adicioná-lo neste momento. Seu grupo não foi alterado e você pode enviar um novo pedido nas configurações de Privacidade e Acesso do seu grupo.`,
+  publicListingReviewerNote: () => 'Uma nota da equipe Hylo:',
   theTeamAtHylo: 'A equipe Hylo',
   stripeContributionProductName: () => 'Escolha sua contribuição para a Hylo',
   stripeContributionProductDescription: () => 'Escolha o nível da sua contribuição para apoiar a plataforma Hylo.',

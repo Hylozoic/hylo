@@ -53,8 +53,9 @@ const configuration = {
       'invite_subject', // The email subject of invite messages sent to users created by this client
       'invite_message', // The email body of invite messages sent to users created by this client
       'name', // The name of the API client
-      'role', // Can give a client super powers by giving them a role of 'super'
-      'noPKCE' // Turn off requirement for PKCE from this client
+      'noPKCE', // Turn off requirement for PKCE from this client
+      'owner_id', // User id of the person who registered this client
+      'created_at' // ISO timestamp set when a user registers the client
     ]
   },
   findAccount: async (ctx, id, token) => {
@@ -66,22 +67,19 @@ const configuration = {
     return null
   },
   features: {
-    // Enable client_credentials flow for machine to machine API access
-    clientCredentials: { enabled: true },
     // disable the packaged interactions
     devInteractions: { enabled: false },
     // Enable token introspection
     introspection: { enabled: true },
-    // Turning on resource indicators also needed for machine to machine API access
+    // Resource indicators, used when a client asks for an API access token
     resourceIndicators: {
       enabled: true,
       defaultResource: (ctx, client, oneOf) => {
         return process.env.PROTOCOL + '://' + process.env.DOMAIN
       },
-      getResourceServerInfo: async (ctx, resourceIndicator, client) => {
+      getResourceServerInfo: async (ctx, resourceIndicator) => {
         return {
-          // Super clients get write access
-          scope: 'api:read' + (client.role?.includes('super') ? ' api:write' : ''),
+          scope: 'api:read api:write',
           audience: resourceIndicator,
           accessTokenTTL: 2 * 60 * 60, // 2 hours
           accessTokenFormat: 'jwt',

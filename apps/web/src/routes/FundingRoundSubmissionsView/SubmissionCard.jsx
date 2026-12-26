@@ -10,7 +10,7 @@ import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
 import deletePost from 'store/actions/deletePost'
 import removePost from 'store/actions/removePost'
-import { allocateTokensToSubmission } from 'routes/FundingRounds/FundingRounds.store'
+import { allocateTokensToSubmission, fetchFundingRound } from 'routes/FundingRounds/FundingRounds.store'
 import { editPostUrl, groupUrl, personUrl, postUrl } from '@hylo/navigation'
 import {
   DropdownMenu,
@@ -24,6 +24,7 @@ import FlagGroupContent from 'components/FlagGroupContent'
 import PostFooter from 'components/PostCard/PostFooter'
 import getMe from 'store/selectors/getMe'
 import { cn } from 'util/index'
+import tokenAllocationLimits from 'util/tokenAllocationLimits'
 
 function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, localVoteAmount, setLocalVoteAmount, currentTokensRemaining, submissionAllocations = [] }) {
   const { t } = useTranslation()
@@ -93,6 +94,8 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
   const { createdTimestamp, creator, exactCreatedTimestamp } = post
   const creatorUrl = useMemo(() => personUrl(creator.id, routeParams.groupSlug), [creator.id, routeParams.groupSlug])
 
+  const { minTokenAllocation, maxTokenAllocation } = tokenAllocationLimits(round)
+
   const validateVoteAmount = useCallback((value) => {
     // Check if self-voting is allowed
     if (!round.allowSelfVoting && parseInt(post.creator.id) === parseInt(currentUser?.id) && value > 0) {
@@ -105,17 +108,17 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     }
 
     // Check if exceeds max allocation per submission
-    if (round.maxTokenAllocation && value > round.maxTokenAllocation) {
-      return t('Cannot allocate more than {{max}} tokens per submission', { max: round.maxTokenAllocation })
+    if (value > maxTokenAllocation) {
+      return t('Cannot allocate more than {{max}} tokens per submission', { max: maxTokenAllocation })
     }
 
     // Check if below minimum allocation (when value > 0)
-    if (value > 0 && round.minTokenAllocation && value < round.minTokenAllocation) {
-      return t('Must allocate at least {{min}} tokens or 0', { min: round.minTokenAllocation })
+    if (value > 0 && value < minTokenAllocation) {
+      return t('Must allocate at least {{min}} tokens or 0', { min: minTokenAllocation })
     }
 
     return ''
-  }, [availableTokens, round.maxTokenAllocation, round.minTokenAllocation, round.allowSelfVoting, post.creator.id, currentUser?.id, t])
+  }, [availableTokens, maxTokenAllocation, minTokenAllocation, round.allowSelfVoting, post.creator.id, currentUser?.id, t])
 
   const handleVoteAmountChange = useCallback((e) => {
     const rawValue = e.target.value
@@ -131,8 +134,8 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     if (newValue < 0) newValue = 0
 
     // Enforce maximum constraints
-    if (round.maxTokenAllocation && newValue > round.maxTokenAllocation) {
-      newValue = round.maxTokenAllocation
+    if (newValue > maxTokenAllocation) {
+      newValue = maxTokenAllocation
     }
     if (newValue > availableTokens) {
       newValue = availableTokens
@@ -143,7 +146,7 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     // Validate and set error message
     const error = validateVoteAmount(newValue)
     setValidationError(error)
-  }, [availableTokens, round.maxTokenAllocation, validateVoteAmount, setLocalVoteAmount])
+  }, [availableTokens, maxTokenAllocation, validateVoteAmount, setLocalVoteAmount])
 
   const handleVoteAmountBlur = useCallback(async () => {
     setIsInputFocused(false)
@@ -157,16 +160,19 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     }
 
     // Only submit if there's no validation error and the value changed
-    if (!validationError && valueToSubmit !== (post.tokensAllocated || 0)) {
+    const previousTokens = post.tokensAllocated || 0
+    if (!validationError && valueToSubmit !== previousTokens) {
       try {
-        await dispatch(allocateTokensToSubmission(post.id, valueToSubmit, routeParams.fundingRoundId))
+        await dispatch(allocateTokensToSubmission(post.id, valueToSubmit, round?.id, previousTokens))
       } catch (error) {
         console.error('Failed to allocate tokens:', error)
-        // Reset to previous value on error
-        setLocalVoteAmount(post.tokensAllocated || 0)
+        setLocalVoteAmount(previousTokens)
+        setValidationError(error?.message || t('Something went wrong. Please try again.'))
+        // The local balance may have drifted from the server's; reload it
+        if (round?.id) dispatch(fetchFundingRound(round.id))
       }
     }
-  }, [validationError, localVoteAmount, post.tokensAllocated, post.id, routeParams.fundingRoundId, dispatch, setLocalVoteAmount])
+  }, [validationError, localVoteAmount, post.tokensAllocated, post.id, round?.id, dispatch, setLocalVoteAmount, t])
 
   const handleVoteAmountFocus = useCallback((e) => {
     setIsInputFocused(true)
@@ -188,7 +194,7 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     >
       <div className='flex flex-col flex-1 gap-2 py-2 px-2 sm:px-3'>
         <div className='flex flex-row gap-1 items-center min-w-0'>
-          <Avatar avatarUrl={creator.avatarUrl} url={creatorUrl} className={cn('mr-1 shrink-0')} medium />
+          <Avatar avatarUrl={creator.avatarUrl} personId={creator.id} url={creatorUrl} className={cn('mr-1 shrink-0')} medium />
           <div
             className='flex flex-wrap items-baseline gap-x-2 gap-y-0.5 flex-1 min-w-0 mr-1'
             onClick={openPostDetails}
@@ -203,7 +209,7 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
             </Link>
             <Tooltip>
               <TooltipTrigger asChild>
-                <span className='text-foreground/50 text-2xs whitespace-nowrap shrink-0' onClick={openPostDetails}>
+                <span className='text-foreground-muted text-2xs whitespace-nowrap shrink-0' onClick={openPostDetails}>
                   {createdTimestamp}
                 </span>
               </TooltipTrigger>
@@ -242,7 +248,7 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
       </div>
       {currentPhase === 'voting' && canVote && (
         <div className='flex flex-col justify-center items-center gap-2 bg-foreground/5 p-2 sm:p-4 rounded-r-lg w-[100px] sm:w-[120px]'>
-          <label className='text-xs font-bold text-foreground/60 uppercase'>
+          <label className='text-xs font-bold text-foreground-muted uppercase'>
             {t('Your {{tokenType}}', { tokenType: tokenLabel })}
           </label>
           <input
@@ -267,12 +273,12 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
             </span>
           )}
           {!round.allowSelfVoting && parseInt(post.creator.id) === parseInt(currentUser?.id) && (
-            <span className='text-xs text-foreground/60 text-center max-w-[100px] sm:max-w-[120px] leading-tight'>
+            <span className='text-xs text-foreground-muted text-center max-w-[100px] sm:max-w-[120px] leading-tight'>
               {t('Cannot vote on your own submission')}
             </span>
           )}
           {round.showRealtimeVotes && (
-            <span className='text-[11px] text-foreground/60 text-center leading-tight'>
+            <span className='text-[11px] text-foreground-muted text-center leading-tight'>
               {t('Total Votes: {{count}}', { count: realtimeTotalVotes })}
             </span>
           )}
@@ -284,7 +290,7 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
             ? (
               // Show only user's votes when results are hidden from participants
               <div className='flex flex-col items-end gap-1'>
-                <label className='text-xs font-semibold text-foreground/60 uppercase tracking-wide'>
+                <label className='text-xs font-semibold text-foreground-muted uppercase tracking-wide'>
                   {t('Your {{tokenType}}', { tokenType: tokenLabel })}
                 </label>
                 <div
@@ -303,7 +309,7 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <div className='flex flex-col items-end gap-1 cursor-help'>
-                      <label className='text-xs font-semibold text-foreground/60 uppercase tracking-wide'>
+                      <label className='text-xs font-semibold text-foreground-muted uppercase tracking-wide'>
                         {t('Total {{tokenType}}', { tokenType: tokenLabel })}
                       </label>
                       <div
@@ -324,7 +330,7 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
                         return (
                           <div key={`${allocation?.user?.id || 'anon'}-${index}`} className='flex items-center gap-2'>
                             <span className='font-semibold'>{name}</span>
-                            <span className='text-foreground/60'>{tokens} {tokenLabel}</span>
+                            <span className='text-foreground-muted'>{tokens} {tokenLabel}</span>
                           </div>
                         )
                       })}
@@ -335,7 +341,7 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
               : (
                 // Default: show total tokens (when results are not hidden, or manager without allocations)
                 <div className='flex flex-col items-end gap-1'>
-                  <label className='text-xs font-semibold text-foreground/60 uppercase tracking-wide'>
+                  <label className='text-xs font-semibold text-foreground-muted uppercase tracking-wide'>
                     {t('Total {{tokenType}}', { tokenType: tokenLabel })}
                   </label>
                   <div
@@ -362,6 +368,7 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
           <FlagGroupContent
             type='post'
             linkData={flagPostData}
+            groupNames={(post.groups || []).map(postGroup => postGroup.name)}
             onClose={() => setFlaggingVisible(false)}
           />,
           document.body

@@ -2,9 +2,9 @@
 import React from 'react'
 import { graphql, HttpResponse } from 'msw'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
-import { AllTheProviders, render, screen } from 'util/testing/reactTestingLibraryExtended'
+import { AllTheProviders, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import orm from 'store/models'
-import ViewContent from './ViewContent'
+import ViewContent, { CALENDAR_POST_TYPES } from './ViewContent'
 
 function providers ({ withMembership }) {
   const ormSession = orm.mutableSession(orm.getEmptyState())
@@ -39,5 +39,35 @@ describe('ViewContent empty stream', () => {
     expect(await screen.findByText('Nothing here yet')).toBeInTheDocument()
     expect(screen.queryByText('You\'re not in any groups yet')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Explore Groups' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ViewContent calendar', () => {
+  let requests
+
+  beforeEach(() => {
+    requests = []
+    mockGraphqlServer.use(
+      graphql.query('PostsQuery', ({ variables }) => {
+        requests.push(variables)
+        return HttpResponse.json({ data: { posts: { hasMore: false, total: 0, items: [] } } })
+      })
+    )
+    require('react-router-dom').useLocation.mockImplementation(() => ({ pathname: '/all/stream', search: '?v=calendar' }))
+  })
+
+  afterEach(() => {
+    require('react-router-dom').useLocation.mockImplementation(() => ({ pathname: '', search: '' }))
+  })
+
+  it('asks for every type of post with a date in All Activity, tasks included, not only events', async () => {
+    render(<ViewContent context='all' view='stream' />, { wrapper: providers({ withMembership: true }) })
+    await waitFor(() => expect(requests.length).toBeGreaterThan(0))
+    const { filter, types, afterTime, beforeTime } = requests[requests.length - 1]
+    expect(filter).not.toBe('event')
+    expect(types).toEqual(CALENDAR_POST_TYPES)
+    expect(types).toEqual(expect.arrayContaining(['discussion', 'event', 'project', 'proposal', 'task']))
+    expect(afterTime).toBeTruthy()
+    expect(beforeTime).toBeTruthy()
   })
 })

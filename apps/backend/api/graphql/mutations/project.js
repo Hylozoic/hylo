@@ -1,19 +1,17 @@
 import { GraphQLError } from 'graphql'
-import { uniq } from 'lodash/fp'
-import { createPost } from './post'
+import { EVENT_TYPES } from '../../../lib/analytics/trackActivity'
+import { groupIdsForPost, track } from '../../../lib/analytics/track'
+import { NO_NEW_PROJECTS_MESSAGE } from './post'
 
 const Stripe = require('stripe')
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
   : null
 
-export function createProject (userId, data) {
-  // add creator as a member of project on creation
-  const memberIds = data.memberIds
-    ? uniq(data.memberIds.concat([userId]))
-    : []
-  const projectData = Object.assign({}, data, { type: Post.Type.PROJECT, memberIds })
-  return createPost(userId, projectData)
+// Older web and mobile clients create projects with this mutation. It stays in the schema
+// only so they get a clear error instead of an unknown-field one.
+export function createProject () {
+  return Promise.reject(new GraphQLError(NO_NEW_PROJECTS_MESSAGE))
 }
 
 async function getModeratedProject (userId, projectId) {
@@ -104,13 +102,35 @@ export async function addPeopleToProjectRole (userId, peopleIds, projectRoleId) 
 
 export async function joinProject (projectId, userId) {
   const project = await Post.find(projectId)
-  return project.addProjectMembers([userId])
-    .then(() => ({ success: true }))
+  return project.addPostMembers([userId])
+    .then(() => {
+      recordProjectJoin(project, userId)
+      return { success: true }
+    })
+}
+
+/** Records someone joining a project, using the membership row so a backfill of the same row is skipped. */
+function recordProjectJoin (project, userId) {
+  const write = async () => {
+    const row = await bookshelf.knex('posts_users').where({ post_id: project.id, user_id: userId }).first()
+    if (!row || !row.project_role_id) return
+    const groupIds = await groupIdsForPost(project.id)
+    track({
+      type: EVENT_TYPES.PROJECT_JOINED,
+      userId,
+      groupIds,
+      object: { type: 'posts_users', id: row.id },
+      targetUserId: project.get('user_id'),
+      postType: 'project',
+      occurredAt: row.created_at || new Date()
+    })
+  }
+  write().catch(() => {})
 }
 
 export async function leaveProject (projectId, userId) {
   const project = await Post.find(projectId)
-  return project.removeProjectMembers([userId])
+  return project.removePostMembers([userId])
     .then(() => ({ success: true }))
 }
 

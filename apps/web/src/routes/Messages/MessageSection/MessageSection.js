@@ -44,9 +44,7 @@ export default class MessageSection extends Component {
   }
 
   componentDidMount () {
-    const { socket, fetchMessages, messageThread, updateThreadReadTime } = this.props
-    this.reconnectHandler = () => fetchMessages()
-    socket && socket.on('reconnect', this.reconnectHandler)
+    const { messageThread, updateThreadReadTime } = this.props
     document && document.addEventListener('visibilitychange', this.handleVisibilityChange)
     this.setupScrollHandler()
     // Check if we're already at bottom after initial render
@@ -54,16 +52,18 @@ export default class MessageSection extends Component {
       this.handleScrollToBottom()
       const container = document.querySelector('#message-list')
       if (container && this.atBottom(container)) {
-        this.markAsRead()
+        // Send the read now (handleScrollToBottom queued a debounced one)
+        // rather than once now and again two seconds later
+        this.markAsRead.cancel()
         if (messageThread) updateThreadReadTime(messageThread.id)
       }
     }, 100)
   }
 
   componentWillUnmount () {
-    const { socket } = this.props
-    socket && socket.off('reconnect', this.reconnectHandler)
     document && document.removeEventListener('visibilitychange', this.handleVisibilityChange)
+    this.markAsRead.cancel()
+    this.detectScrollExtremes.cancel()
   }
 
   getSnapshotBeforeUpdate () {
@@ -154,8 +154,12 @@ export default class MessageSection extends Component {
       }
     }
 
-    // If messages changed (new messages loaded)
-    if (prevProps.messages !== this.props.messages) {
+    // Only a new latest message needs marking as read. The messages array is
+    // rebuilt on every ORM change, including the one marking the thread as
+    // read, so comparing arrays would mark it read again forever (#1856)
+    const latestId = get('id', messages[messages.length - 1])
+    const prevLatestId = get('id', prevProps.messages[prevProps.messages.length - 1])
+    if (latestId && latestId !== prevLatestId) {
       const container = document.querySelector('#message-list')
       if (container && this.atBottom(container)) {
         this.markAsRead()
@@ -274,7 +278,6 @@ MessageSection.propTypes = {
   messageThread: object,
   messages: array,
   pending: bool,
-  socket: object,
   currentUser: object,
   updateThreadReadTime: func
 }

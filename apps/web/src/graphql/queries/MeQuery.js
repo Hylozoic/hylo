@@ -38,22 +38,31 @@ export default gql`
     }
     email
     emailValidated
-    memberInvitesEnabled
+    pendingEmail
     bannerUrl
     bio
     contactEmail
     contactPhone
     tagline
-    twitterName
-    linkedinUrl
-    facebookUrl
-    url
+    profileLinks {
+      items {
+        id
+        url
+        title
+        iconUrl
+        sortOrder
+        createdAt
+        updatedAt
+      }
+    }
     intercomHash
     hasStripeAccount
+    isProfilePublic
     rsvpCalendarUrl
     settings {
       alreadySeenTour
       toursSeen
+      hideRsvpCalendarPrompt
       colorScheme
       dmNotifications
       commentNotifications
@@ -138,6 +147,7 @@ export default gql`
         slug
         type
         allowInPublic
+        visibility
         childGroups @include(if: $includeChildGroups) {
           items {
             id
@@ -158,6 +168,8 @@ export default gql`
     }
     cookieConsentPreferences {
       id
+      consentId
+      userId
       settings
       version
       updatedAt

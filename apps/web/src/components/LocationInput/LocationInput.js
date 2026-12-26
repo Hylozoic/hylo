@@ -6,6 +6,7 @@ import { LocationHelpers } from '@hylo/shared'
 import Geocoder from 'components/GeocoderAutocomplete'
 import { mapbox } from 'config/index'
 import { cn } from 'util/index'
+import { getBrowserPosition } from 'util/browserPosition'
 import { pollingFetchLocation as pollingFetchLocationThunk } from './LocationInput.store'
 
 import styles from './LocationInput.module.scss'
@@ -31,8 +32,7 @@ const LocationInput = forwardRef(function LocationInput (props, ref) {
 
   useEffect(() => {
     if (!locationObject || !locationObject.center) {
-      navigator.geolocation.getCurrentPosition((position) =>
-        setBrowserLocation({ lat: position.coords.latitude, lng: position.coords.longitude }))
+      getBrowserPosition(setBrowserLocation)
     }
   }, [locationObject])
 
@@ -54,7 +54,7 @@ const LocationInput = forwardRef(function LocationInput (props, ref) {
   const resolvedPlaceholder = placeholder ?? t('Search for a location...')
 
   return (
-    <div className='w-full text-foreground'>
+    <div className='w-full min-w-0 max-w-full text-foreground'>
       <Geocoder
         ref={ref}
         id={props.id}

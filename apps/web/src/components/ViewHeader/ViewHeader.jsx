@@ -252,7 +252,7 @@ const ViewHeader = () => {
 
   // Management doesn't set headerDetails via ViewHeaderContext, so without this
   // the header would keep showing whatever the previously visited route left behind.
-  if (location.pathname.startsWith('/management')) {
+  if (location.pathname.startsWith('/management') || location.pathname.startsWith('/developer')) {
     return null
   }
 
@@ -313,7 +313,7 @@ const ViewHeader = () => {
           {spaceAboutUrl && (
             <button
               type='button'
-              className='ml-1 p-0.5 shrink-0 text-foreground/50 hover:text-foreground'
+              className='ml-1 p-0.5 shrink-0 text-foreground-muted hover:text-foreground'
               onClick={() => navigate(spaceAboutUrl)}
               aria-label={t('About')}
             >
@@ -373,7 +373,7 @@ const ViewHeader = () => {
                 </span>
                 <button
                   type='button'
-                  className='p-0.5 shrink-0 text-foreground/50 hover:text-foreground'
+                  className='p-0.5 shrink-0 text-foreground-muted hover:text-foreground'
                   onClick={() => navigate(`${spaceHref}/about`)}
                   aria-label={t('About')}
                 >
