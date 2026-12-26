@@ -57,6 +57,9 @@ export default function GroupWelcomeModal (props) {
   const numOtherAgreements = numAgreements - (assistantIndex >= 0 ? 1 : 0)
   const numCheckedAgreements = currentAgreements.reduce((count, agreement, index) => count + (agreement && isOtherAgreement(index) ? 1 : 0), 0)
   const checkedAllAgreements = numCheckedAgreements === numOtherAgreements && (assistantIndex < 0 || assistantChoice !== null)
+  // "I agree to all" never answers the Group Assistant's question, so say it still needs its own answer
+  const assistantStillUnanswered = assistantIndex >= 0 && assistantChoice === null &&
+    numOtherAgreements > 0 && numCheckedAgreements === numOtherAgreements
 
   const agreementsLastUpdatedAt = currentGroup?.settings?.agreementsLastUpdatedAt
   const agreementsChangedByTimestamp = Boolean(
@@ -283,6 +286,10 @@ export default function GroupWelcomeModal (props) {
                         {t('I agree to all of the above')}
                       </label>
                     </div>}
+                  {numAgreements > 3 && assistantStillUnanswered &&
+                    <p className='m-0 mt-2 text-sm text-destructive' role='alert' data-testid='assistant-consent-needed'>
+                      {t('The question about sharing with a third-party AI needs its own answer, yes or no, before you can continue.')}
+                    </p>}
                 </div>
               )}
             </div>

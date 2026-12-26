@@ -1,5 +1,6 @@
 import {
   GROUP_ASSISTANT_AGREEMENT,
+  GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS,
   isGroupAssistantAgreement,
   GROUP_ASSISTANT_DEFAULTS,
   groupAssistantJsonSchema,
@@ -98,5 +99,12 @@ describe('isGroupAssistantAgreement', () => {
     expect(isGroupAssistantAgreement({ title: ` ${GROUP_ASSISTANT_AGREEMENT.title} `, description: GROUP_ASSISTANT_AGREEMENT.description })).toBe(true)
     expect(isGroupAssistantAgreement({ title: GROUP_ASSISTANT_AGREEMENT.title, description: 'Something else' })).toBe(false)
     expect(isGroupAssistantAgreement(null)).toBe(false)
+  })
+
+  it('still matches a row stored with an earlier wording', () => {
+    for (const description of GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS) {
+      expect(isGroupAssistantAgreement({ title: GROUP_ASSISTANT_AGREEMENT.title, description })).toBe(true)
+      expect(isGroupAssistantAgreement({ title: 'Another title', description })).toBe(false)
+    }
   })
 })
