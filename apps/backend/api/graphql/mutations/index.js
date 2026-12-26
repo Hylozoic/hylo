@@ -51,6 +51,16 @@ export {
   reorderViewPost
 } from './group_views'
 export {
+  askGroupAssistant,
+  assistantForMember,
+  groupAssistant,
+  markGroupAssistantDraftPosted,
+  saveGroupAssistantVoiceNote,
+  setGroupAssistantConsent,
+  updateGroupAssistantSettings,
+  updateGroupAssistantVoice
+} from './group_assistant'
+export {
   createSpace,
   updateSpace,
   archiveSpace,
