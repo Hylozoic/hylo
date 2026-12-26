@@ -1,5 +1,10 @@
 import React from 'react'
-import { AllTheProviders, fireEvent, render, screen } from 'util/testing/reactTestingLibraryExtended'
+import { graphql, HttpResponse } from 'msw'
+import { useSelector } from 'react-redux'
+import orm from 'store/models'
+import getGroupForSlug from 'store/selectors/getGroupForSlug'
+import mockGraphqlServer from 'util/testing/mockGraphqlServer'
+import { act, AllTheProviders, fireEvent, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import GroupDescription, { descriptionHasContent } from './index'
 
 const HTML = '<h2>About</h2><p>We are <strong>open</strong></p>'
@@ -39,6 +44,36 @@ describe('GroupDescription', () => {
 
     expect(container.querySelector('.ProseMirror')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+  })
+})
+
+describe('GroupDescription when a save fails', () => {
+  function StoredGroupDescription () {
+    const group = useSelector(state => getGroupForSlug(state, 'group'))
+    return <GroupDescription group={group} canEdit />
+  }
+
+  it.each([['an existing', '<p>Old text</p>'], ['a new', '']])('keeps what was typed in %s description', async (_, description) => {
+    let attempts = 0
+    mockGraphqlServer.use(graphql.operation(({ query }) => {
+      if (!query.includes('updateGroupSettings')) return undefined
+      attempts++
+      return HttpResponse.json({ data: { updateGroupSettings: null }, errors: [{ message: 'nope' }] })
+    }))
+    const session = orm.mutableSession(orm.getEmptyState())
+    session.Me.create({ id: 'user-1' })
+    session.Group.create({ id: '1', name: 'Group', slug: 'group', description })
+    const { container } = render(<StoredGroupDescription />, { wrapper: AllTheProviders({ orm: session.state }) })
+
+    if (description) fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const { editor } = container.querySelector('.ProseMirror')
+    await waitFor(() => expect(editor.isInitialized).toBe(true))
+    act(() => { editor.commands.setContent('<p>New text</p>', true) })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(attempts).toBe(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    expect(container.querySelector('.ProseMirror')).toHaveTextContent('New text')
   })
 })
 
