@@ -1520,11 +1520,19 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     }
 
     case UPDATE_THREAD_READ_TIME: {
-      me = Me.first()
-      me.update({
-        unseenThreadCount: Math.max(0, me.unseenThreadCount - 1)
-      })
-      MessageThread.withId(meta.id).markAsRead()
+      if (meta?.skipped) break
+      const thread = MessageThread.withId(meta.id)
+      if (!thread) break
+      // Only a thread that was unread counts towards unseenThreadCount
+      if (thread.unreadCount > 0) {
+        me = Me.first()
+        if (me) {
+          me.update({
+            unseenThreadCount: Math.max(0, (me.unseenThreadCount || 0) - 1)
+          })
+        }
+      }
+      thread.markAsRead()
       break
     }
 
