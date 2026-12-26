@@ -6,10 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Underline button in the editor toolbar. Ctrl/Cmd-U also works.
+- On phones, a dot on the navigation button shows when you have new activity.
+
 ### Changed
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. Both limits are double what they were in the editor.
 - In list view on phones and in narrow columns, the post title gets its own space, with the creator, post type and comment count below it. The post type is now translated.
 - If a reaction can't be saved, a message says so and only that reaction is removed.
+- Analytics and support cookies are off until you turn them on. The cookie banner explains each one separately, and its two buttons now look the same. Choices you already saved are kept.
+- Unread badges refresh when you come back to a tab or the connection returns.
+- Better keyboard and screen reader support: the global navigation works from the keyboard, post titles are links, the page declares its language, and animations respect the Reduce motion setting.
 
 ### Fixed
 - Reactions with flags and a few other emoji no longer disappear right after you add them
@@ -23,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Crash when a scrolling list closes while you scroll
 - Authorized apps and funding round submissions pages crashing in the sandbox
 - Stop reporting routine socket disconnects and logged-out visits as errors in Sentry
+- When Hylo can't start, show a Reload button instead of an endless loading screen
+- A short outage while Hylo starts shows "Can't reach Hylo. Retrying…" instead of the login page
+- Rejecting analytics or support cookies now also stops Mixpanel profiles and Intercom
+- Broken placeholders in the Spanish and Hindi translations, and some untranslated comment actions
+- Old "Manage Subscription" email links open My Transactions
 
 ## [7.2.0] - 2026-12-22 - Tasks
 
