@@ -947,6 +947,37 @@ describe('group digest v2', () => {
       expect(count).to.equal(1)
     })
 
+    it('keeps sending to other members of a group when one send throws during a full run', async function () {
+      this.timeout(10000)
+      mockify(Email, 'sendSimpleEmail', address => {
+        if (address === reader.get('email')) throw new Error('template error')
+        return Promise.resolve({ success: true })
+      })
+
+      const result = await sendAllDigests('daily', { groupIds: [group.id] })
+
+      expect(Email.sendSimpleEmail).to.have.been.called.exactly(2)
+      expect(result).to.deep.equal([[group.id, 1]])
+    })
+
+    it('finishes the run when a unified digest fails to send', async function () {
+      this.timeout(10000)
+      const settings = reader.get('settings')
+      await reader.save({ settings: { ...settings, unified_email_digest: true } }, { patch: true })
+      mockify(Email, 'sendSimpleEmail', address => {
+        if (address === reader.get('email')) throw new Error('template error')
+        return Promise.resolve({ success: true })
+      })
+
+      try {
+        const result = await sendAllDigests('daily', { groupIds: [group.id] })
+        expect(Email.sendSimpleEmail).to.have.been.called.exactly(2)
+        expect(result).to.deep.equal([[group.id, 1]])
+      } finally {
+        await reader.save({ settings }, { patch: true })
+      }
+    })
+
     it('keeps sending other groups when one group fails', async function () {
       this.timeout(10000)
       const brokenGroup = await factories.group().save()
