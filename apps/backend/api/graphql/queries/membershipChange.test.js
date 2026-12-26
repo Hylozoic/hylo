@@ -53,6 +53,8 @@ const {
   membershipChangePreview,
   membershipChangeInvoicePreview
 } = mock.reRequire('./membershipChange')
+// Files loaded later (models, controllers) must get the real service, not this partial mock
+mock.stop('../../services/StripeService')
 
 describe('Membership Change Queries', () => {
   let user, group, stripeAccount
