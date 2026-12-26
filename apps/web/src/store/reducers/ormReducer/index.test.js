@@ -29,7 +29,8 @@ import {
   REACT_ON_COMMENT,
   REACT_ON_POST_PENDING,
   REMOVE_POST_PENDING,
-  REMOVE_REACT_ON_POST_PENDING
+  REMOVE_REACT_ON_POST_PENDING,
+  UPDATE_THREAD_READ_TIME
 } from 'store/constants'
 import {
   UPDATE_MEMBERSHIP_SETTINGS_PENDING,
@@ -604,6 +605,39 @@ describe('on FETCH_NOTIFICATIONS', () => {
     const newSession = orm.session(newState)
 
     expect(newSession.Me.first().newNotificationCount).toEqual(0)
+  })
+})
+
+describe('on UPDATE_THREAD_READ_TIME', () => {
+  function setup () {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', unseenThreadCount: 2 })
+    session.MessageThread.create({ id: '10', unreadCount: 3 })
+    session.MessageThread.create({ id: '11', unreadCount: 0 })
+    return session.state
+  }
+
+  const action = id => ({ type: UPDATE_THREAD_READ_TIME, payload: {}, meta: { id } })
+
+  it('marks an unread thread read and lowers unseenThreadCount', () => {
+    const newSession = orm.session(ormReducer(setup(), action('10')))
+    expect(newSession.MessageThread.withId('10').unreadCount).toEqual(0)
+    expect(newSession.Me.first().unseenThreadCount).toEqual(1)
+  })
+
+  it('leaves unseenThreadCount alone when the thread was already read', () => {
+    let state = ormReducer(setup(), action('10'))
+    state = ormReducer(state, action('10'))
+    state = ormReducer(state, action('11'))
+    expect(orm.session(state).Me.first().unseenThreadCount).toEqual(1)
+  })
+
+  it('ignores a failed or skipped update', () => {
+    const state = setup()
+    expect(ormReducer(state, { ...action('10'), error: true })).toBe(state)
+    const skipped = orm.session(ormReducer(state, { type: UPDATE_THREAD_READ_TIME, meta: { skipped: true } }))
+    expect(skipped.Me.first().unseenThreadCount).toEqual(2)
+    expect(skipped.MessageThread.withId('10').unreadCount).toEqual(3)
   })
 })
 
