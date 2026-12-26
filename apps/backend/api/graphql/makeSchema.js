@@ -240,6 +240,10 @@ import InvitationService from '../services/InvitationService'
 import makeModels from './makeModels'
 import makeSubscriptions from './makeSubscriptions'
 
+// Post and user ids are bigints; anything else (e.g. "56667View" from a mangled
+// link) would make Postgres throw, so treat it as not found
+const isNumericId = id => /^\d+$/.test(String(id))
+
 const schemaText = readFileSync(join(__dirname, 'schema.graphql')).toString()
 let modelToTypeMap
 
@@ -502,8 +506,8 @@ export function makePublicQueries ({ fetchOne, fetchMany }) {
     },
     groups: (root, args) => fetchMany('Group', Object.assign(args, { visibility: Group.Visibility.PUBLIC })),
     platformAgreements: (root, args) => PlatformAgreement.fetchAll(args),
-    person: (root, { id }) => fetchOne('Person', id, 'id'),
-    post: (root, { id }) => fetchOne('Post', id, 'id', { isPublic: true }),
+    person: (root, { id }) => isNumericId(id) ? fetchOne('Person', id, 'id') : null,
+    post: (root, { id }) => isNumericId(id) ? fetchOne('Post', id, 'id', { isPublic: true }) : null,
     posts: (root, args) => fetchMany('Post', Object.assign(args, { isPublic: true })),
     publicStripeOfferings: (root, { groupId }) => publicStripeOfferings(null, { groupId }),
     publicStripeOffering: (root, { offeringId }) => publicStripeOffering(null, { offeringId }),
@@ -614,13 +618,16 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
     },
     people: (root, args) => fetchMany('Person', args),
     // you can query by id or email, with id taking preference
-    person: (root, { id, email }) => fetchOne('Person', id || email, id ? 'id' : 'email'),
+    person: (root, { id, email }) => {
+      if (id && !isNumericId(id)) return null
+      return fetchOne('Person', id || email, id ? 'id' : 'email')
+    },
     platformAgreements: (root, args) => PlatformAgreement.fetchAll(args),
     platformMetrics: (root, args, context) => readPlatformMetrics(context.currentUserId, args),
     metricPeople,
     retentionExplore,
     activityCounts: (root, args, context) => readActivityCounts(context.currentUserId, args),
-    post: (root, { id }) => fetchOne('Post', id),
+    post: (root, { id }) => isNumericId(id) ? fetchOne('Post', id) : null,
     posts: (root, args) => fetchMany('Post', args),
     responsibilities: (root, args) => Responsibility.fetchAll(args),
     savedSearches: (root, args) => fetchMany('SavedSearch', args),

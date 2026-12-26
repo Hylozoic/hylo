@@ -681,6 +681,23 @@ describe('Group', function () {
       expect(ids).to.include(childGroupPost.id)
     })
 
+    it('returns only the group\'s own public posts when there is no user', async function () {
+      const parent = await factories.group().save()
+      const childGroup = await factories.group().save()
+      await parent.addChild(childGroup)
+      const author = await factories.user().save()
+
+      const publicPost = await factories.post({ user_id: author.id, is_public: true }).save()
+      await publicPost.groups().attach(parent.id)
+      const privatePost = await factories.post({ user_id: author.id, is_public: false }).save()
+      await privatePost.groups().attach(parent.id)
+      const childPublicPost = await factories.post({ user_id: author.id, is_public: true }).save()
+      await childPublicPost.groups().attach(childGroup.id)
+
+      const ids = await fetchViewPostIds(parent, undefined)
+      expect(ids).to.deep.equal([publicPost.id])
+    })
+
     it('excludes posts from a child space after the user leaves it', async function () {
       const parent = await factories.group().save()
       const space = await factories.group({
