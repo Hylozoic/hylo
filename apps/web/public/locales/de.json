@@ -3147,7 +3147,7 @@
   "View Records": "Einträge ansehen",
   "View all {{context}}": "Alle {{context}} ansehen",
   "We are testing paid content functionality during this beta phase. Features may change and you may encounter issues as we refine the experience.": "Wir testen die Bezahlinhalte-Funktionen in dieser Beta-Phase. Funktionen können sich ändern und es kann zu Problemen kommen, während wir das Erlebnis verfeinern.",
-  "We use essential cookies to help understand whether you are logged in and to understand your preferences and where you are in Hylo.": "Wir verwenden notwendige Cookies, um zu erkennen, ob du angemeldet bist, und um deine Einstellungen und deinen Standort in Hylo zu verstehen.",
+  "The use of the session cookie is essential to Hylo knowing that you are logged in. We also have optional cookies, one for support chat (Intercom) and one for internal analytics (Mixpanel). These optional cookies allow us to more directly help folks on the platform and to also understand where people are getting lost or stuck. Please help us help you by consenting to their use.": "Das Sitzungscookie ist unerlässlich, damit Hylo weiß, dass du angemeldet bist. Außerdem verwenden wir optionale Cookies: eines für den Support-Chat (Intercom) und eines für interne Analysen (Mixpanel). Mit diesen optionalen Cookies können wir Menschen auf der Plattform direkter helfen und verstehen, wo sie sich verirren oder nicht weiterkommen. Bitte hilf uns, dir zu helfen, indem du ihrer Verwendung zustimmst.",
   "You can change this anytime": "Du kannst das jederzeit ändern",
   "You can change your Hylo notification settings here": "Hier kannst du deine Hylo-Benachrichtigungseinstellungen ändern",
   "You must accept all agreements to join": "Du musst alle Vereinbarungen akzeptieren, um beizutreten",
@@ -3725,5 +3725,9 @@
   "You can't start a conversation with some of these people. You can message people in your groups, and people you've messaged or who have messaged you.": "Du kannst mit einigen dieser Personen keine Unterhaltung beginnen. Du kannst Personen in deinen Gruppen schreiben sowie Personen, denen du geschrieben hast oder die dir geschrieben haben.",
   "Your message could not be sent. Please try again.": "Deine Nachricht konnte nicht gesendet werden. Bitte versuche es erneut.",
   "Underline": "Unterstreichen",
-  "Strikethrough": "Durchstreichen"
+  "Strikethrough": "Durchstreichen",
+  "About analytics cookies": "Über Analyse-Cookies",
+  "About support cookies": "Über Support-Cookies",
+  "Accept analytics": "Analyse akzeptieren",
+  "cookieConsentAnalyticsInfo": "Bitte hilf uns, unsere Dienste für dich zu verbessern, indem du unseren Analysen zustimmst. <1>Klicke hier</1>, um zu sehen, welche Daten erfasst und wie sie verwendet werden."
 }

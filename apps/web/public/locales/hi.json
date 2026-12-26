@@ -3147,7 +3147,7 @@
   "View Records": "रिकॉर्ड देखें",
   "View all {{context}}": "सभी {{context}} देखें",
   "We are testing paid content functionality during this beta phase. Features may change and you may encounter issues as we refine the experience.": "हम इस बीटा चरण में सशुल्क सामग्री की कार्यक्षमता का परीक्षण कर रहे हैं। सुविधाएँ बदल सकती हैं और अनुभव को बेहतर बनाने के दौरान आपको समस्याएँ आ सकती हैं।",
-  "We use essential cookies to help understand whether you are logged in and to understand your preferences and where you are in Hylo.": "हम आवश्यक कुकीज़ का उपयोग यह समझने के लिए करते हैं कि आप लॉग इन हैं या नहीं, तथा आपकी प्राथमिकताएँ और आप Hylo में कहाँ हैं।",
+  "The use of the session cookie is essential to Hylo knowing that you are logged in. We also have optional cookies, one for support chat (Intercom) and one for internal analytics (Mixpanel). These optional cookies allow us to more directly help folks on the platform and to also understand where people are getting lost or stuck. Please help us help you by consenting to their use.": "सेशन कुकी का उपयोग Hylo के लिए यह जानने हेतु आवश्यक है कि आप लॉग इन हैं। हमारे पास वैकल्पिक कुकीज़ भी हैं, एक सपोर्ट चैट (Intercom) के लिए और एक आंतरिक एनालिटिक्स (Mixpanel) के लिए। ये वैकल्पिक कुकीज़ हमें प्लेटफ़ॉर्म पर लोगों की अधिक सीधे मदद करने और यह समझने में मदद करती हैं कि लोग कहाँ भटक जाते हैं या अटक जाते हैं। कृपया इनके उपयोग के लिए सहमति देकर आपकी मदद करने में हमारी मदद करें।",
   "You can change this anytime": "आप इसे कभी भी बदल सकते हैं",
   "You can change your Hylo notification settings here": "आप यहाँ अपनी Hylo सूचना सेटिंग्स बदल सकते हैं",
   "You must accept all agreements to join": "शामिल होने के लिए आपको सभी समझौते स्वीकार करने होंगे",
@@ -3725,5 +3725,9 @@
   "You can't start a conversation with some of these people. You can message people in your groups, and people you've messaged or who have messaged you.": "आप इनमें से कुछ लोगों के साथ बातचीत शुरू नहीं कर सकते। आप अपने समूहों के लोगों को, और उन लोगों को संदेश भेज सकते हैं जिन्हें आपने संदेश भेजा है या जिन्होंने आपको संदेश भेजा है।",
   "Your message could not be sent. Please try again.": "आपका संदेश नहीं भेजा जा सका। कृपया फिर से कोशिश करें।",
   "Underline": "रेखांकित करें",
-  "Strikethrough": "स्ट्राइकथ्रू"
+  "Strikethrough": "स्ट्राइकथ्रू",
+  "About analytics cookies": "एनालिटिक्स कुकीज़ के बारे में",
+  "About support cookies": "सहायता कुकीज़ के बारे में",
+  "Accept analytics": "एनालिटिक्स स्वीकार करें",
+  "cookieConsentAnalyticsInfo": "कृपया हमारे एनालिटिक्स के लिए सहमति देकर आपको दी जाने वाली सेवाओं को बेहतर बनाने में हमारी मदद करें। कौन सा डेटा एकत्र किया जाता है और उसका उपयोग कैसे होता है, यह देखने के लिए <1>यहां क्लिक करें</1>।"
 }
