@@ -186,6 +186,67 @@ describe('ProposalVote', () => {
   })
 })
 
+describe('ProposalVote repeated', () => {
+  let user, post, optionId, otherOptionId
+
+  const votesFor = id => ProposalVote.where({ post_id: post.id, user_id: user.id, option_id: id }).fetchAll()
+  const voteEvents = () => bookshelf.knex('activity_events').where({ event_type: 'proposal_vote', user_id: user.id })
+
+  async function firstVoteEvent () {
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const rows = await voteEvents()
+      if (rows.length > 0) return rows[0]
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    return null
+  }
+
+  before(async () => {
+    user = await factories.user().save()
+    const group = await factories.group({ active: true }).save()
+    await user.joinGroup(group)
+    post = await factories.post({ type: 'proposal', user_id: user.id, proposal_status: Post.Proposal_Status.VOTING }).save()
+    await post.groups().attach(group.id)
+    const result = await post.setProposalOptions({ options: [{ post_id: post.id, text: 'yes' }, { post_id: post.id, text: 'no' }] })
+    const rows = result.filter(res => res.command === 'INSERT')[0].rows
+    optionId = rows[0].id
+    otherOptionId = rows[1].id
+  })
+
+  it('keeps one vote and records one vote event when the same vote is submitted twice', async () => {
+    expect(await addProposalVote({ userId: user.id, postId: post.id, optionId })).to.deep.equal({ success: true })
+    expect(await firstVoteEvent()).to.exist
+    expect(await addProposalVote({ userId: user.id, postId: post.id, optionId })).to.deep.equal({ success: true })
+
+    expect((await votesFor(optionId)).length).to.equal(1)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect((await voteEvents()).length).to.equal(1)
+  })
+
+  it('accepts two simultaneous submissions of the same vote', async () => {
+    await removeProposalVote({ userId: user.id, postId: post.id, optionId })
+    const results = await Promise.all([
+      addProposalVote({ userId: user.id, postId: post.id, optionId }),
+      addProposalVote({ userId: user.id, postId: post.id, optionId })
+    ])
+    expect(results).to.deep.equal([{ success: true }, { success: true }])
+    expect((await votesFor(optionId)).length).to.equal(1)
+  })
+
+  it('still swaps a vote when the swap is submitted twice', async () => {
+    await swapProposalVote({ userId: user.id, postId: post.id, removeOptionId: optionId, addOptionId: otherOptionId })
+    await swapProposalVote({ userId: user.id, postId: post.id, removeOptionId: optionId, addOptionId: otherOptionId })
+    expect((await votesFor(optionId)).length).to.equal(0)
+    expect((await votesFor(otherOptionId)).length).to.equal(1)
+  })
+
+  it('still reports other errors', async () => {
+    await addProposalVote({ userId: user.id, postId: post.id, optionId: '999999999' })
+      .then(() => expect.fail('should reject'))
+      .catch(e => expect(e.message).to.match(/adding of vote failed: .*foreign key/))
+  })
+})
+
 describe('deletePost', () => {
   let user
 
@@ -621,7 +682,7 @@ describe('followPost and unfollowPost', () => {
   it('keeps a project member in the project when they unfollow it', async () => {
     const project = await factories.post({ type: Post.Type.PROJECT, user_id: author.id }).save()
     await project.groups().attach(group)
-    await project.addProjectMembers([reader.id])
+    await project.addPostMembers([reader.id])
 
     await unfollowPost(reader.id, project.id)
     expect((await project.members().fetch()).pluck('id')).to.deep.equal([reader.id])

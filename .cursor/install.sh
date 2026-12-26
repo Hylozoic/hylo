@@ -106,7 +106,7 @@ if [ ! -f "$BACKEND_ENV" ]; then
   sed -i 's|^STRIPE_PUBLISHABLE_KEY=.*|STRIPE_PUBLISHABLE_KEY=pk_test_fake_key_for_local_development|' "$BACKEND_ENV"
   # The oidc-provider requires a PKCS#1 ("BEGIN RSA PRIVATE KEY") key; modern
   # OpenSSL emits PKCS#8 by default, so generate the traditional format.
-  OIDC_KEY="$(openssl genrsa -traditional 2048 2>/dev/null | base64 -w0)"
+  OIDC_KEY="$(openssl genrsa -traditional 3072 2>/dev/null | base64 -w0)"
   node -e 'const fs=require("fs");const f=process.argv[1];let s=fs.readFileSync(f,"utf8");s=s.replace(/^OIDC_KEYS=.*$/m,"OIDC_KEYS="+process.argv[2]);fs.writeFileSync(f,s)' "$BACKEND_ENV" "$OIDC_KEY"
 fi
 

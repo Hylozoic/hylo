@@ -41,7 +41,7 @@ export default function forPosts (opts) {
       qb.whereRaw('(posts.start_time > now())')
     }
 
-    if (opts.type === 'project' && opts.filter === 'mine') {
+    if ((opts.type === 'task' || opts.type === 'project') && opts.filter === 'mine') {
       qb.joinRaw(
         'left join posts_users as project_posts_users on posts.id = project_posts_users.post_id ' +
         'and project_posts_users.user_id = ? and project_posts_users.active = true ' +
@@ -68,7 +68,10 @@ export default function forPosts (opts) {
     }
 
     if (opts.onlyPublic) {
+      // The Commons stream and map list only public posts in the Commons. A post
+      // made public outside it is open to anyone with its link, but not listed here
       qb.where('is_public', opts.onlyPublic)
+      qb.whereIn('posts.id', Group.selectPublicPostIdsInCommons())
     }
 
     if (opts.interactedWithBy) {

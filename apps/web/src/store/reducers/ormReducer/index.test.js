@@ -1,7 +1,10 @@
 import orm from 'store/models' // this initializes redux-orm
 import ormReducer from './index'
-import { RECEIVE_POST } from 'components/SocketListener/SocketListener.store'
+import { RECEIVE_FUNDING_ROUND_VOTES, RECEIVE_POST } from 'components/SocketListener/SocketListener.store'
+import { ALLOCATE_TOKENS_TO_SUBMISSION, ALLOCATE_TOKENS_TO_SUBMISSION_PENDING } from 'routes/FundingRounds/FundingRounds.store'
 import toggleGroupTopicSubscribe from 'store/actions/toggleGroupTopicSubscribe'
+import updatePost from 'store/actions/updatePost'
+import { assignTask, unassignTask } from 'store/actions/taskActions'
 import {
   CLEAR_MODERATION_ACTION_PENDING,
   CREATE_MESSAGE,
@@ -21,10 +24,13 @@ import {
   TOGGLE_GROUP_TOPIC_SUBSCRIBE_PENDING,
   UPDATE_COMMENT_PENDING,
   UPDATE_MEMBERSHIP_NAV_ORDER_PENDING,
+  UPDATE_POST,
   UPDATE_POST_PENDING,
+  REACT_ON_COMMENT,
   REACT_ON_POST_PENDING,
   REMOVE_POST_PENDING,
-  REMOVE_REACT_ON_POST_PENDING
+  REMOVE_REACT_ON_POST_PENDING,
+  UPDATE_THREAD_READ_TIME
 } from 'store/constants'
 import {
   UPDATE_MEMBERSHIP_SETTINGS_PENDING,
@@ -152,6 +158,45 @@ describe('on REMOVE_REACT_ON_POST_PENDING', () => {
     })
 
     expect(orm.session(newState).Post.withId('1').postReactions).toEqual([{ emojiFull: '\uD83D\uDC4D' }])
+  })
+})
+
+describe('on a failed REACT_ON_COMMENT', () => {
+  it('takes back only my new reaction on the comment or message', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', name: 'Mary' })
+    const theirs = { emojiFull: '🇧🇷', user: { id: '2', name: 'Pat' } }
+    const mine = { emojiFull: '🇧🇷', user: { id: '1', name: 'Mary' } }
+    session.Comment.create({ id: '5', commentReactions: [theirs, mine] })
+    session.Message.create({ id: '5', commentReactions: [theirs, mine] })
+
+    const newState = ormReducer(session.state, {
+      type: REACT_ON_COMMENT,
+      error: true,
+      payload: new Error('failed'),
+      meta: { commentId: '5', postId: '9', data: { emojiFull: '🇧🇷', entityType: 'comment' } }
+    })
+
+    const newSession = orm.session(newState)
+    expect(newSession.Comment.withId('5').commentReactions).toEqual([theirs])
+    expect(newSession.Message.withId('5').commentReactions).toEqual([theirs])
+  })
+})
+
+describe('on REACT_ON_POST_PENDING for a "react to complete" post', () => {
+  it('keeps an earlier completion, as the server does', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', name: 'Mary' })
+    session.Post.create({ id: '1', postReactions: [], completionAction: 'reaction', completedAt: '2026-01-01T00:00:00.000Z', completionResponse: ['🌱'] })
+
+    const newState = ormReducer(session.state, {
+      type: REACT_ON_POST_PENDING,
+      meta: { postId: '1', data: { emojiFull: '🎉' } }
+    })
+
+    const post = orm.session(newState).Post.withId('1')
+    expect(post.completedAt).toEqual('2026-01-01T00:00:00.000Z')
+    expect(post.completionResponse).toEqual(['🌱'])
   })
 })
 
@@ -563,6 +608,39 @@ describe('on FETCH_NOTIFICATIONS', () => {
   })
 })
 
+describe('on UPDATE_THREAD_READ_TIME', () => {
+  function setup () {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', unseenThreadCount: 2 })
+    session.MessageThread.create({ id: '10', unreadCount: 3 })
+    session.MessageThread.create({ id: '11', unreadCount: 0 })
+    return session.state
+  }
+
+  const action = id => ({ type: UPDATE_THREAD_READ_TIME, payload: {}, meta: { id } })
+
+  it('marks an unread thread read and lowers unseenThreadCount', () => {
+    const newSession = orm.session(ormReducer(setup(), action('10')))
+    expect(newSession.MessageThread.withId('10').unreadCount).toEqual(0)
+    expect(newSession.Me.first().unseenThreadCount).toEqual(1)
+  })
+
+  it('leaves unseenThreadCount alone when the thread was already read', () => {
+    let state = ormReducer(setup(), action('10'))
+    state = ormReducer(state, action('10'))
+    state = ormReducer(state, action('11'))
+    expect(orm.session(state).Me.first().unseenThreadCount).toEqual(1)
+  })
+
+  it('ignores a failed or skipped update', () => {
+    const state = setup()
+    expect(ormReducer(state, { ...action('10'), error: true })).toBe(state)
+    const skipped = orm.session(ormReducer(state, { type: UPDATE_THREAD_READ_TIME, meta: { skipped: true } }))
+    expect(skipped.Me.first().unseenThreadCount).toEqual(2)
+    expect(skipped.MessageThread.withId('10').unreadCount).toEqual(3)
+  })
+})
+
 describe(' on UPDATE_MEMBERSHIP_SETTINGS_PENDING', () => {
   const session = orm.session(orm.getEmptyState())
   session.Me.create({ id: 1 })
@@ -817,6 +895,69 @@ describe('on UPDATE_POST_PENDING', () => {
     const newSession = orm.session(newState)
     const post = newSession.Post.withId(postId)
     expect(post.topics.toModelArray().map(t => t.id)).toEqual(['t1'])
+  })
+
+  it('skips the optimistic update when the post is not in the store', () => {
+    const pendingAction = {
+      type: UPDATE_POST_PENDING,
+      meta: {
+        id: 'not-in-store',
+        topicNames: [],
+        data: { details: 'edited chat message' }
+      }
+    }
+
+    let newState
+    expect(() => { newState = ormReducer(session.state, pendingAction) }).not.toThrow()
+    expect(orm.session(newState).Post.idExists('not-in-store')).toBe(false)
+  })
+})
+
+describe('on UPDATE_POST', () => {
+  it('saves the edited post even when it was not in the store', () => {
+    const session = orm.session(orm.getEmptyState())
+    const action = updatePost({
+      id: '456',
+      details: 'edited chat message',
+      groups: [{ id: '1' }]
+    })
+    const pendingState = ormReducer(session.state, { ...action, type: UPDATE_POST_PENDING })
+
+    const newState = ormReducer(pendingState, {
+      type: UPDATE_POST,
+      payload: {
+        data: {
+          updatePost: {
+            id: '456',
+            details: 'edited chat message',
+            groups: [{ id: '1' }]
+          }
+        }
+      },
+      meta: action.meta
+    })
+
+    expect(orm.session(newState).Post.withId('456').details).toEqual('edited chat message')
+  })
+})
+
+describe('on ASSIGN_TASK and UNASSIGN_TASK', () => {
+  const memberIds = state => orm.session(state).Post.withId('70').members.toModelArray().map(m => m.id)
+  const respond = (action, field, ids) => ({
+    ...action,
+    payload: { data: { [field]: { id: '70', members: { total: ids.length, hasMore: false, items: ids.map(id => ({ id, name: `P${id}`, avatarUrl: '' })) } } } }
+  })
+
+  it('replaces the task\'s members with the ones the server returns', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Person.create({ id: '1', name: 'P1' })
+    session.Post.create({ id: '70', type: 'task', members: ['1'] })
+
+    const assigned = ormReducer(session.state, respond(assignTask({ postId: '70', userId: '2' }), 'assignTask', ['1', '2']))
+    expect(memberIds(assigned)).toEqual(['1', '2'])
+
+    const unassigned = ormReducer(assigned, respond(unassignTask({ postId: '70', userId: '1' }), 'unassignTask', ['2']))
+    expect(memberIds(unassigned)).toEqual(['2'])
   })
 })
 
@@ -1211,5 +1352,95 @@ describe('on a failed CREATE_POST for a chat', () => {
   it('leaves the store alone for other failed posts', () => {
     const state = sessionWithGroup().state
     expect(ormReducer(state, { type: CREATE_POST, error: true, payload: new Error('offline'), meta: { type: 'discussion' } })).toBe(state)
+  })
+})
+
+describe('on RECEIVE_FUNDING_ROUND_VOTES', () => {
+  it('updates the submission total and the round total', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Post.create({ id: '5', totalTokensAllocated: 10, tokensAllocated: 4 })
+    session.FundingRound.create({ id: '9', totalTokensAllocated: 10 })
+
+    const state = ormReducer(session.state, {
+      type: RECEIVE_FUNDING_ROUND_VOTES,
+      payload: {
+        fundingRoundId: '9',
+        posts: [{ id: '5', totalTokensAllocated: 30 }],
+        totalTokensAllocated: 30
+      }
+    })
+
+    const next = orm.session(state)
+    expect(next.Post.withId('5').totalTokensAllocated).toEqual(30)
+    expect(next.Post.withId('5').tokensAllocated).toEqual(4)
+    expect(next.FundingRound.withId('9').totalTokensAllocated).toEqual(30)
+  })
+
+  it('moves the voter\'s own saved amount with the live total', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Post.create({ id: '5', totalTokensAllocated: 10, tokensAllocated: 4 })
+
+    const state = ormReducer(session.state, {
+      type: RECEIVE_FUNDING_ROUND_VOTES,
+      meta: { currentUserId: '7' },
+      payload: {
+        voterUserId: '7',
+        posts: [{ id: '5', totalTokensAllocated: 9, tokensAllocated: 3 }],
+        totalTokensAllocated: 9
+      }
+    })
+
+    const post = orm.session(state).Post.withId('5')
+    expect(post.totalTokensAllocated).toEqual(9)
+    expect(post.tokensAllocated).toEqual(3)
+  })
+
+  it('records my new vote even when the round id is missing', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Post.create({ id: '5', totalTokensAllocated: 10, tokensAllocated: 4 })
+
+    const state = ormReducer(session.state, {
+      type: ALLOCATE_TOKENS_TO_SUBMISSION_PENDING,
+      meta: { postId: '5', tokens: 3 }
+    })
+
+    const post = orm.session(state).Post.withId('5')
+    expect(post.tokensAllocated).toEqual(3)
+    expect(post.totalTokensAllocated).toEqual(9)
+  })
+
+  it('undoes only the failed vote, keeping other votes and live totals', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Post.create({ id: '5', totalTokensAllocated: 11, tokensAllocated: 1 })
+    session.Post.create({ id: '6', totalTokensAllocated: 4, tokensAllocated: 1 })
+    session.FundingRound.create({ id: '9', tokensRemaining: 3 })
+
+    const state = ormReducer(session.state, {
+      type: ALLOCATE_TOKENS_TO_SUBMISSION,
+      error: true,
+      payload: new Error('Not enough tokens remaining'),
+      meta: { postId: '5', tokens: 1, previousTokens: 0, fundingRoundId: '9' }
+    })
+
+    const next = orm.session(state)
+    expect(next.Post.withId('5').tokensAllocated).toEqual(0)
+    expect(next.Post.withId('5').totalTokensAllocated).toEqual(10)
+    expect(next.Post.withId('6').tokensAllocated).toEqual(1)
+    expect(next.FundingRound.withId('9').tokensRemaining).toEqual(4)
+  })
+
+  it('takes the saved vote and total from the server response', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Post.create({ id: '5', totalTokensAllocated: 9, tokensAllocated: 1 })
+
+    const state = ormReducer(session.state, {
+      type: ALLOCATE_TOKENS_TO_SUBMISSION,
+      payload: { data: { allocateTokensToSubmission: { id: '5', tokensAllocated: 1, totalTokensAllocated: 12 } } },
+      meta: { postId: '5', tokens: 1, previousTokens: 0 }
+    })
+
+    const post = orm.session(state).Post.withId('5')
+    expect(post.tokensAllocated).toEqual(1)
+    expect(post.totalTokensAllocated).toEqual(12)
   })
 })

@@ -145,6 +145,29 @@ describe('PostEditor', () => {
     })
   })
 
+  describe('the title', () => {
+    it('takes up to 144 characters, for every post type', async () => {
+      for (const type of ['discussion', 'event', 'task']) {
+        const { unmount } = renderComponent({ post: { type, groups: [] } })
+        expect(await screen.findByTestId('post-editor-title')).toHaveAttribute('maxLength', '144')
+        unmount()
+      }
+    })
+
+    it('says when the title reaches the limit', async () => {
+      const user = userEvent.setup()
+      renderComponent()
+      const title = await screen.findByTestId('post-editor-title')
+      await user.clear(title)
+      await user.click(title)
+      await user.paste('a'.repeat(143))
+      expect(screen.queryByText(/Title limited to/)).not.toBeInTheDocument()
+      await user.type(title, 'b')
+      expect(title).toHaveValue('a'.repeat(143) + 'b')
+      expect(screen.getByText('Title limited to 144 characters')).toBeInTheDocument()
+    })
+  })
+
   describe('for a new event', () => {
     it('renders correctly', async () => {
       renderComponent({ post: { type: 'event', groups: [] } })
@@ -153,6 +176,162 @@ describe('PostEditor', () => {
         expect(screen.getByText('Timeframe')).toBeInTheDocument()
         expect(screen.getByText('Venue')).toBeInTheDocument()
       })
+    })
+  })
+
+  describe('for a new task', () => {
+    it('does not ask for a donation link, project management link or budget', async () => {
+      renderComponent({ post: { type: 'task', groups: [] } })
+
+      expect(await screen.findByTestId('task-assignees-field')).toBeInTheDocument()
+      expect(screen.queryByText('Donation Link')).not.toBeInTheDocument()
+      expect(screen.queryByText('Project Management')).not.toBeInTheDocument()
+      expect(screen.queryByText('Budget Total')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('a new task opened from a board column with text typed in its "Add task"', () => {
+    const fromColumn = state => ({ pathname: '/', search: '?create=post&newPostType=task&newTaskStatusId=21', state })
+
+    afterEach(() => {
+      require('react-router-dom').useLocation.mockReturnValue({ pathname: '', search: '' })
+    })
+
+    it('starts with that text as the title', async () => {
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses' }))
+      renderComponent()
+      expect(await screen.findByTestId('post-editor-title')).toHaveValue('Water the roses')
+      expect(screen.queryByText('Load saved draft')).not.toBeInTheDocument()
+    })
+
+    it('starts with an empty title when nothing was typed', async () => {
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn(undefined))
+      renderComponent()
+      expect(await screen.findByTestId('post-editor-title')).toHaveValue('')
+    })
+
+    const savedDraft = (data) => graphql.query('FetchDraft', ({ variables }) => HttpResponse.json({
+      data: {
+        draft: {
+          id: 'd1',
+          type: 'post',
+          data: JSON.stringify({ details: '', type: 'task', groups: [], ...data }),
+          groupId: variables.groupId || null,
+          topicId: null,
+          postId: null,
+          messageThreadId: null,
+          postType: variables.postType,
+          isEdit: false,
+          navigateTo: null,
+          updatedAt: new Date().toISOString(),
+          group: null
+        }
+      }
+    }))
+
+    it('loads a saved draft instead of the text, and says so, so the board can keep the text', async () => {
+      mockGraphqlServer.use(savedDraft({ title: 'An older task' }))
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses' }))
+      const onCarriedContentDeclined = jest.fn()
+      renderComponent({ onCarriedContentDeclined })
+      await waitFor(() => expect(screen.getByTestId('post-editor-title')).toHaveValue('An older task'))
+      expect(onCarriedContentDeclined).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Load saved draft')).not.toBeInTheDocument()
+    })
+
+    it('does not mix the text into a saved draft that has no title', async () => {
+      mockGraphqlServer.use(savedDraft({ title: '', details: '<p>Notes from before</p>' }))
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses' }))
+      const onCarriedContentDeclined = jest.fn()
+      renderComponent({ onCarriedContentDeclined })
+      await waitFor(() => expect(onCarriedContentDeclined).toHaveBeenCalled())
+      expect(screen.getByTestId('post-editor-title')).toHaveValue('')
+    })
+
+    it('uses the text, without saying anything, when there is no saved draft', async () => {
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses' }))
+      const onCarriedContentDeclined = jest.fn()
+      renderComponent({ onCarriedContentDeclined })
+      expect(await screen.findByTestId('post-editor-title')).toHaveValue('Water the roses')
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(onCarriedContentDeclined).not.toHaveBeenCalled()
+    })
+
+    it('starts the details with text too long for the title', async () => {
+      require('react-router-dom').useLocation.mockReturnValue(fromColumn({ newPostTitle: 'Water the roses...', newPostDetails: '<p>...and the tulips</p>' }))
+      renderComponent()
+      expect(await screen.findByTestId('post-editor-title')).toHaveValue('Water the roses...')
+      expect(await screen.findByText('...and the tulips')).toBeInTheDocument()
+    })
+  })
+
+  describe('choosing a new task\'s column on each board', () => {
+    const boards = {
+      1: [{ id: '10', name: 'To do', category: 'todo', order: 0 }, { id: '11', name: 'Doing', category: 'active', order: 1 }],
+      2: [{ id: '20', name: 'Backlog', category: 'todo', order: 0 }, { id: '21', name: 'This week', category: 'active', order: 1 }],
+      3: []
+    }
+    const groups = [{ id: '1', name: 'Test Group' }, { id: '2', name: 'Kitchen' }, { id: '3', name: 'No board yet' }]
+
+    beforeEach(() => {
+      mockGraphqlServer.use(
+        graphql.query('FetchExistingTaskStatuses', ({ variables }) =>
+          HttpResponse.json({ data: { group: { id: variables.id, taskStatuses: boards[variables.id] || [] } } }))
+      )
+    })
+
+    afterEach(() => {
+      require('react-router-dom').useLocation.mockReturnValue({ pathname: '', search: '' })
+    })
+
+    it('offers a column for each group whose board has columns, and starts the task there', async () => {
+      const ref = React.createRef()
+      render(
+        <PostEditor {...baseProps} ref={ref} post={{ type: 'task', title: 'Sow seeds', groups }} />,
+        { wrapper: testProviders() }
+      )
+      await waitFor(() => expect(screen.getAllByTestId('task-column-select-row')).toHaveLength(2))
+      expect(screen.queryByText('No board yet', { selector: '[data-testid="task-column-select-row"] *' })).not.toBeInTheDocument()
+
+      createPost.mockClear()
+      await act(async () => { ref.current.submit() })
+      await waitFor(() => expect(createPost).toHaveBeenCalled())
+      expect(createPost.mock.calls[0][0].taskPlacements).toEqual([
+        { groupId: '1', taskStatusId: '10' },
+        { groupId: '2', taskStatusId: '20' }
+      ])
+    })
+
+    it('starts on the column the editor was opened from', async () => {
+      require('react-router-dom').useLocation.mockReturnValue({ pathname: '/', search: '?create=post&newPostType=task&newTaskStatusId=21' })
+      const ref = React.createRef()
+      render(
+        <PostEditor {...baseProps} ref={ref} post={{ type: 'task', title: 'Sow seeds', groups: groups.slice(0, 2) }} />,
+        { wrapper: testProviders() }
+      )
+      await waitFor(() => expect(screen.getAllByTestId('task-column-select-row')).toHaveLength(2))
+      await waitFor(() => expect(screen.getAllByRole('combobox').map(c => c.textContent)).toEqual(expect.arrayContaining(['To do', 'This week'])))
+
+      createPost.mockClear()
+      await act(async () => { ref.current.submit() })
+      await waitFor(() => expect(createPost).toHaveBeenCalled())
+      expect(createPost.mock.calls[0][0].taskPlacements).toEqual([
+        { groupId: '1', taskStatusId: '10' },
+        { groupId: '2', taskStatusId: '21' }
+      ])
+    })
+
+    it('is not offered for other post types', async () => {
+      renderComponent({ post: { type: 'discussion', title: 'Hello', groups } })
+      await screen.findByText('Title')
+      expect(screen.queryByTestId('task-column-select-row')).not.toBeInTheDocument()
+    })
+
+    it('is not offered when editing a task, whose columns the status menu changes', async () => {
+      jest.spyOn(require('react-router-dom'), 'useParams').mockReturnValue({ groupSlug: 'test-group', postId: '1' })
+      render(<PostEditor {...baseProps} editing />, { wrapper: testProviders({ postType: 'task', postAttrs: { groups: ['1'] } }) })
+      await waitFor(() => expect(screen.getByDisplayValue('Test Post')).toBeInTheDocument())
+      expect(screen.queryByTestId('task-column-select-row')).not.toBeInTheDocument()
     })
   })
 
@@ -569,6 +748,75 @@ describe('PostEditor', () => {
       await act(async () => { ref.current.submit() })
       await waitFor(() => expect(updatePost).toHaveBeenCalled())
       expect(updatePost.mock.calls[0][0].groupAdminsCanEdit).toBeUndefined()
+    })
+  })
+
+  describe('the Make Public switch', () => {
+    // A post can be public only in a group in The Commons (a space is in the Commons when its
+    // parent group is), and never in a hidden group or space, or a space of a hidden group
+    const commonsState = postGroups => {
+      const ormSession = orm.mutableSession(orm.getEmptyState())
+      ormSession.Me.create({ id: '1' })
+      ormSession.Person.create({ id: '1', name: 'Me' })
+      const groups = [
+        { id: '1', name: 'Test Group', slug: 'test-group', allowInPublic: true, visibility: 1 },
+        { id: '2', name: 'Commons Space', slug: 'commons-space', type: 'space', parentId: '1', visibility: 1 },
+        { id: '3', name: 'Closed Group', slug: 'closed-group', allowInPublic: false, visibility: 1 },
+        { id: '4', name: 'Closed Space', slug: 'closed-space', type: 'space', parentId: '3', visibility: 1 },
+        { id: '5', name: 'Hidden Space', slug: 'hidden-space', type: 'space', parentId: '1', visibility: 0 },
+        { id: '6', name: 'Hidden Commons Group', slug: 'hidden-commons', allowInPublic: true, visibility: 0 },
+        { id: '7', name: 'Space Of Hidden', slug: 'space-of-hidden', type: 'space', parentId: '6', visibility: 1 }
+      ]
+      groups.forEach(group => {
+        ormSession.Group.create(group)
+        ormSession.Membership.create({ id: `m${group.id}`, person: '1', group: group.id })
+      })
+      ormSession.Post.create({ id: '1', title: 'Shared task', type: 'task', groups: postGroups, creator: '1', isPublic: true })
+      return AllTheProviders({ orm: ormSession.state })
+    }
+    const renderPublic = postGroups => {
+      jest.spyOn(require('react-router-dom'), 'useParams').mockReturnValue({ groupSlug: 'test-group', postId: '1' })
+      return render(<PostEditor {...baseProps} editing />, { wrapper: commonsState(postGroups) })
+    }
+    const toggleText = async () => (await screen.findByTestId('public-toggle-text')).textContent
+    const isDisabled = () => screen.getByTestId('public-toggle').getAttribute('aria-disabled') === 'true'
+    const commonsText = 'Public Post - This post will be publicly visible and shareable. This post will be visible in The Commons.'
+    const notInCommonsText = 'Make Public - Only posts in a group in The Commons, or in one of its spaces, can be public.'
+    const hiddenText = "Make Public - Posts in hidden groups or spaces can't be public."
+
+    it('is on in a group in The Commons', async () => {
+      renderPublic(['1'])
+      expect(await toggleText()).toBe(commonsText)
+      expect(isDisabled()).toBe(false)
+    })
+
+    it('is on in a space, because a space is in The Commons when its parent group is', async () => {
+      renderPublic(['2'])
+      expect(await toggleText()).toBe(commonsText)
+      expect(isDisabled()).toBe(false)
+    })
+
+    it('is off and disabled outside The Commons, saying why', async () => {
+      renderPublic(['4'])
+      expect(await toggleText()).toBe(notInCommonsText)
+      expect(isDisabled()).toBe(true)
+    })
+
+    it('is off and disabled in a hidden space, even under a group in The Commons', async () => {
+      renderPublic(['5'])
+      expect(await toggleText()).toBe(hiddenText)
+      expect(isDisabled()).toBe(true)
+    })
+
+    it('is off and disabled in a space of a hidden group', async () => {
+      renderPublic(['7'])
+      expect(await toggleText()).toBe(hiddenText)
+    })
+
+    it('is off and disabled when a hidden group is one of several', async () => {
+      renderPublic(['1', '6'])
+      expect(await toggleText()).toBe(hiddenText)
+      expect(isDisabled()).toBe(true)
     })
   })
 

@@ -18,7 +18,6 @@ import {
   CREATE_MODERATION_ACTION,
   CREATE_MODERATION_ACTION_PENDING,
   CREATE_POST,
-  CREATE_PROJECT,
   DROP_QUERY_RESULTS,
   FIND_OR_CREATE_THREAD,
   FETCH_THREADS,
@@ -98,7 +97,6 @@ export default function (state = {}, action) {
       }, nextState)
     }
 
-    case CREATE_PROJECT:
     case CREATE_POST:
     case RECEIVE_POST:
       root = {
@@ -386,8 +384,9 @@ export function matchNewPostIntoQueryResults (state, post, { viewId } = {}) {
 const MATCH_PREPEND = 'prepend'
 const MATCH_REFETCH = 'refetch'
 
-// Mirrors the backend's filterAndSortPosts streamTypes
-const STREAM_POST_TYPES = ['discussion', 'request', 'offer', 'project', 'proposal', 'event', 'resource']
+// Mirrors the backend's filterAndSortPosts streamTypes. Tasks aren't among them: a stream shows
+// them only in its "Today in Tasks" summary card, unless the view is for tasks (types or filter)
+export const STREAM_POST_TYPES = ['discussion', 'request', 'offer', 'project', 'proposal', 'event', 'resource']
 const NOTICE_POST_TYPES = ['chat_activity']
 // Sorts where a just-created post is first
 const NEWEST_FIRST_SORTS = [undefined, 'created', 'updated', 'id']
@@ -398,6 +397,14 @@ function postTypeMatchesQuery (type, { filter, types }) {
   if (!filter || filter === 'all' || filter === 'all+welcome') return STREAM_POST_TYPES.includes(type)
   if (filter === 'chat') return type === 'chat' || STREAM_POST_TYPES.includes(type)
   return filter === type
+}
+
+// Mirrors the backend's addPostSearch: the title, details or creator's name contain the
+// term, anywhere and ignoring case. A blank term matches every post.
+function postMatchesSearch ({ title, details, creator }, search) {
+  const term = search ? String(search).trim().toLowerCase() : ''
+  if (!term) return true
+  return [title, details, creator?.name].some(text => text && text.toLowerCase().includes(term))
 }
 
 /**
@@ -431,20 +438,28 @@ export function matchNewPostToPostsQuery (post, params, { viewId } = {}) {
   if (params.createdBy && !params.createdBy.map(String).includes(String(creator?.id))) return null
   if (params.context === 'my' && !params.createdBy) return null
 
-  if (params.search) return null
+  if (!postMatchesSearch(post, params.search)) return null
   if (!postTypeMatchesQuery(type, params)) return null
 
   const wantedTopics = [params.topic, ...(params.topics || [])].filter(Boolean).map(String)
-  if (wantedTopics.length && !topics.some(t => wantedTopics.includes(String(t.id)))) return null
+  // Topic routes filter by topic id; custom views filter by topic name (as the backend accepts both)
+  if (wantedTopics.length && !topics.some(t => wantedTopics.includes(String(t.id)) || (t.name && wantedTopics.includes(t.name)))) return null
+
+  // A task's due date is its end time
+  if (params.hasDueDate === true && !endTime) return null
+  if (params.hasDueDate === false && endTime) return null
 
   if (params.activePostsOnly && (fulfilledAt || (endTime && new Date(endTime) < new Date()))) return null
 
   // Collection views only hold posts created into them (createPost's viewId); they're appended by order
   if (params.forCollection) return String(params.forCollection) === String(viewId) ? MATCH_REFETCH : null
 
-  // Same window as the backend: end_time >= afterTime and start_time < beforeTime
-  if (params.afterTime && !(endTime && new Date(endTime) >= new Date(params.afterTime))) return null
-  if (params.beforeTime && !(startTime && new Date(startTime) < new Date(params.beforeTime))) return null
+  // Same window as the backend: end_time >= afterTime and start_time < beforeTime, where a post
+  // with only one of the two times (a task's due date) counts it as both
+  const windowStart = startTime || endTime
+  const windowEnd = endTime || startTime
+  if (params.afterTime && !(windowEnd && new Date(windowEnd) >= new Date(params.afterTime))) return null
+  if (params.beforeTime && !(windowStart && new Date(windowStart) < new Date(params.beforeTime))) return null
 
   if (params.rsvpResponse || params.afterTime || params.beforeTime) return MATCH_REFETCH
   if (!NEWEST_FIRST_SORTS.includes(params.sortBy)) return MATCH_REFETCH
@@ -635,6 +650,7 @@ export const queryParamWhitelist = [
   'groupSlug',
   'groupSlugs',
   'groupType',
+  'hasDueDate',
   'id',
   'interactedWithBy',
   'mentionsOf',

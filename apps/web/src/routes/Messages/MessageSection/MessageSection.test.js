@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
+import { act, render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import MessageSection from './MessageSection'
 
 const person1 = { id: '1', name: 'City Bob', avatarUrl: '' }
@@ -119,5 +119,102 @@ it('scrolls to bottom when new messages are added', async () => {
   await waitFor(() => {
     const lastMessage = screen.getByText('great!')
     expect(lastMessage).toBeVisible()
+  })
+})
+
+describe('marking the thread as read', () => {
+  const messageThread = { id: '10' }
+
+  // jsdom has no layout, so give the list a height that makes it "at the bottom"
+  function stubAtBottom () {
+    jest.spyOn(window.HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(500)
+    jest.spyOn(window.HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(500)
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    stubAtBottom()
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+  })
+
+  function renderSection (props) {
+    const updateThreadReadTime = jest.fn()
+    const utils = render(
+      <MessageSection
+        messages={messages}
+        messageThread={messageThread}
+        fetchMessages={() => {}}
+        updateThreadReadTime={updateThreadReadTime}
+        {...props}
+      />
+    )
+    act(() => { jest.advanceTimersByTime(5000) })
+    return { ...utils, updateThreadReadTime }
+  }
+
+  it('marks the thread as read once when opened', () => {
+    const { updateThreadReadTime } = renderSection()
+    expect(updateThreadReadTime).toHaveBeenCalledTimes(1)
+    expect(updateThreadReadTime).toHaveBeenCalledWith('10')
+  })
+
+  it('does not mark it read again when re-rendered with a new array of the same messages', () => {
+    const { rerender, updateThreadReadTime } = renderSection()
+    updateThreadReadTime.mockClear()
+
+    for (let i = 0; i < 3; i++) {
+      rerender(
+        <MessageSection
+          messages={[...messages]}
+          messageThread={messageThread}
+          fetchMessages={() => {}}
+          updateThreadReadTime={updateThreadReadTime}
+        />
+      )
+      act(() => { jest.advanceTimersByTime(3000) })
+    }
+
+    expect(updateThreadReadTime).not.toHaveBeenCalled()
+  })
+
+  it('marks it read again when a new message arrives', () => {
+    const { rerender, updateThreadReadTime } = renderSection()
+    updateThreadReadTime.mockClear()
+
+    const newMessage = { id: '8', creator: person2, text: 'see you soon', createdAt: '2017-05-20T00:30:00Z' }
+    rerender(
+      <MessageSection
+        messages={[...messages, newMessage]}
+        messageThread={messageThread}
+        fetchMessages={() => {}}
+        updateThreadReadTime={updateThreadReadTime}
+      />
+    )
+    act(() => { jest.advanceTimersByTime(3000) })
+
+    expect(updateThreadReadTime).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not send a pending read after unmounting', () => {
+    const { rerender, unmount, updateThreadReadTime } = renderSection()
+    updateThreadReadTime.mockClear()
+
+    const newMessage = { id: '8', creator: person2, text: 'see you soon', createdAt: '2017-05-20T00:30:00Z' }
+    rerender(
+      <MessageSection
+        messages={[...messages, newMessage]}
+        messageThread={messageThread}
+        fetchMessages={() => {}}
+        updateThreadReadTime={updateThreadReadTime}
+      />
+    )
+    unmount()
+    act(() => { jest.advanceTimersByTime(3000) })
+
+    expect(updateThreadReadTime).not.toHaveBeenCalled()
   })
 })

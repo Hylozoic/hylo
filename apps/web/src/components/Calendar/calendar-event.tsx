@@ -91,6 +91,8 @@ export default function CalendarEvent ({
           className
         )}
         style={style}
+        data-testid='calendar-event'
+        data-post-type={event.type}
         onClick={(e) => {
           e.stopPropagation()
           viewPostDetails(event)

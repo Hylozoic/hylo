@@ -68,11 +68,13 @@ export default function fetchGroupSpaces (groupId) {
                   name
                   order
                   icon
+                  link
+                  pageContent
+                  topics
                   settings
                   newPostCount
                   lastReadPostId
                   pinnedPostIds
-                  pageContent
                   viewPost {
                     id
                     type

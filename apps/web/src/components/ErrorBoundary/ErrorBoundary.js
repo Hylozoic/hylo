@@ -2,6 +2,7 @@ import React from 'react'
 import { withTranslation } from 'react-i18next'
 import classes from './ErrorBoundary.module.scss'
 import errorReporter from 'client/errorReporter'
+import { reloadForLoadError } from 'client/chunkReload'
 
 /** Returns true if the error is a stale chunk load failure after a new deploy */
 const isChunkLoadError = (error) =>
@@ -22,10 +23,9 @@ class ErrorBoundary extends React.Component {
 
   componentDidCatch (error, info) {
     if (isChunkLoadError(error)) {
-      if (!window.sessionStorage.getItem('vite-reload-attempted')) {
-        window.sessionStorage.setItem('vite-reload-attempted', '1')
-        window.location.reload()
-      }
+      // Stay blank while the page reloads. If a reload already happened
+      // recently, show the error message instead of a blank page.
+      if (!reloadForLoadError()) this.setState({ chunkError: false })
       return
     }
     errorReporter.error(error, info)

@@ -42,6 +42,14 @@ export default function postCardFieldsFragment ({ includeGroups = true } = {}) {
     }
   }
   fulfilledAt
+  taskPlacements {
+    id
+    groupId
+    taskStatusId
+    statusName
+    statusCategory
+    position
+  }
   groupAdminsCanEdit
   isAnonymousVote
   isPublic

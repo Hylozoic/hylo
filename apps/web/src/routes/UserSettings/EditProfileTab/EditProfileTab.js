@@ -23,6 +23,7 @@ import { CREATE_AFFILIATION, DELETE_AFFILIATION } from 'store/constants'
 import ProfileLinksSection from './ProfileLinksSection'
 import { bgImageStyle, cn } from 'util/index'
 import { personUrl } from '@hylo/navigation'
+import { TAGLINE_MAX_LENGTH } from '@hylo/shared'
 
 export const validateName = name => name && name.match(/\S/gm)
 
@@ -301,7 +302,7 @@ function EditProfileTab ({
             label={t('Tagline')}
             onChange={updateSetting('tagline')}
             value={tagline}
-            maxLength={60}
+            maxLength={TAGLINE_MAX_LENGTH}
           />
           <SettingsControl
             id='bioField'

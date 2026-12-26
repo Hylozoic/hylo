@@ -19,7 +19,8 @@ export default function (app) {
   app.use('/noo/stripe/webhook', bodyParser.raw({ type: 'application/json' }))
 
   app.use(bodyParser.urlencoded({ extended: true }))
-  app.use(bodyParser.json())
+  // Pasted group boundaries are GeoJSON. A handful of town polygons already exceeds the 100kb default.
+  app.use(bodyParser.json({ limit: '5mb' }))
 
   kueUI.setup({
     apiURL: '/noo/admin/kue/api',

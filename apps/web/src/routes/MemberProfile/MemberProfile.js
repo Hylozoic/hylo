@@ -376,7 +376,7 @@ const MemberProfile = ({ currentTab = 'Overview', blockConfirmMessage, isSingleC
           )}
           {(person.tagline || person.bio) && (
             <div className='flex items-center flex-col mb-4'>
-              {person.tagline && <div className='text-foreground text-center text-lg font-bold max-w-md'>{person.tagline}</div>}
+              {person.tagline && <div className='text-foreground text-center text-lg font-bold max-w-md break-words'>{person.tagline}</div>}
               {person.bio && (
                 <div className='text-foreground text-center max-w-[720px] flex flex-col items-center'>
                   <div
