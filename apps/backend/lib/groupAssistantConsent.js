@@ -1,5 +1,5 @@
 /* global bookshelf, HyloProSubscription */
-import { GROUP_ASSISTANT_AGREEMENT, GROUP_ASSISTANT_PRO_FEATURE } from '@hylo/shared'
+import { GROUP_ASSISTANT_AGREEMENT, GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS, GROUP_ASSISTANT_PRO_FEATURE } from '@hylo/shared'
 
 /**
  * Members' consent to the Group Assistant (#1780, decisions Q-29 and Q-31).
@@ -29,11 +29,21 @@ const knex = () => bookshelf.knex
 
 const run = (query, transacting) => transacting ? query.transacting(transacting) : query
 
-/** The agreement row for GROUP_ASSISTANT_AGREEMENT, created the first time it is needed. Returns its id. */
+/**
+ * The agreement row for GROUP_ASSISTANT_AGREEMENT, created the first time it is needed. Returns its id.
+ * A row stored with an earlier wording of the description is given the current one: it stays the
+ * same row, so members' answers are kept and the agreements don't count as changed.
+ */
 export async function assistantAgreementRowId ({ transacting, create = true } = {}) {
   const { title, description } = GROUP_ASSISTANT_AGREEMENT
   const existing = await run(knex()('agreements').where({ title, description }).orderBy('id', 'asc').first('id'), transacting)
   if (existing) return String(existing.id)
+  const earlier = GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS.length > 0 &&
+    await run(knex()('agreements').where({ title }).whereIn('description', GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS).orderBy('id', 'asc').first('id'), transacting)
+  if (earlier) {
+    await run(knex()('agreements').where('id', earlier.id).update({ description, updated_at: new Date() }), transacting)
+    return String(earlier.id)
+  }
   if (!create) return null
   const [row] = await run(knex()('agreements').insert({ title, description, created_at: new Date(), updated_at: new Date() }).returning('id'), transacting)
   return String(row.id || row)
