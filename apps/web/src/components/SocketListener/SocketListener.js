@@ -1,9 +1,8 @@
-import { isEqual } from 'lodash'
 import { useEffect, useMemo, useRef } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useLocation } from 'react-router-dom'
 import { getSocket, socketUrl } from 'client/websockets.js'
-import errorReporter from 'client/errorReporter'
+import reportSocketSubscribeFailure from 'client/reportSocketSubscribeFailure'
 import useRouteParams from 'hooks/useRouteParams'
 import {
   receiveThread,
@@ -31,6 +30,7 @@ const SocketListener = (props) => {
   const routeParams = useRouteParams()
   const group = useSelector(state => getGroupForSlug(state, routeParams.groupSlug))
   const currentUser = useSelector(getMe)
+  const currentUserId = currentUser?.id
 
   // Need to keep the location up to date without causing handlers to rerender and us to reconnect to the sockets on every location change
   useEffect(() => {
@@ -82,35 +82,39 @@ const SocketListener = (props) => {
 
   useEffect(() => {
     const socket = getSocket()
+    // The user room needs a session: logged-out visitors to public pages would
+    // only get "Unauthorized" back
+    const isLoggedIn = !!currentUserId
     // Re-subscribe the user room on every (re)connection — after a server
     // restart the socket comes back but its room memberships do not
     const resubscribe = () => reconnect(socket)
-    reconnect(socket)
-    socket.on('connect', resubscribe)
-    socket.on('reconnect', resubscribe)
+    if (isLoggedIn) {
+      reconnect(socket)
+      socket.on('connect', resubscribe)
+      socket.on('reconnect', resubscribe)
+    }
 
     Object.keys(handlers).forEach(socketEvent =>
       socket.on(socketEvent, handlers[socketEvent]))
 
     return () => {
-      socket.off('connect', resubscribe)
-      socket.off('reconnect', resubscribe)
-      socket.post(socketUrl('/noo/user/unsubscribe'))
+      if (isLoggedIn) {
+        socket.off('connect', resubscribe)
+        socket.off('reconnect', resubscribe)
+        socket.post(socketUrl('/noo/user/unsubscribe'))
+      }
       Object.keys(handlers).forEach(socketEvent =>
         socket.off(socketEvent, handlers[socketEvent]))
     }
-  }, [handlers])
+  }, [handlers, currentUserId])
 
   const reconnect = (socket) => {
     if (process.env.NODE_ENV === 'development') {
       console.log('connecting SocketListener...')
     }
 
-    socket.post(socketUrl('/noo/user/subscribe'), (body, jwr) => {
-      if (!isEqual(body, {})) {
-        errorReporter.error(`Failed to connect SocketListener: ${body}`)
-      }
-    })
+    socket.post(socketUrl('/noo/user/subscribe'), (body, jwr) =>
+      reportSocketSubscribeFailure('SocketListener', body, jwr))
   }
 
   return null
