@@ -685,11 +685,14 @@ export async function runChatSummary ({ placeId, sincePostId }, { jobId, userId 
   // Members' requests use the group's AI tokens (a space's are charged to its group). Checked
   // only once there is something to summarize, so an empty chat is never refused for tokens.
   await requireAllowance(group.id, 'ai_tokens')
+  // Everyone, the member asking included, is named by an alias in everything the model is given
+  const asker = await bookshelf.knex('users').where('id', userId).first('name')
   let answer
   try {
     answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
       kind: 'summary',
       contentSummary: formatChatForSummary({ spaceName: place.get('name') || '', ...chat }),
+      member: chat.aliases.person(userId, asker?.name || ''),
       allowedPostIds: chat.messages.map(message => message.id)
     })
   } catch (err) {
@@ -697,7 +700,7 @@ export async function runChatSummary ({ placeId, sincePostId }, { jobId, userId 
   }
   await recordAiUsage({ groupId: group.id, userId, feature: 'member_assistant', usage: answer.usage, reference: `ai-job:${jobId}` })
   // The member can read this chat themselves, so the names behind the aliases are no news to them
-  return { text: chat.aliases ? chat.aliases.restore(answer.text) : answer.text, messagesRead: chat.messages.length, notShared: chat.notShared }
+  return { text: chat.aliases.restore(answer.text), messagesRead: chat.messages.length, notShared: chat.notShared }
 }
 
 /**
@@ -733,13 +736,16 @@ export async function runGroupQuestion ({ question }, { jobId, userId, groupId }
   const settings = storedSettings(group)
   if (!settings.enabled || !settings.answerMembers) throw new Error('The stewards have not turned this on for this group')
   const content = await (deps.fetchContent || fetchAssistantContent)({ group, readableGroupIds: settings.readableGroupIds, includeMembers: false })
+  // Everyone, the member asking included, is named by an alias in everything the model is given
   const aliases = content.aliases || memberAliases()
+  const asker = { id: String(userId), name: (await bookshelf.knex('users').where('id', userId).first('name'))?.name || '' }
   let answer
   try {
     answer = await (deps.memberAnswer || memberAnswerInChildProcess)({
       kind: 'answer',
       contentSummary: formatAssistantContent(content),
-      question: aliases.names(question),
+      member: aliases.person(asker.id, asker.name),
+      question: aliases.forModel(question, [asker]),
       allowedPostIds: content.posts.map(post => post.id)
     })
   } catch (err) {
