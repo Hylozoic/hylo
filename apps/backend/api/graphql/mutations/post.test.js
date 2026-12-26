@@ -3,7 +3,7 @@ import setup from '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { assignAdministrator } from '../../../test/setup/roleHelpers'
 import RedisClient from '../../services/RedisClient'
-import { pinPost, removeProposalVote, addProposalVote, swapProposalVote, setProposalOptions, updateProposalOptions, deletePost, fulfillPost, unfulfillPost, followPost, unfollowPost } from './post'
+import { pinPost, removeProposalVote, addProposalVote, swapProposalVote, setProposalOptions, updateProposalOptions, deletePost, fulfillPost, unfulfillPost, completePost, followPost, unfollowPost } from './post'
 import { mockify, spyify, unspyify } from '../../../test/setup/helpers'
 
 describe('pinPost', () => {
@@ -94,7 +94,7 @@ describe('ProposalVote', () => {
         option3 = { post_id: post.id, text: 'third' }
         option4 = { post_id: post.id, text: 'fourth' }
         option5 = { post_id: post.id, text: 'five' }
-        await post.save({ proposal_status: Post.Proposal_Status.DISCUSSION }, { patch: true })
+        await post.save({ user_id: user.id, proposal_status: Post.Proposal_Status.DISCUSSION }, { patch: true })
 
         return post.setProposalOptions({ options: [option1, option2] })
       })
@@ -183,6 +183,67 @@ describe('ProposalVote', () => {
     return swapProposalVote({ userId: user.id, postId: post.id, removeOptionId: optionId, addOptionId: optionId2 })
       .then(() => expect.fail('should reject'))
       .catch(e => expect(e).to.match(/Cannot vote on a proposal that is in discussion or completed/))
+  })
+})
+
+describe('ProposalVote repeated', () => {
+  let user, post, optionId, otherOptionId
+
+  const votesFor = id => ProposalVote.where({ post_id: post.id, user_id: user.id, option_id: id }).fetchAll()
+  const voteEvents = () => bookshelf.knex('activity_events').where({ event_type: 'proposal_vote', user_id: user.id })
+
+  async function firstVoteEvent () {
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const rows = await voteEvents()
+      if (rows.length > 0) return rows[0]
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    return null
+  }
+
+  before(async () => {
+    user = await factories.user().save()
+    const group = await factories.group({ active: true }).save()
+    await user.joinGroup(group)
+    post = await factories.post({ type: 'proposal', user_id: user.id, proposal_status: Post.Proposal_Status.VOTING }).save()
+    await post.groups().attach(group.id)
+    const result = await post.setProposalOptions({ options: [{ post_id: post.id, text: 'yes' }, { post_id: post.id, text: 'no' }] })
+    const rows = result.filter(res => res.command === 'INSERT')[0].rows
+    optionId = rows[0].id
+    otherOptionId = rows[1].id
+  })
+
+  it('keeps one vote and records one vote event when the same vote is submitted twice', async () => {
+    expect(await addProposalVote({ userId: user.id, postId: post.id, optionId })).to.deep.equal({ success: true })
+    expect(await firstVoteEvent()).to.exist
+    expect(await addProposalVote({ userId: user.id, postId: post.id, optionId })).to.deep.equal({ success: true })
+
+    expect((await votesFor(optionId)).length).to.equal(1)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect((await voteEvents()).length).to.equal(1)
+  })
+
+  it('accepts two simultaneous submissions of the same vote', async () => {
+    await removeProposalVote({ userId: user.id, postId: post.id, optionId })
+    const results = await Promise.all([
+      addProposalVote({ userId: user.id, postId: post.id, optionId }),
+      addProposalVote({ userId: user.id, postId: post.id, optionId })
+    ])
+    expect(results).to.deep.equal([{ success: true }, { success: true }])
+    expect((await votesFor(optionId)).length).to.equal(1)
+  })
+
+  it('still swaps a vote when the swap is submitted twice', async () => {
+    await swapProposalVote({ userId: user.id, postId: post.id, removeOptionId: optionId, addOptionId: otherOptionId })
+    await swapProposalVote({ userId: user.id, postId: post.id, removeOptionId: optionId, addOptionId: otherOptionId })
+    expect((await votesFor(optionId)).length).to.equal(0)
+    expect((await votesFor(otherOptionId)).length).to.equal(1)
+  })
+
+  it('still reports other errors', async () => {
+    await addProposalVote({ userId: user.id, postId: post.id, optionId: '999999999' })
+      .then(() => expect.fail('should reject'))
+      .catch(e => expect(e.message).to.match(/adding of vote failed: .*foreign key/))
   })
 })
 
@@ -431,6 +492,70 @@ describe('fulfillPost and unfulfillPost', () => {
   })
 })
 
+describe('completePost', () => {
+  let user
+
+  before(async () => {
+    user = await factories.user().save()
+  })
+
+  beforeEach(() => {
+    mockify(Queue, 'classMethod', () => Promise.resolve())
+  })
+
+  afterEach(() => {
+    unspyify(Queue, 'classMethod')
+  })
+
+  it('keeps formatting in text responses and strips unsafe HTML', async () => {
+    const post = await factories.post({ type: 'action', completion_action: 'text' }).save()
+    const html = '<p>First line</p><p><strong>Second</strong> line<br>third</p><img src="x" onerror="alert(1)"><script>alert(1)</script>'
+
+    await completePost(user.id, post.id, JSON.stringify([html]))
+
+    const response = await post.completionResponseForUser(user.id)
+    expect(response).to.deep.equal(['<p>First line</p><p><strong>Second</strong> line<br/>third</p><img src="x"/>'])
+  })
+
+  it('stores a non-JSON string as a single sanitized text response', async () => {
+    const post = await factories.post({ type: 'action', completion_action: 'text' }).save()
+
+    await completePost(user.id, post.id, 'Plain answer <script>alert(1)</script>')
+
+    const response = await post.completionResponseForUser(user.id)
+    expect(response).to.deep.equal(['Plain answer '])
+  })
+
+  it('sanitizes legacy unsanitized text responses when they are read', async () => {
+    const post = await factories.post({ type: 'action', completion_action: 'text' }).save()
+    const otherUser = await factories.user().save()
+    // Inserted directly, as rows saved before responses were sanitized on write
+    await PostUser.forge({
+      post_id: post.id,
+      user_id: otherUser.id,
+      completed_at: new Date(),
+      completion_response: JSON.stringify(['<p>Hi<img src="x" onerror="alert(1)"></p><script>alert(1)</script>'])
+    }).save()
+    const expected = ['<p>Hi<img src="x"/></p>']
+
+    expect(await post.completionResponseForUser(otherUser.id)).to.deep.equal(expected)
+
+    const responses = await post.completionResponses().fetch()
+    const row = responses.find(pu => pu.get('user_id') === otherUser.id)
+    expect(row.get('completion_response')[0]).to.contain('onerror')
+    expect(await row.completionResponseForDisplay()).to.deep.equal(expected)
+  })
+
+  it('leaves selected options unchanged', async () => {
+    const post = await factories.post({ type: 'action', completion_action: 'selectOne' }).save()
+
+    await completePost(user.id, post.id, JSON.stringify(['Cats & dogs']))
+
+    const response = await post.completionResponseForUser(user.id)
+    expect(response).to.deep.equal(['Cats & dogs'])
+  })
+})
+
 describe('followPost and unfollowPost', () => {
   let author, reader, outsider, group, post, originalEmailNotificationsEnabled
 
@@ -504,6 +629,43 @@ describe('followPost and unfollowPost', () => {
     expect(digestRecipients()).to.include(reader.get('email'))
   })
 
+  it('creates a follower row for a member who was not following', async () => {
+    const member = await factories.user().save()
+    await member.joinGroup(group)
+
+    await followPost(member.id, post.id)
+    const postUser = await PostUser.find(post.id, member.id)
+    expect(postUser.get('following')).to.equal(true)
+    expect(postUser.get('active')).to.equal(true)
+  })
+
+  it('turns following back on without clearing saved_at', async () => {
+    await unfollowPost(reader.id, post.id)
+    await followPost(reader.id, post.id)
+
+    const postUser = await PostUser.find(post.id, reader.id)
+    expect(postUser.get('following')).to.equal(true)
+    expect(postUser.get('saved_at')).to.exist
+  })
+
+  it('does nothing when unfollowing a post the user never followed', async () => {
+    const member = await factories.user().save()
+    await member.joinGroup(group)
+
+    await unfollowPost(member.id, post.id)
+    expect(await PostUser.find(post.id, member.id)).to.not.exist
+  })
+
+  it('rejects a post that does not exist', async () => {
+    await expect(followPost(reader.id, 999999999)).to.be.rejectedWith('Post not found')
+    await expect(unfollowPost(reader.id, 999999999)).to.be.rejectedWith('Post not found')
+  })
+
+  it('rejects a request without a user', async () => {
+    await expect(followPost(null, post.id)).to.be.rejectedWith('Post not found')
+    await expect(unfollowPost(null, post.id)).to.be.rejectedWith('Post not found')
+  })
+
   it('rejects a post the user cannot see', async () => {
     await expect(unfollowPost(outsider.id, post.id)).to.be.rejectedWith('Post not found')
     await expect(followPost(outsider.id, post.id)).to.be.rejectedWith('Post not found')
@@ -520,11 +682,12 @@ describe('followPost and unfollowPost', () => {
   it('keeps a project member in the project when they unfollow it', async () => {
     const project = await factories.post({ type: Post.Type.PROJECT, user_id: author.id }).save()
     await project.groups().attach(group)
-    await project.addProjectMembers([reader.id])
+    await project.addPostMembers([reader.id])
 
     await unfollowPost(reader.id, project.id)
     expect((await project.members().fetch()).pluck('id')).to.deep.equal([reader.id])
     expect((await project.followers().fetch()).pluck('id')).to.not.include(reader.id)
+    expect((await PostUser.find(project.id, reader.id)).get('project_role_id')).to.exist
 
     await followPost(reader.id, project.id)
     expect((await project.members().fetch()).pluck('id')).to.deep.equal([reader.id])

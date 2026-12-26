@@ -22,6 +22,22 @@ export const generateHyloJWT = (sub, data = {}) => {
   )
 }
 
+/**
+ * Returns the public key from OIDC_KEYS whose signature matches the token, so tokens signed before a key rotation stay valid.
+ * Falls back to the first key so verification reports its usual error.
+ */
+export const getHyloJWTPublicKey = token => {
+  const publicKeys = process.env.OIDC_KEYS.split(',').map(getPublicKeyFromPem)
+  return publicKeys.find(publicKey => {
+    try {
+      jwt.verify(token, publicKey, { ignoreExpiration: true, ignoreNotBefore: true })
+      return true
+    } catch (err) {
+      return false
+    }
+  }) || publicKeys[0]
+}
+
 export const decodeHyloJWT = token => {
   const primary = `${process.env.PROTOCOL}://${process.env.DOMAIN}`
   const extras = (process.env.HYLO_JWT_EXTRA_ISSUERS || '')
@@ -36,7 +52,7 @@ export const decodeHyloJWT = token => {
   const issuerList = [...new Set([primary, ...extras, ...devLocalIssuers])]
   return jwt.verify(
     token,
-    getPublicKeyFromPem(process.env.OIDC_KEYS.split(',')[0]),
+    getHyloJWTPublicKey(token),
     {
       // XXX: does checking audience make sense here? we would have to know the resource values used in generating the JWT for API calls
       // audience: process.env.PROTOCOL + '://' + process.env.DOMAIN,

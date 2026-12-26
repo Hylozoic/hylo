@@ -1,6 +1,6 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
-import { chunkReloadPending, listenForStaleChunks, reloadPage } from 'client/chunkReload'
+import { handleVitePreloadError } from 'client/chunkReload'
 import ErrorBoundary from './ErrorBoundary'
 
 // Mock the error reporter module
@@ -11,51 +11,7 @@ jest.mock('client/errorReporter', () => ({
   }
 }))
 
-jest.mock('client/chunkReload', () => ({
-  ...jest.requireActual('client/chunkReload'),
-  reloadPage: jest.fn()
-}))
-
-const ErrorThrowingComponent = () => {
-  throw new Error('Test error')
-}
-
-const ChunkErrorComponent = () => {
-  throw new TypeError('Failed to fetch dynamically imported module: /assets/index-abc.js')
-}
-
-// A lazy route whose chunk is gone, failing as Vite's preload helper does in a
-// build: it dispatches vite:preloadError, then rethrows the import's error
-const renderStaleLazyRoute = () => {
-  const StaleRoute = React.lazy(() => {
-    window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }))
-    return Promise.reject(new TypeError('Failed to fetch dynamically imported module: /assets/Route-abc.js'))
-  })
-  render(
-    <ErrorBoundary>
-      <React.Suspense fallback={<div data-testid='route-loading' />}>
-        <StaleRoute />
-      </React.Suspense>
-    </ErrorBoundary>
-  )
-  return waitFor(() => expect(screen.queryByTestId('route-loading')).not.toBeInTheDocument())
-}
-
 describe('ErrorBoundary', () => {
-  let consoleErrorSpy
-
-  beforeEach(() => {
-    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
-    window.HyloBootLoader = { ready: jest.fn(), milestone: jest.fn() }
-    window.sessionStorage.clear()
-    reloadPage.mockClear()
-  })
-
-  afterEach(() => {
-    consoleErrorSpy.mockRestore()
-    delete window.HyloBootLoader
-  })
-
   it('renders children correctly', () => {
     render(
       <ErrorBoundary message='An Error Message'>
@@ -67,6 +23,12 @@ describe('ErrorBoundary', () => {
   })
 
   it('renders an error message when an error is thrown', () => {
+    const ErrorThrowingComponent = () => {
+      throw new Error('Test error')
+    }
+
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+
     render(
       <ErrorBoundary message='An Error Message'>
         <ErrorThrowingComponent />
@@ -75,9 +37,13 @@ describe('ErrorBoundary', () => {
 
     expect(screen.getByText('An Error Message')).toBeInTheDocument()
     expect(screen.getByTestId('error-boundary-container')).toBeInTheDocument()
+
+    consoleErrorSpy.mockRestore()
   })
 
   it('dismisses the boot loader so a render crash does not leave an endless loading screen', () => {
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    window.HyloBootLoader = { ready: jest.fn(), milestone: jest.fn() }
     render(
       <ErrorBoundary>
         <ErrorThrowingComponent />
@@ -85,9 +51,15 @@ describe('ErrorBoundary', () => {
     )
 
     expect(window.HyloBootLoader.ready).toHaveBeenCalled()
+    delete window.HyloBootLoader
+    consoleErrorSpy.mockRestore()
   })
 
   it('offers a Reload button that reloads the page', () => {
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const reload = jest.fn()
+    const location = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...location, reload } })
     render(
       <ErrorBoundary>
         <ErrorThrowingComponent />
@@ -95,63 +67,85 @@ describe('ErrorBoundary', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
-    expect(reloadPage).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+    Object.defineProperty(window, 'location', { configurable: true, value: location })
+    consoleErrorSpy.mockRestore()
+  })
+})
+
+const ErrorThrowingComponent = () => {
+  throw new Error('Test error')
+}
+
+describe('ErrorBoundary chunk load errors', () => {
+  const ChunkFailure = () => {
+    throw new TypeError('Failed to fetch dynamically imported module: /assets/x.js')
+  }
+  let reloadMock, consoleErrorSpy
+
+  beforeEach(() => {
+    require('client/chunkReload').resetReloadStateForTests()
+    window.sessionStorage.clear()
+    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    window.HyloBootLoader = { ready: jest.fn(), milestone: jest.fn() }
+    reloadMock = jest.fn()
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...window.location, reload: reloadMock }
+    })
   })
 
-  it('reloads once for a stale chunk instead of showing the error', () => {
+  afterEach(() => {
+    consoleErrorSpy.mockRestore()
+    delete window.HyloBootLoader
+  })
+
+  it('reloads and stays blank on the first chunk failure', () => {
     render(
-      <ErrorBoundary>
-        <ChunkErrorComponent />
+      <ErrorBoundary message='An Error Message'>
+        <ChunkFailure />
       </ErrorBoundary>
     )
 
-    expect(chunkReloadPending()).toBe(true)
+    expect(reloadMock).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId('error-boundary-container')).not.toBeInTheDocument()
     expect(window.HyloBootLoader.ready).not.toHaveBeenCalled()
   })
 
-  it('shows the error with Reload when a stale chunk fails again after the reload', () => {
-    window.sessionStorage.setItem('vite-reload-attempted', '1')
+  it('shows the error message instead of a blank page when it already reloaded recently', () => {
+    window.sessionStorage.setItem('vite-reload-attempted', String(Date.now()))
 
     render(
-      <ErrorBoundary>
-        <ChunkErrorComponent />
+      <ErrorBoundary message='An Error Message'>
+        <ChunkFailure />
       </ErrorBoundary>
     )
 
-    expect(reloadPage).not.toHaveBeenCalled()
+    expect(reloadMock).not.toHaveBeenCalled()
     expect(screen.getByTestId('error-boundary-container')).toBeInTheDocument()
+    expect(screen.getByText('An Error Message')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
     expect(window.HyloBootLoader.ready).toHaveBeenCalled()
   })
 
-  describe('with the vite:preloadError listener from index.jsx', () => {
-    let stopListening
-
-    beforeEach(() => {
-      stopListening = listenForStaleChunks()
+  it('waits for a reload the vite:preloadError handler started instead of flashing the error', async () => {
+    // A lazy route whose chunk is gone, failing as Vite's preload helper does in
+    // a build: it dispatches vite:preloadError, then rethrows the import's error
+    const StaleRoute = React.lazy(() => {
+      handleVitePreloadError({ payload: new TypeError('Failed to fetch dynamically imported module: /assets/Route-abc.js'), preventDefault: jest.fn() })
+      return Promise.reject(new TypeError('Failed to fetch dynamically imported module: /assets/Route-abc.js'))
     })
+    render(
+      <ErrorBoundary>
+        <React.Suspense fallback={<div data-testid='route-loading' />}>
+          <StaleRoute />
+        </React.Suspense>
+      </ErrorBoundary>
+    )
+    await waitFor(() => expect(screen.queryByTestId('route-loading')).not.toBeInTheDocument())
 
-    afterEach(() => {
-      stopListening()
-    })
-
-    it('waits for the reload the listener started instead of flashing the error', async () => {
-      await renderStaleLazyRoute()
-
-      expect(chunkReloadPending()).toBe(true)
-      expect(screen.queryByTestId('error-boundary-container')).not.toBeInTheDocument()
-      expect(window.HyloBootLoader.ready).not.toHaveBeenCalled()
-    })
-
-    it('shows the error with Reload when the chunk is still missing after the reload', async () => {
-      window.sessionStorage.setItem('vite-reload-attempted', '1')
-
-      await renderStaleLazyRoute()
-
-      expect(chunkReloadPending()).toBe(false)
-      expect(screen.getByTestId('error-boundary-container')).toBeInTheDocument()
-      expect(window.HyloBootLoader.ready).toHaveBeenCalled()
-    })
+    expect(reloadMock).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId('error-boundary-container')).not.toBeInTheDocument()
+    expect(window.HyloBootLoader.ready).not.toHaveBeenCalled()
   })
 })

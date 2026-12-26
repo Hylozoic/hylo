@@ -1,5 +1,5 @@
 import { parseGraphql } from './parseGraphql'
-import { sid } from './seed/helpers'
+import { buildDefaultTaskStatuses, sid } from './seed/helpers'
 
 /**
  * Handle a GraphQL operation against the in-memory sandbox seed.
@@ -69,9 +69,10 @@ function handleQuery (operationName, rootField, variables, seed, query) {
 
     case 'FetchGroupMembers':
     case 'FetchGroupMembersForGraph':
-    case 'FetchRecentlyActiveMembers': {
+    case 'FetchRecentlyActiveMembers':
+    case 'fetchMembersForGroupRole': {
       const group = findGroup(seed, variables)
-      const members = membersForGroup(seed, group)
+      const members = filterByGroupRoles(membersForGroup(seed, group), variables.groupRoleIds)
       return {
         data: {
           group: {
@@ -82,9 +83,26 @@ function handleQuery (operationName, rootField, variables, seed, query) {
       }
     }
 
-    case 'FetchRoleMemberCounts': {
+    case 'fetchGroupRoleDetails': {
       const group = findGroup(seed, variables)
-      return { data: { group: presentGroup(seed, group) } }
+      const members = filterByGroupRoles(membersForGroup(seed, group), variables.groupRoleIds)
+      return {
+        data: {
+          group: { ...presentGroup(seed, group), members: paginate(members, variables.first, variables.offset) },
+          responsibilities: presentResponsibilities(seed, variables)
+        }
+      }
+    }
+
+    case 'FetchRoleMemberCounts': {
+      // Aliased per-role counts: `r<roleId>: members (first: 1, groupRoleIds: ["<roleId>"]) { total }`
+      const group = findGroup(seed, variables)
+      const members = membersForGroup(seed, group)
+      const counts = {}
+      for (const [, alias, roleId] of String(query).matchAll(/\b(r\d+)\s*:\s*members\s*\([^)]*groupRoleIds:\s*\["(\d+)"\]/g)) {
+        counts[alias] = { total: filterByGroupRoles(members, [roleId]).length }
+      }
+      return { data: { group: { ...presentGroup(seed, group), ...counts } } }
     }
 
     case 'PeopleAutocompleteQuery':
@@ -131,6 +149,25 @@ function handleQuery (operationName, rootField, variables, seed, query) {
 
     case 'Search':
       return { data: { search: presentSearch(seed, variables) } }
+
+    case 'FetchTaskBoard':
+      return { data: { group: presentTaskBoard(seed, variables, { withTasks: true }) } }
+
+    case 'FetchTaskStatuses':
+      return { data: { group: presentTaskBoard(seed, variables) } }
+
+    case 'FetchExistingTaskStatuses': {
+      // Only boards that already have columns; none are made for the editor's column choice
+      const group = findGroup(seed, variables)
+      const existing = group && seed.taskStatuses?.[group.id]
+      return { data: { group: group ? { id: group.id, taskStatuses: (existing || []).map(presentTaskStatus) } : null } }
+    }
+
+    case 'FetchTaskColumnPage':
+      return { data: { group: presentTaskColumnPage(seed, variables) } }
+
+    case 'FetchTaskEvents':
+      return { data: { group: presentTaskEvents(seed, variables) } }
 
     default:
       return defaultQuery(rootField, variables, seed, query)
@@ -218,11 +255,19 @@ function defaultQuery (rootField, variables, seed, query) {
       return { data: { fundingRound: presentFundingRound(seed, variables.id) } }
     case 'track':
       return { data: { track: presentTrack(seed, variables.id) } }
+    case 'responsibilities':
+      return { data: { responsibilities: presentResponsibilities(seed, variables) } }
     // Plain GraphQL lists (not *QuerySet connections) — must be arrays
     case 'siteBanners':
     case 'allSiteBanners':
     case 'platformAgreements':
     case 'emailEnabledTesters':
+    case 'myAuthorizedApps':
+    case 'myApiKeys':
+    case 'myDeveloperApps':
+    case 'publicListingRequests':
+    case 'platformMetrics':
+    case 'activityCounts':
       return { data: { [rootField]: [] } }
     default:
       return { data: rootField ? { [rootField]: emptyForField(rootField) } : {} }
@@ -261,6 +306,24 @@ function handleMutation (operationName, rootField, variables, seed) {
       return { data: { deleteReaction: true } }
     case 'completePost':
       return { data: { completePost: completePost(seed, variables) } }
+    case 'fulfillPost':
+    case 'unfulfillPost': {
+      const post = findPost(seed, variables.postId)
+      if (post?.type === 'task') setTaskDoneOnBoards(seed, post, rootField === 'fulfillPost')
+      return { data: { [rootField]: { success: true } } }
+    }
+    case 'moveTask':
+      return { data: { moveTask: moveTask(seed, variables) } }
+    case 'assignTask':
+      return { data: { assignTask: assignTask(seed, variables) } }
+    case 'unassignTask':
+      return { data: { unassignTask: unassignTask(seed, variables) } }
+    case 'createTaskStatus':
+      return { data: { createTaskStatus: createTaskStatus(seed, variables) } }
+    case 'updateTaskStatus':
+      return { data: { updateTaskStatus: updateTaskStatus(seed, variables) } }
+    case 'deleteTaskStatus':
+      return { data: { deleteTaskStatus: deleteTaskStatus(seed, variables) } }
     case 'enrollInTrack':
       return { data: { enrollInTrack: enrollInTrack(seed, variables) } }
     case 'leaveTrack':
@@ -324,6 +387,19 @@ function handleMutation (operationName, rootField, variables, seed) {
   }
 }
 
+/**
+ * Plain list (not a QuerySet). By groupRoleId: that role's responsibilities,
+ * with responsibilityId as the edit forms expect. By groupId: every
+ * responsibility available to assign in the group.
+ */
+function presentResponsibilities (seed, { groupRoleId }) {
+  if (groupRoleId) {
+    const role = seed.groups.roles.find(r => String(r.id) === String(groupRoleId))
+    return (role?.responsibilities?.items || []).map(r => ({ ...r, responsibilityId: r.id }))
+  }
+  return seed.groups.responsibilities
+}
+
 function presentMe (seed) {
   return seed.me
 }
@@ -347,6 +423,16 @@ function presentFundingRound (seed, id) {
       }
     }
   }
+}
+
+/**
+ * The funding round as nested in a group. Group queries don't select its submissions
+ * (a PostQuerySet); the view falls back to this object until the round itself is fetched
+ * and expects submissions to be missing or an array there.
+ */
+function presentGroupFundingRound (seed) {
+  const { submissions, ...round } = presentFundingRound(seed, seed.fundingRound.id)
+  return round
 }
 
 function presentTrack (seed, id) {
@@ -397,7 +483,7 @@ function presentSpaceLinkedGroup (seed, linkedGroup) {
       ? presentTrack(seed, seed.track.id)
       : (linkedGroup.track || null),
     fundingRound: String(space.id) === String(seed.groups.spaces.funding.id)
-      ? presentFundingRound(seed, seed.fundingRound.id)
+      ? presentGroupFundingRound(seed)
       : (linkedGroup.fundingRound || null)
   }
 }
@@ -445,7 +531,10 @@ function presentGroup (seed, group) {
         ? [seed.groups.spaces.chat, seed.groups.spaces.track, seed.groups.spaces.funding]
         : []
     },
-    fundingRound: group.id === seed.groups.spaces.funding.id ? presentFundingRound(seed, seed.fundingRound.id) : group.fundingRound || null,
+    // The staff group is a child group of main (see buildMemberships)
+    childGroups: { items: group.id === seed.groups.main.id ? [seed.groups.staff] : [] },
+    parentGroups: { items: group.id === seed.groups.staff.id ? [seed.groups.main] : [] },
+    fundingRound: group.id === seed.groups.spaces.funding.id ? presentGroupFundingRound(seed) : group.fundingRound || null,
     track: group.id === seed.groups.spaces.track.id ? presentTrack(seed, seed.track.id) : group.track || null
   }
 }
@@ -493,6 +582,40 @@ function uniquePresentCommenters (items) {
   return people
 }
 
+function timeMs (value) {
+  if (!value) return NaN
+  const ms = Date.parse(value)
+  return Number.isFinite(ms) ? ms : NaN
+}
+
+/** Match the API: end_time >= afterTime, start_time < beforeTime. */
+function filterByTimeWindow (items, variables) {
+  const after = timeMs(variables.afterTime)
+  const before = timeMs(variables.beforeTime)
+  if (!Number.isFinite(after) && !Number.isFinite(before)) return items
+  return items.filter(post => {
+    const start = timeMs(post.startTime)
+    const end = timeMs(post.endTime)
+    if (Number.isFinite(after)) {
+      const ends = Number.isFinite(end) ? end : start
+      if (!Number.isFinite(ends) || ends < after) return false
+    }
+    if (Number.isFinite(before)) {
+      if (!Number.isFinite(start) || start >= before) return false
+    }
+    return true
+  })
+}
+
+function sortByStartTime (items, order) {
+  return sortByTimestamp(items, 'startTime', order)
+}
+
+function sortByTimestamp (items, key, order) {
+  const dir = order === 'asc' ? 1 : -1
+  return [...items].sort((a, b) => (timeMs(a[key]) - timeMs(b[key])) * dir)
+}
+
 function presentPostQuerySet (seed, variables) {
   let items = listPosts(seed, variables)
   if (variables.types?.length) {
@@ -509,18 +632,54 @@ function presentPostQuerySet (seed, variables) {
       (p.details || '').toLowerCase().includes(q)
     )
   }
+  items = items.filter(p => matchesDueDate(p, variables.hasDueDate))
   if (variables.createdBy?.length) {
     const ids = new Set(variables.createdBy.map(String))
     items = items.filter(p => ids.has(String(p.creator?.id)))
   }
+  items = filterByTimeWindow(items, variables)
+  if (variables.sortBy === 'start_time') {
+    items = sortByStartTime(items, variables.order)
+  } else if (variables.sortBy === 'updated' || variables.sortBy === 'created') {
+    items = sortByTimestamp(items, variables.sortBy === 'updated' ? 'updatedAt' : 'createdAt', variables.order)
+  }
+  items = applyIdCursor(items, variables)
   items = items.map(p => presentPost(seed, p))
   return paginate(items, variables.first, variables.offset)
+}
+
+/**
+ * Chat pages by post id the way the API does: asc is newer than the cursor,
+ * desc is older. Leaving this off made "back to chat" append the same page again.
+ * Offset-only stream queries keep seed order.
+ */
+function applyIdCursor (items, variables) {
+  if (variables.sortBy !== 'id' && variables.cursor == null) return items
+  const ascending = variables.order === 'asc'
+  const cursorId = variables.cursor != null && variables.cursor !== '' ? Number(variables.cursor) : null
+  let next = items
+  if (Number.isFinite(cursorId)) {
+    next = items.filter(post => {
+      const id = Number(post.id)
+      return ascending ? id > cursorId : id < cursorId
+    })
+  }
+  return [...next].sort((a, b) => {
+    const delta = Number(a.id) - Number(b.id)
+    return ascending ? delta : -delta
+  })
 }
 
 function listPosts (seed, variables) {
   const group = findGroup(seed, variables)
   if (group) {
-    if (group.id === seed.groups.main.id) return seed.posts.mainStream
+    if (group.id === seed.groups.main.id) {
+      // Chat rooms send filter: 'chat' and omit types when activity notices are on.
+      const wantsChat = variables.filter === 'chat' ||
+        (variables.types?.length === 1 && variables.types[0] === 'chat')
+      if (wantsChat) return seed.posts.hubChat
+      return seed.posts.mainStream
+    }
     if (group.id === seed.groups.simple.id) {
       const wantsChat = variables.types?.length === 1 && variables.types[0] === 'chat'
       if (wantsChat) return seed.posts.simpleGroupChat
@@ -650,6 +809,13 @@ function stripHtml (html = '') {
   return String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
+/** Keep people holding any of groupRoleIds (no filter when empty). */
+function filterByGroupRoles (people, groupRoleIds) {
+  if (!groupRoleIds?.length) return people
+  const ids = new Set(groupRoleIds.map(String))
+  return people.filter(person => (person.groupRoles?.items || []).some(role => ids.has(String(role.id))))
+}
+
 function membersForGroup (seed, group) {
   if (!group) return []
   const me = seed.peopleById[seed.ids.me]
@@ -665,12 +831,12 @@ function membersForGroup (seed, group) {
       ...seed.people.filter(p => p.staffGroup)
     ]
   }
-  const namedTerran = seed.people.filter(p => !p.starterGroup && p.avatarUrl)
+  const namedMainMembers = seed.people.filter(p => !p.starterGroup && p.avatarUrl)
   if (group.id === seed.groups.spaces.chat.id) {
-    return [me, ...namedTerran]
+    return [me, ...namedMainMembers]
   }
   if (group.id === seed.groups.spaces.track.id) {
-    return [me, ...namedTerran.slice(6, 16)]
+    return [me, ...namedMainMembers.slice(6, 16)]
   }
   if (group.id === seed.groups.spaces.funding.id) {
     const ids = new Set([
@@ -760,7 +926,9 @@ function paginate (items = [], first = 20, offset = 0) {
   }
 }
 
-function createPost (seed, variables) {
+function createPost (seed, input) {
+  // The post editor sends the fields as variables; the board's quick-add sends them as `data`
+  const variables = input.data || input
   const groupIds = variables.groupIds || []
   const group = seed.groups.all.find(g => groupIds.includes(g.id)) || seed.groups.main
   const post = {
@@ -780,9 +948,26 @@ function createPost (seed, variables) {
     announcement: variables.announcement || false,
     isPublic: variables.isPublic || false
   }
+  if (post.type === 'task') {
+    const assignees = (variables.memberIds || []).map(id => findPerson(seed, id)).filter(Boolean).map(presentAssignee)
+    post.members = { items: assignees, total: assignees.length, hasMore: false }
+    post.endTime = variables.endTime ? new Date(variables.endTime).toISOString() : null
+    post.fulfilledAt = null
+    post.taskPlacements = []
+  }
   seed.posts.byId[post.id] = post
-  if (group.id === seed.groups.main.id) seed.posts.mainStream.unshift(post)
-  else if (group.id === seed.groups.simple.id) {
+  if (post.type === 'task') {
+    // A new task goes to the bottom of the column asked for, or of the board's first column
+    const statuses = taskStatusesFor(seed, group.id)
+    const chosen = (variables.taskPlacements || []).find(p => String(p.groupId) === String(group.id))?.taskStatusId
+    const status = statuses.find(s => String(s.id) === String(chosen || variables.taskStatusId)) || statuses[0]
+    placeTask(seed, post, group.id, status)
+    recordTaskEvent(seed, 'created', post, group.id)
+  }
+  if (group.id === seed.groups.main.id) {
+    if (post.type === 'chat') (seed.posts.hubChat || (seed.posts.hubChat = [])).unshift(post)
+    else seed.posts.mainStream.unshift(post)
+  } else if (group.id === seed.groups.simple.id) {
     if (post.type === 'chat') seed.posts.simpleGroupChat.unshift(post)
     else (seed.posts.simpleGroupStream || (seed.posts.simpleGroupStream = [])).unshift(post)
   } else if (group.id === seed.groups.staff.id) {
@@ -803,7 +988,7 @@ function updatePost (seed, variables) {
 function deletePost (seed, variables) {
   const id = variables.id
   delete seed.posts.byId[id]
-  const lists = [seed.posts.mainStream, seed.posts.chatSpace, seed.posts.simpleGroupChat, seed.posts.simpleGroupStream, seed.posts.staffGroupChat, seed.posts.staffGroupStream, seed.posts.fundingSubmissions].filter(Boolean)
+  const lists = [seed.posts.mainStream, seed.posts.hubChat, seed.posts.chatSpace, seed.posts.simpleGroupChat, seed.posts.simpleGroupStream, seed.posts.staffGroupChat, seed.posts.staffGroupStream, seed.posts.fundingSubmissions].filter(Boolean)
   for (const list of lists) {
     const idx = list.findIndex(p => String(p.id) === String(id))
     if (idx !== -1) list.splice(idx, 1)
@@ -840,10 +1025,11 @@ function updateComment (seed, variables) {
 }
 
 function updateMe (seed, variables) {
-  const changes = variables.changes || variables
+  const { settings, ...changes } = variables.changes || variables
   Object.assign(seed.me, changes)
-  if (changes.settings) {
-    seed.me.settings = { ...seed.me.settings, ...changes.settings }
+  // Merge rather than replace — changes.settings only holds the keys being changed
+  if (settings) {
+    seed.me.settings = { ...seed.me.settings, ...settings }
   }
   return presentMe(seed)
 }
@@ -906,5 +1092,301 @@ function markAllActivitiesRead (seed) {
     notification.activity.unread = false
   }
   seed.me.newNotificationCount = 0
+  return { success: true }
+}
+
+// Tasks. A task's place on a board lives on the post (`taskPlacements`, one per group the
+// task is in); a board is read by collecting each column's tasks in position order.
+
+function taskStatusesFor (seed, groupId) {
+  if (!seed.taskStatuses) seed.taskStatuses = {}
+  if (!seed.taskStatuses[groupId]) seed.taskStatuses[groupId] = buildDefaultTaskStatuses(groupId)
+  return seed.taskStatuses[groupId]
+}
+
+/** The column with this id and the board it is on: { status, groupId, statuses }, or null. */
+function findTaskStatus (seed, id) {
+  for (const [groupId, statuses] of Object.entries(seed.taskStatuses || {})) {
+    const status = statuses.find(s => String(s.id) === String(id))
+    if (status) return { status, groupId, statuses }
+  }
+  return null
+}
+
+function findTask (seed, postId) {
+  const post = findPost(seed, postId)
+  if (!post || post.type !== 'task') throw new Error('Task not found')
+  return post
+}
+
+function placementIn (post, groupId) {
+  return (post.taskPlacements || []).find(p => String(p.groupId) === String(groupId)) || null
+}
+
+/** The tasks in a column, top first. */
+function tasksInStatus (seed, groupId, statusId) {
+  return Object.values(seed.posts.byId)
+    .filter(post => post.type === 'task' && String(placementIn(post, groupId)?.taskStatusId) === String(statusId))
+    .sort((a, b) => placementIn(a, groupId).position - placementIn(b, groupId).position)
+}
+
+/** Whether a post passes the due date filter (hasDueDate true: has one, false: has none), as on the server. */
+function matchesDueDate (post, hasDueDate) {
+  if (hasDueDate === true) return !!post.endTime
+  if (hasDueDate === false) return !post.endTime
+  return true
+}
+
+/** Whether a task's title, details or creator's name contain the board's search, as on the server. */
+function matchesTaskSearch (post, search) {
+  const term = (search || '').trim().toLowerCase()
+  if (!term) return true
+  return [post.title, post.details, post.creator?.name].some(text => (text || '').toLowerCase().includes(term))
+}
+
+function isAssignedTo (post, personId) {
+  return (post.members?.items || []).some(person => String(person.id) === String(personId))
+}
+
+function presentAssignee (person) {
+  return { id: person.id, name: person.name, avatarUrl: person.avatarUrl }
+}
+
+function presentTaskStatus (status) {
+  return { id: status.id, name: status.name, category: status.category, order: status.order }
+}
+
+function presentBoardCard (post) {
+  return {
+    id: post.id,
+    title: post.title,
+    endTime: post.endTime || null,
+    fulfilledAt: post.fulfilledAt || null,
+    commentsTotal: post.commentsTotal || 0,
+    creator: post.creator ? { id: post.creator.id } : null,
+    members: post.members || { items: [], total: 0, hasMore: false }
+  }
+}
+
+/** A task's status as the moveTask mutation returns it. */
+function presentTaskState (post) {
+  return {
+    id: post.id,
+    fulfilledAt: post.fulfilledAt || null,
+    taskPlacements: post.taskPlacements || []
+  }
+}
+
+/** A group's board columns; with `withTasks`, each column also carries its cards. */
+function presentTaskBoard (seed, variables, { withTasks } = {}) {
+  const group = findGroup(seed, variables)
+  if (!group) return null
+  const taskStatuses = taskStatusesFor(seed, group.id).map(status => {
+    if (!withTasks) return presentTaskStatus(status)
+    let tasks = tasksInStatus(seed, group.id, status.id).filter(post => matchesTaskSearch(post, variables.search) && matchesDueDate(post, variables.hasDueDate))
+    if (variables.assigneeId) tasks = tasks.filter(post => isAssignedTo(post, variables.assigneeId))
+    return {
+      ...presentTaskStatus(status),
+      tasksTotal: tasks.length,
+      tasks: tasks.slice(0, variables.first || tasks.length).map(presentBoardCard)
+    }
+  })
+  return { id: group.id, taskStatuses }
+}
+
+/** One column's next page of cards ("Load more"): `first` cards after the first `offset`. */
+function presentTaskColumnPage (seed, variables) {
+  const group = findGroup(seed, variables)
+  if (!group) return null
+  const status = taskStatusesFor(seed, group.id).find(s => String(s.id) === String(variables.taskStatusId))
+  if (!status) return { id: group.id, taskStatus: null }
+  let tasks = tasksInStatus(seed, group.id, status.id).filter(post => matchesTaskSearch(post, variables.search) && matchesDueDate(post, variables.hasDueDate))
+  if (variables.assigneeId) tasks = tasks.filter(post => isAssignedTo(post, variables.assigneeId))
+  const offset = variables.offset || 0
+  return {
+    id: group.id,
+    taskStatus: {
+      id: status.id,
+      tasksTotal: tasks.length,
+      tasks: tasks.slice(offset, offset + (variables.first || tasks.length)).map(presentBoardCard)
+    }
+  }
+}
+
+function presentTaskEvents (seed, variables) {
+  const group = findGroup(seed, variables)
+  if (!group) return null
+  const since = Date.now() - (variables.sinceDaysAgo || 1) * 86400000
+  const taskEvents = (seed.taskEvents || [])
+    .filter(event => String(event.groupId) === String(group.id) && Date.parse(event.createdAt) >= since)
+    .map(({ groupId, ...event }) => event)
+  return { id: group.id, taskEvents }
+}
+
+function recordTaskEvent (seed, type, post, groupId, meta = {}) {
+  if (!seed.taskEvents) seed.taskEvents = []
+  const me = seed.peopleById[seed.ids.me]
+  seed.taskEvents.push({
+    id: sid('task-event', String(Date.now() * 1000 + seed.taskEvents.length)),
+    groupId,
+    type,
+    createdAt: new Date().toISOString(),
+    meta,
+    actor: presentAssignee(me),
+    post: { id: post.id, title: post.title }
+  })
+}
+
+/** A task is done (fulfilledAt set) when the column it is in is a 'done' column. */
+function setTaskDone (post, category) {
+  if (category === 'done') {
+    if (!post.fulfilledAt) post.fulfilledAt = new Date().toISOString()
+  } else {
+    post.fulfilledAt = null
+  }
+}
+
+/**
+ * Puts a task at `index` of a column (counted among the column's other tasks; no index
+ * means the bottom) and renumbers the column so positions stay in order.
+ */
+function placeTask (seed, post, groupId, status, index) {
+  const column = tasksInStatus(seed, groupId, status.id).filter(other => other !== post)
+  const at = index == null ? column.length : Math.max(0, Math.min(index, column.length))
+  let placement = placementIn(post, groupId)
+  if (!placement) {
+    placement = { id: sid('task-placement', String(Date.now() * 1000 + Object.keys(seed.posts.byId).length)), groupId }
+    post.taskPlacements = [...(post.taskPlacements || []), placement]
+  }
+  placement.taskStatusId = status.id
+  placement.statusName = status.name
+  placement.statusCategory = status.category
+  column.splice(at, 0, post)
+  column.forEach((task, i) => { placementIn(task, groupId).position = i + 1 })
+  setTaskDone(post, status.category)
+}
+
+function moveTask (seed, { postId, groupId, taskStatusId, index }) {
+  const post = findTask(seed, postId)
+  const status = taskStatusesFor(seed, groupId).find(s => String(s.id) === String(taskStatusId))
+  if (!status) throw new Error('Column not found')
+  const before = placementIn(post, groupId)
+  const fromStatusId = before?.taskStatusId
+  const wasDone = !!post.fulfilledAt
+  placeTask(seed, post, groupId, status, index)
+  post.updatedAt = new Date().toISOString()
+  if (String(fromStatusId) !== String(status.id)) {
+    const isDone = status.category === 'done'
+    if (isDone && !wasDone) recordTaskEvent(seed, 'completed', post, groupId)
+    else if (!isDone && wasDone) recordTaskEvent(seed, 'reopened', post, groupId)
+    recordTaskEvent(seed, 'moved', post, groupId, { toStatusName: status.name, toCategory: status.category })
+  }
+  return presentTaskState(post)
+}
+
+/**
+ * The post's fulfil switch on a task, as on the server: on each of its boards a completed task
+ * goes to the top of the first done column, a reopened one to the bottom of the first column
+ * that isn't done.
+ */
+function setTaskDoneOnBoards (seed, post, done) {
+  if (!!post.fulfilledAt === done) return
+  for (const placement of [...(post.taskPlacements || [])]) {
+    const statuses = taskStatusesFor(seed, placement.groupId)
+    const target = statuses.find(s => (s.category === 'done') === done)
+    if (!target) continue
+    placeTask(seed, post, placement.groupId, target, done ? 0 : null)
+    recordTaskEvent(seed, done ? 'completed' : 'reopened', post, placement.groupId)
+  }
+  setTaskDone(post, done ? 'done' : 'todo')
+  post.updatedAt = new Date().toISOString()
+}
+
+function assignTask (seed, { postId, userId }) {
+  const post = findTask(seed, postId)
+  const person = findPerson(seed, userId || seed.ids.me)
+  if (!person) throw new Error('Person not found')
+  if (!isAssignedTo(post, person.id)) {
+    const items = [...(post.members?.items || []), presentAssignee(person)]
+    post.members = { items, total: items.length, hasMore: false }
+    for (const placement of post.taskPlacements || []) {
+      recordTaskEvent(seed, 'assigned', post, placement.groupId, { userId: person.id, userName: person.name })
+    }
+  }
+  return presentPost(seed, post)
+}
+
+function unassignTask (seed, { postId, userId }) {
+  const post = findTask(seed, postId)
+  const personId = userId || seed.ids.me
+  if (isAssignedTo(post, personId)) {
+    const items = post.members.items.filter(person => String(person.id) !== String(personId))
+    post.members = { items, total: items.length, hasMore: false }
+    for (const placement of post.taskPlacements || []) {
+      recordTaskEvent(seed, 'unassigned', post, placement.groupId, { userId: personId })
+    }
+  }
+  return presentPost(seed, post)
+}
+
+const TASK_CATEGORIES = ['todo', 'active', 'done']
+
+function createTaskStatus (seed, { groupId, name, category }) {
+  const group = findGroup(seed, { id: groupId })
+  if (!groupId || !group) throw new Error('Group not found')
+  if (category && !TASK_CATEGORIES.includes(category)) throw new Error('Not a valid column category')
+  const statuses = taskStatusesFor(seed, group.id)
+  const status = {
+    id: sid('task-status', String(Date.now() * 1000 + statuses.length)),
+    name: String(name || '').trim() || 'New column',
+    category: category || 'active',
+    order: statuses.length
+  }
+  statuses.push(status)
+  return presentTaskStatus(status)
+}
+
+/** A board must keep at least one 'done' column, or nothing on it could be completed. */
+function isOnlyDoneColumn (status, statuses) {
+  return status.category === 'done' && statuses.filter(s => s.category === 'done').length === 1
+}
+
+function updateTaskStatus (seed, { id, name, category, order }) {
+  const found = findTaskStatus(seed, id)
+  if (!found) throw new Error('Column not found')
+  const { status, groupId, statuses } = found
+  if (name != null && String(name).trim()) status.name = String(name).trim()
+  if (category != null && category !== status.category) {
+    if (!TASK_CATEGORIES.includes(category)) throw new Error('Not a valid column category')
+    if (isOnlyDoneColumn(status, statuses)) throw new Error('A board needs at least one done column')
+    status.category = category
+  }
+  if (order != null) {
+    const at = Math.max(0, Math.min(order, statuses.length - 1))
+    statuses.splice(statuses.indexOf(status), 1)
+    statuses.splice(at, 0, status)
+    statuses.forEach((s, i) => { s.order = i })
+  }
+  // Tasks in the column carry its name and category
+  for (const post of tasksInStatus(seed, groupId, status.id)) {
+    const placement = placementIn(post, groupId)
+    placement.statusName = status.name
+    placement.statusCategory = status.category
+    setTaskDone(post, status.category)
+  }
+  return presentTaskStatus(status)
+}
+
+/** Deletes a column; its tasks move to the bottom of the board's first remaining column. */
+function deleteTaskStatus (seed, { id }) {
+  const found = findTaskStatus(seed, id)
+  if (!found) throw new Error('Column not found')
+  const { status, groupId, statuses } = found
+  if (statuses.length <= 1) throw new Error('A board needs at least one column')
+  if (isOnlyDoneColumn(status, statuses)) throw new Error('A board needs at least one done column')
+  const orphans = tasksInStatus(seed, groupId, status.id)
+  statuses.splice(statuses.indexOf(status), 1)
+  statuses.forEach((s, i) => { s.order = i })
+  for (const post of orphans) placeTask(seed, post, groupId, statuses[0])
   return { success: true }
 }

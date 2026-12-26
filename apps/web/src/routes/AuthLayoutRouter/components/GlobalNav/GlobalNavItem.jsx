@@ -14,7 +14,7 @@ import { useNavigate } from 'react-router-dom'
 import useRouteParams from 'hooks/useRouteParams'
 import { DEFAULT_AVATAR } from 'store/models/Group'
 import { cn } from 'util/index'
-import { baseUrl, myHomeLandingUrl, isMyHomeContext } from '@hylo/navigation'
+import { baseUrl, myHomeLandingUrl, isMyHomeContext, localSpaceSlug } from '@hylo/navigation'
 
 /**
  * Enter and Space activate like a button. Going through click() also reaches
@@ -37,6 +37,9 @@ function activateOnKey (event) {
  * @param {boolean} showTooltip - Whether parent is triggering tooltip cascade
  * @param {number} index - Position in nav list for staggered animations
  * @param {Array} childGroups - Subgroups; when present the item shows a stack of avatars and opens a dropdown on click
+ * @param {ReactNode} cornerBadge - Small tile drawn over the avatar's bottom-right corner (a pinned space's icon over its parent group's avatar)
+ * @param {boolean} selectionHeldBySpace - This group's pinned space is open, so the space item shows as selected instead
+ * @param {string} avatarName - Name whose initials stand in for a default avatar; defaults to the tooltip
  * @param {boolean} isPinned - Rendered inside a sortable wrapper, which is then the keyboard stop instead of the tile
  */
 export default function GlobalNavItem ({
@@ -52,8 +55,15 @@ export default function GlobalNavItem ({
   showTooltip: parentShowTooltip,
   index = 0,
   isPinned = false,
+  navItemType,
+  parentSlug,
+  slug,
   childGroups = [],
-  dataTour
+  cornerBadge,
+  avatarName,
+  selectionHeldBySpace = false,
+  dataTour,
+  dataTestId
 }) {
   const navigate = useNavigate()
   const routeParams = useRouteParams()
@@ -61,12 +71,15 @@ export default function GlobalNavItem ({
   // Items without a destination (Activity) sit inside their own trigger button
   const focusable = (Boolean(url) || hasChildren) && !isPinned
   // A stack is selected when its parent group is active OR when one of its stacked subgroups is the active group.
-  const selected = url === myHomeLandingUrl()
+  const selected = !selectionHeldBySpace && (url === myHomeLandingUrl()
     ? isMyHomeContext(routeParams.context)
-    : (
-        baseUrl({ context: routeParams.context, groupSlug: routeParams.groupSlug }) === url ||
-        (hasChildren && childGroups.some(child => child.slug === routeParams.groupSlug))
-      )
+    : navItemType === 'space'
+      ? routeParams.groupSlug === parentSlug &&
+        routeParams.spaceSlug === localSpaceSlug(parentSlug, slug)
+      : (
+          baseUrl({ context: routeParams.context, groupSlug: routeParams.groupSlug }) === url ||
+          (hasChildren && childGroups.some(child => child.slug === routeParams.groupSlug))
+        ))
   const [isHovered, setIsHovered] = useState(false)
   const [open, setOpen] = useState(false)
   const [popoverOpen, setPopoverOpen] = useState(false)
@@ -271,6 +284,7 @@ export default function GlobalNavItem ({
       role={focusable ? 'button' : undefined}
       tabIndex={focusable ? 0 : undefined}
       aria-label={focusable ? tooltip : undefined}
+      data-testid={dataTestId}
       data-tour={dataTour}
     >
       {hasChildren
@@ -308,11 +322,16 @@ export default function GlobalNavItem ({
               />
             )}
             {children}
-            {isDefaultAvatar && <span className='GlobalNavItemDefaultAvatarText relative z-10 text-center text-white text-2xl drop-shadow-md'>{tooltip?.split(' ').slice(0, 2).map(word => word[0]?.toUpperCase()).join('')}</span>}
+            {isDefaultAvatar && <span className='GlobalNavItemDefaultAvatarText relative z-10 text-center text-white text-2xl drop-shadow-md'>{(avatarName || tooltip)?.split(' ').slice(0, 2).map(word => word[0]?.toUpperCase()).join('')}</span>}
           </>
           )}
       {badgeCount > 0 && <Badge number={badgeCount} className='absolute -top-3 -left-3' expanded />}
       {badgeCount === '-' && <Badge number='-' className='absolute -top-3 -left-3 scale-[70%]' expanded />}
+      {cornerBadge && !hasChildren && (
+        <div className='absolute -bottom-1.5 -right-1.5 z-20 pointer-events-none'>
+          {cornerBadge}
+        </div>
+      )}
     </div>
   )
 

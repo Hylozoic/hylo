@@ -42,7 +42,7 @@ const COMMON_VIEW_TYPES = [
   'requests-and-offers',
   'resources',
   'proposals',
-  'projects'
+  'tasks'
 ]
 
 /** User-created view types. Always offered; can add more than one of each. */
@@ -118,9 +118,11 @@ export default function AddGroupViewDialog ({ group, groupViews, acceptedPostTyp
     return SINGLETON_VIEW_TYPES.has(type) && typesInMenu.has(type)
   }, [typesInMenu])
 
+  // Tasks (the kanban board) is offered even where the group doesn't take tasks yet: adding
+  // the view makes it accept them (createGroupView on the server, CREATE_GROUP_VIEW here)
   const commonViewTypes = useMemo(
     () => COMMON_VIEW_TYPES.filter(type => (
-      viewAcceptedByPostTypes(type, acceptedPostTypes) && !isTypeInMenu(type)
+      (type === 'tasks' || viewAcceptedByPostTypes(type, acceptedPostTypes)) && !isTypeInMenu(type)
     )),
     [acceptedPostTypes, isTypeInMenu]
   )
@@ -316,7 +318,7 @@ export default function AddGroupViewDialog ({ group, groupViews, acceptedPostTyp
           />
           <GroupViewIcon view={presentedView} className='w-4 h-4 shrink-0 text-foreground/70' />
           <span className='flex-1 text-base text-foreground truncate'>{label}</span>
-          <span className='text-xs text-foreground/50 shrink-0 max-w-[40%] text-right truncate'>
+          <span className='text-xs text-foreground-muted shrink-0 max-w-[40%] text-right truncate'>
             {descriptionForViewType(type, t)}
           </span>
         </button>
@@ -417,7 +419,7 @@ export default function AddGroupViewDialog ({ group, groupViews, acceptedPostTyp
           <div className='flex flex-col gap-1 overflow-y-auto flex-1 min-h-0'>
             {commonViewTypes.length > 0 && (
               <section>
-                <h3 className='text-xs font-semibold uppercase tracking-wide text-foreground/50 px-2 py-1.5'>
+                <h3 className='text-xs font-semibold uppercase tracking-wide text-foreground-muted px-2 py-1.5'>
                   {t('Common Views')}
                 </h3>
                 {commonViewTypes.map(type => renderTypeRow(type))}
@@ -426,7 +428,7 @@ export default function AddGroupViewDialog ({ group, groupViews, acceptedPostTyp
             {customViewTypes.length > 0 && (
               <section>
                 <h3 className={cn(
-                  'text-xs font-semibold uppercase tracking-wide text-foreground/50 px-2 py-1.5',
+                  'text-xs font-semibold uppercase tracking-wide text-foreground-muted px-2 py-1.5',
                   commonViewTypes.length > 0 && 'mt-2'
                 )}
                 >

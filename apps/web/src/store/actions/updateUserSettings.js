@@ -13,14 +13,17 @@ export default function updateUserSettings (changes) {
             email
             emailValidated
             hasRegistered
+            isProfilePublic
             name
             rsvpCalendarUrl
             settings {
               alreadySeenTour
               toursSeen
+              hideRsvpCalendarPrompt
               colorScheme
               dmNotifications
               commentNotifications
+              unifiedEmailDigest
               globalNavStyle
               groupNavStyle
               rsvpCalendarSub

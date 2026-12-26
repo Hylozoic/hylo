@@ -28,11 +28,17 @@ export default function fetchGroupSpaces (groupId) {
               description
               purpose
               location
+              geoShape
               locationObject {
                 id
                 fullText
+                center {
+                  lat
+                  lng
+                }
               }
               acceptedPostTypes
+              chatConverted
               visibility
               accessibility
               requiredRoles
@@ -62,11 +68,13 @@ export default function fetchGroupSpaces (groupId) {
                   name
                   order
                   icon
+                  link
+                  pageContent
+                  topics
                   settings
                   newPostCount
                   lastReadPostId
                   pinnedPostIds
-                  pageContent
                   viewPost {
                     id
                     type

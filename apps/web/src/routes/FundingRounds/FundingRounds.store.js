@@ -1,3 +1,4 @@
+import { RECEIVE_FUNDING_ROUND_VOTES } from 'components/SocketListener/SocketListener.store'
 import { CREATE_POST } from 'store/constants'
 import CommentFieldsFragment from '@graphql/fragments/CommentFieldsFragment'
 import { syncFundingRoundEmbeddedData } from 'store/util/groupViewsOrder'
@@ -23,6 +24,11 @@ export const UPDATE_FUNDING_ROUND_PENDING = `${MODULE_NAME}/UPDATE_FUNDING_ROUND
 const PostFieldsFragment = `
   id
   budget
+  commenters(first: 3) {
+    id
+    name
+    avatarUrl
+  }
   commentersTotal
   commentsTotal
   createdAt
@@ -144,6 +150,7 @@ export function fetchFundingRound (id) {
           numSubmissions
           phase
           requireBudget
+          showRealtimeSubmissions
           showRealtimeVotes
           submissionDescriptor
           submissionDescriptorPlural
@@ -280,6 +287,7 @@ export function createFundingRound (data) {
           numParticipants,
           numSubmissions,
           requireBudget,
+          showRealtimeSubmissions,
           showRealtimeVotes,
           submissionDescriptor,
           submissionDescriptorPlural,
@@ -474,7 +482,7 @@ export function doPhaseTransition (id) {
   }
 }
 
-export function allocateTokensToSubmission (postId, tokens, fundingRoundId) {
+export function allocateTokensToSubmission (postId, tokens, fundingRoundId, previousTokens = 0) {
   return {
     type: ALLOCATE_TOKENS_TO_SUBMISSION,
     graphql: {
@@ -492,20 +500,36 @@ export function allocateTokensToSubmission (postId, tokens, fundingRoundId) {
         tokens
       }
     },
+    // Not meta.optimistic: that rollback restores the whole store, wiping other votes made meanwhile.
+    // A failure is undone for this submission only (undoFailedVote in the orm reducer).
     meta: {
       postId,
       tokens,
       fundingRoundId,
-      optimistic: true
+      previousTokens
     }
   }
+}
+
+/** Put back one submission's vote, total and the voter's balance after the server rejected it. */
+export function undoFailedVote ({ Post, FundingRound }, meta) {
+  const post = Post.safeGet({ id: meta?.postId }) || Post.safeGet({ id: String(meta?.postId) })
+  if (!post) return
+  const previousTokens = meta.previousTokens || 0
+  const delta = meta.tokens - previousTokens
+  const round = FundingRound.safeGet({ id: meta.fundingRoundId }) || FundingRound.safeGet({ id: String(meta.fundingRoundId) })
+  if (round) round.update({ tokensRemaining: (round.tokensRemaining || 0) + delta })
+  post.update({
+    tokensAllocated: previousTokens,
+    totalTokensAllocated: Math.max(0, (post.totalTokensAllocated || 0) - delta)
+  })
 }
 
 export function ormSessionReducer (
   session,
   { type, meta, payload }
 ) {
-  const { Post, FundingRound, Role } = session
+  const { Post, FundingRound, Group, Role } = session
 
   switch (type) {
     case CREATE_POST: {
@@ -547,6 +571,32 @@ export function ormSessionReducer (
       return round
     }
 
+    case CREATE_FUNDING_ROUND: {
+      const created = payload?.data?.createFundingRound
+      if (!created?.id) break
+      const group = created.group?.id && Group.withId(created.group.id)
+      if (group) {
+        group.update({
+          fundingRound: {
+            ...(group.fundingRound || {}),
+            id: created.id,
+            submissionDescriptor: created.submissionDescriptor,
+            submissionDescriptorPlural: created.submissionDescriptorPlural,
+            tokenType: created.tokenType,
+            votingMethod: created.votingMethod,
+            totalTokens: created.totalTokens
+          }
+        })
+      }
+      syncFundingRoundEmbeddedData(session, created.id, {
+        submissionDescriptor: created.submissionDescriptor,
+        submissionDescriptorPlural: created.submissionDescriptorPlural,
+        tokenType: created.tokenType,
+        votingMethod: created.votingMethod
+      })
+      break
+    }
+
     case UPDATE_FUNDING_ROUND_PENDING: {
       const round = FundingRound.safeGet({ id: meta.id })
       if (!round) return
@@ -584,17 +634,42 @@ export function ormSessionReducer (
       return round
     }
 
+    case RECEIVE_FUNDING_ROUND_VOTES: {
+      const { posts, totalTokensAllocated, fundingRoundId, voterUserId } = payload || {}
+      // The card shows (total - my saved vote) + the number in the box. The live total already
+      // includes my new vote, so my saved vote has to move with it or the box is counted twice.
+      const isMyVote = voterUserId != null && String(voterUserId) === String(meta?.currentUserId)
+      ;(posts || []).forEach(({ id, totalTokensAllocated: total, tokensAllocated }) => {
+        const post = Post.safeGet({ id }) || Post.safeGet({ id: String(id) })
+        if (!post) return
+        const update = { totalTokensAllocated: total }
+        if (isMyVote && tokensAllocated != null) update.tokensAllocated = tokensAllocated
+        post.update(update)
+      })
+      const round = FundingRound.safeGet({ id: fundingRoundId }) || FundingRound.safeGet({ id: String(fundingRoundId) })
+      if (round && totalTokensAllocated != null) round.update({ totalTokensAllocated })
+      return
+    }
+
     case ALLOCATE_TOKENS_TO_SUBMISSION_PENDING: {
-      const post = Post.safeGet({ id: meta.postId })
+      const post = Post.safeGet({ id: meta.postId }) || Post.safeGet({ id: String(meta.postId) })
       if (!post) return
-      const round = FundingRound.safeGet({ id: meta.fundingRoundId })
-      if (!round) return
-      // Add back the old allocation, then subtract the new allocation
       const oldAllocation = post.tokensAllocated || 0
-      const newTokensRemaining = round.tokensRemaining + oldAllocation - meta.tokens
       const newTotalAllocated = (post.totalTokensAllocated || 0) - oldAllocation + meta.tokens
-      round.update({ tokensRemaining: newTokensRemaining })
+      const round = FundingRound.safeGet({ id: meta.fundingRoundId }) || FundingRound.safeGet({ id: String(meta.fundingRoundId) })
+      if (round) round.update({ tokensRemaining: (round.tokensRemaining || 0) + oldAllocation - meta.tokens })
       return post.update({ tokensAllocated: meta.tokens, totalTokensAllocated: newTotalAllocated })
+    }
+
+    case ALLOCATE_TOKENS_TO_SUBMISSION: {
+      const post = Post.safeGet({ id: meta.postId }) || Post.safeGet({ id: String(meta.postId) })
+      if (!post) return
+      const saved = payload?.data?.allocateTokensToSubmission
+      if (!saved) return
+      return post.update({
+        tokensAllocated: saved.tokensAllocated ?? meta.tokens,
+        ...(saved.totalTokensAllocated != null ? { totalTokensAllocated: saved.totalTokensAllocated } : {})
+      })
     }
 
     case DELETE_FUNDING_ROUND_PENDING: {

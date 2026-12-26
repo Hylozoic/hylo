@@ -6,6 +6,205 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+- Profile taglines can be up to 120 characters, and skills and interests up to 60. The API now enforces the tagline limit, and both limits are shared with the web app through `@hylo/shared`.
+- Password reset, verification, purchase, renewal and refund emails are no longer marked as bulk mail, so they are less likely to land in spam or Promotions.
+- RSVP, export and comment digest emails use the reader's language.
+- "Introduce yourself" in the join-approved email opens the post composer.
+
+### Fixed
+- Reactions with flags and a few other emoji are saved instead of failing, and some emoji no longer get the wrong label
+- Submitting the same proposal vote twice keeps one vote and no longer returns a database error
+- The check for whether a URL is taken accepts long space URLs, which include the parent group's URL
+- Loading a group's posts without a logged-in user returns only that group's own public posts instead of failing
+- Looking up a post or person with a malformed id returns nothing instead of a database error
+- Emails and push notifications that fail to send are retried instead of being marked as sent
+- One failed recipient no longer stops a comment, message or group digest run, or makes comment and message digests go out twice
+- Subscription and payment links in payment emails go to My Transactions instead of a page that doesn't exist
+- Full refunds made in the Stripe dashboard for one-time purchases now update the purchase in Hylo and email the buyer
+- The email for refunds made with Hylo's own Refund button is now sent
+- Keep underlined text when posts, comments and pages are shown
+
+## [7.2.0] - 2026-12-22 - Tasks
+
+### Added
+- **Tasks**: A new post type, with a kanban board for each group or space that accepts it. A new board starts with To do, In progress, and Complete columns/task statuses. A task posted to several groups has one place per board. Completing a task sets the posts to fulfilled and completes it on every board. To Do versus In Progress is only which column it is in on that board. Notifications are sent when someone is assigned to a task, its status changes, or a task you are on is due tomorrow or today. Tasks are not included in All Activity itself but show in a Task Activity summary card.
+- GraphQL to manage columns, move and assign tasks, choose the starting column on each board (`taskPlacements`), filter by whether a task has a due date, search a board, page a long column, and undo your own completion or reopening. Undo puts the task back in its earlier column and place on every board, including boards of groups you are not in.
+- Adding a Tasks view makes that group accept task posts. A new "project" space template starts with tasks on and opens on its Tasks board. Taking a task in a project space joins the space.
+- Added a self-serve developer portal for personal API keys and Sign in with Hylo setup. People can create their own API keys and OAuth apps from /developer. Keys act as the user who created them, and the old client-credentials super path is removed.
+
+### Changed
+- New groups and space can no longer add the project post type. Existing groups and spaces that accept project posts can still use them. Existing project posts can still be read and edited, and their creator can convert one into a project space. Converted projects appear under a Projects heading in the group menu.
+- Projects views are removed from groups and spaces that have no active project posts, except where that view is the home view, and project posts are turned off for those groups. Removed rows are kept in `group_views_removed_projects`.
+- A post stays public only when at least one of its groups is in the Commons (a space counts when its parent group is) and none of its groups is hidden or a space of a hidden group. `@hylo/shared` has the same rule for the web editor.
+- The calendar window includes a post that has only a start or only an end, such as a task with a due date, when that time falls inside the window.
+
+### Fixed
+- Funding round phase changes each run in their own transaction and re-check the phase under a lock, so one failing round no longer blocks the others. Voting does not open when nobody holds a voter role. A vote in flight can no longer spend the same tokens twice, or land after the voter left, self-voting was turned off, or voting had closed.
+- Fix various funding round issues: Min and max token allocations is back. Joining a group while voting with correct setting gives you votes again. Submissions view uses correct unit term.
+- Two security holes
+
+## [7.1.16] - 2026-12-12
+
+### Changed
+- Support larger and more complex GeoJSON for group boundaries.
+- Security fixes
+
+## [7.1.15] - 2026-12-01
+
+### Added
+- Contribution type site banner type and a Preview button for site banners.
+
+### Changed
+- Update the active user metrics to reflect all people who looked at Hylo at all that day. Import old active data from Mixpanel.
+
+## [7.1.14] - 2026-11-27
+
+### Fixed
+- Logging in on mobile
+- Tell the user when a remote site refuses an upload by URL
+
+## [7.1.13] - 2026-11-25
+
+### Added
+- Replaced the old profile website URL, Facebook, X and LinkedIn links with the ability to add any number of links to your profile. Links from known platforms use the platform's icon.
+- Default to sorting the Group Explorer by new "Recently active"
+
+### Changed
+- Improve detection of auto responder emails. To prevent them appearing as comments on posts.
+- Searches prioritize What I'm learning below current skills and interests
+- Track more details analytics
+
+### Fixed
+- Delete chat activity notices that become empty when a chat is deleted
+- Take a failed chat message out of the stream's chat activity notice
+- The unfollow link in post emails actually now unfollows the post
+- Fixed the manage notifications page linked to from email footers
+- Keep project members in the project when they unfollow it
+
+## [7.1.12] - 2026-11-11
+
+### Changed
+- Improved link previews for public Hylo groups when shared on social media, and within Hylo
+- Send the welcome email in the recipient's language
+- Clean up the management menu, and use our standard menu system for it
+
+### Fixed
+- Converting a child group to a space when it had an old deactivated parent
+- Get chat digest sending again we hope
+
+## [7.1.11] - 2026-11-09
+
+### Added
+- As a group admin or moderator you can make a post editable by other admins or moderators of the group.
+- The ability to follow or unfollow a post directly from the post three dot menu
+- Platform health metrics, only visible to super admins for now
+- When RSVPing to an event, you can now add it to your calendar instantly
+
+### Changed
+- Put an event's video link in standard ICS conference fields so it shows correctly in calendar apps.
+
+### Fixed
+- Skip people/group name search when the term has no usable words
+
+## [7.1.10] - 2026-11-04
+
+### Added
+- Administrators can convert a chat room (a chat-only space) into a discussion post. Each chat message becomes a comment, with attachments, reactions and replies kept. The discussion is dated today; comments keep the original message times. Other posts are left in place. The chat room is removed, so it no longer blocks turning its parent group into a space. No notifications are sent.
+- System for generating demo groups. Generation happens locally and creates .json files which can then be used to create the group in local database, staging or prod
+-  Profile hover card on person avatars
+
+## [7.1.9] - 2026-10-28
+
+### Added
+- New group setting to allow any member of a group to invite others to join the group, instead of just stewards being able to invite. This means that any member can see the Invite form and invite by link, email or direct Hylo notification.
+- In-app system for managing requets for a Group to be visible in the Hylo Commons group explorer. Replaces a google form and manual system.
+
+### Changed
+- Many changes to how group join links work. They are now called Invite Links and you can have multiple of them. You can also name them and specify that certain ones assign a role to people who join through it. Groups that are restricted and Protected or Hidden also have View Links that allow someone to see the group and request to join, as opposed to an invite link that gives direct access.
+
+### Fixed
+- Ensure post filters work in all views
+
+## [7.1.8] - 2026-10-27
+
+### Added
+- Ability to pin spaces to global navigation. This is accomplished from the About page of the space
+
+### Changed
+- Verify a new account email before it replaces the old one
+- Don't send new group email to hylo team for new spaces
+
+### Fixed
+- Display of posts in collections
+- Removing responsibilities from custom roles
+
+## [7.1.7] - 2026-10-20
+
+### Added
+- Can add geo boundaries to spaces. Edit geo boundaries in space and group creation and settings.
+
+### Changed
+- People who leave a group they paid for access to can rejoin without paying again
+
+### Fixed
+- Fix bug where all searches leaked outside of current group
+
+## [7.1.6] - 2026-10-15
+
+### Added
+- Search will now surface groups that match the search terms alongside posts, comments and people.
+- Filter to calendar view mode to only show events you RSVPed to, or not.
+- Public Profiles: you can turn this on in your profile settings. When set, the user's profile will be visible to everyone on the internet, not just people who are members of Hylo.
+
+### Changed
+- New post emails in spaces show group name > space name instead of just space name in email subject
+- Fix crash in sentry when backend server is timing out
+
+### Fixed
+- Fix home route for groups when set to a post or member view
+
+## [7.1.5] - 2026-10-08
+
+### Added
+- Allow for a user to make their profile public in their profile settings. When set, the user's profile will be visible to everyone on the internet, not just people who are members of Hylo.
+
+### Fixed
+- Post notifications display the post correctly when the group's home view is a page view or welcome page. Open a post in a modal over the home view when that view is a stream, chat or map. When home view is a page, welcome, or other static view then open posts in a standalone post URL.
+
+## [7.1.4] - 2026-10-07
+
+### Added
+- Add 'silent' parameter to createPost to enable stewards to create posts without sending notifications. Only used for importing a lot of posts via zapier for now.
+
+### Changed
+- Flatten imageUrls on postinput to support nested array formats coming from zapier
+- Performance improvements:
+- Don't wait on db update of user.last_active_at on every query. Only update database every 5 minutes. Don't await on the query.
+- Improve compression of data sent by the server to the browser. Use brotli instead of gzip when the client accepts it
+- Add some additional database indexes for common reads
+
+### Fixed
+- Ensure that when someone leaves a group, the roles associated with their membership are deleted. So if they rejoin, they dont have those roles already. Also fixes a bug where deactivated stewards were getting join notifications.
+
+
+## [7.1.2] - 2026-10-01
+
+### Added
+- Add option to show all submissions to members during the submissions phase in funding round settings
+
+### Changed
+- In daily digest dont show X comments in post rows for new posts that day. Also dont show comments from blocked users or comments on posts from blocked users
+
+## [7.1.1] - 2026-09-29
+
+### Added
+- Add option for unified email digests. When turned on in the user settings, all email digests will be sent as a single email instead of separate emails for each group. Daily digests will be sent together as will weekly digests.
+
+### Fixed
+- When auto adding people to a space give them same notification settings as they have in parent group
+- Crash when using older Hylo app
+
 ## [7.1.0] - 2026-09-25
 
 ### Changed

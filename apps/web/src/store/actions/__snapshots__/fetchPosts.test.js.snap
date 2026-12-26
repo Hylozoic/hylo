@@ -13,6 +13,7 @@ Object {
   $filter: String,
   $first: Int,
   $forCollection: ID,
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $offset: Int,
   $order: String,
@@ -22,7 +23,8 @@ Object {
   $sortBy: String,
   $topic: ID,
   $topics: [ID],
-  $types: [String]
+  $types: [String],
+  $rsvpResponse: String
 ) {
   group(slug: $slug, updateLastViewed: true) {
     id
@@ -41,6 +43,7 @@ posts: viewPosts(
   filter: $filter,
   first: $first,
   forCollection: $forCollection,
+  hasDueDate: $hasDueDate,
   isFulfilled: $isFulfilled,
   offset: $offset,
   order: $order,
@@ -49,6 +52,7 @@ posts: viewPosts(
   search: $search,
   topic: $topic,
   topics: $topics,
+  rsvpResponse: $rsvpResponse,
   types: $types
 ) {
   hasMore
@@ -57,6 +61,7 @@ posts: viewPosts(
     
   id
   announcement
+  canEdit
   clickthrough
   commentersTotal
   commentsTotal
@@ -86,6 +91,15 @@ posts: viewPosts(
     }
   }
   fulfilledAt
+  taskPlacements {
+    id
+    groupId
+    taskStatusId
+    statusName
+    statusCategory
+    position
+  }
+  groupAdminsCanEdit
   isAnonymousVote
   isPublic
   linkPreviewFeatured
@@ -117,6 +131,7 @@ posts: viewPosts(
   proposalStatus
   quorum
   savedAt
+  isFollowing
   startTime
   timezone
   title
@@ -231,10 +246,12 @@ posts: viewPosts(
       "filter": "offer",
       "first": 20,
       "forCollection": undefined,
+      "hasDueDate": undefined,
       "interactedWithBy": undefined,
       "mentionsOf": undefined,
       "offset": 20,
       "order": undefined,
+      "rsvpResponse": undefined,
       "savedBy": undefined,
       "search": "gardening",
       "slug": undefined,
@@ -249,6 +266,7 @@ posts: viewPosts(
     "extractQueryResults": Object {
       "getItems": [Function],
       "getRouteParams": [Function],
+      "replace": false,
     },
     "groupId": undefined,
     "slug": undefined,
@@ -275,6 +293,7 @@ Object {
   $forCollection: ID,
   $groupSlugs: [String],
   $interactedWithBy: [ID],
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $mentionsOf: [ID],
   $offset: Int,
@@ -284,7 +303,8 @@ Object {
   $sortBy: String,
   $topic: ID,
   $topics: [ID],
-  $types: [String]
+  $types: [String],
+  $rsvpResponse: String
 ) {
   
 posts(
@@ -300,6 +320,7 @@ posts(
   first: $first,
   forCollection: $forCollection,
   groupSlugs: $groupSlugs,
+  hasDueDate: $hasDueDate,
   interactedWithBy: $interactedWithBy,
   mentionsOf: $mentionsOf,
   isFulfilled: $isFulfilled,
@@ -311,6 +332,7 @@ posts(
   search: $search,
   topic: $topic,
   topics: $topics,
+  rsvpResponse: $rsvpResponse,
   types: $types
 ) {
   hasMore
@@ -319,6 +341,7 @@ posts(
     
   id
   announcement
+  canEdit
   clickthrough
   commentersTotal
   commentsTotal
@@ -348,6 +371,15 @@ posts(
     }
   }
   fulfilledAt
+  taskPlacements {
+    id
+    groupId
+    taskStatusId
+    statusName
+    statusCategory
+    position
+  }
+  groupAdminsCanEdit
   isAnonymousVote
   isPublic
   linkPreviewFeatured
@@ -379,6 +411,7 @@ posts(
   proposalStatus
   quorum
   savedAt
+  isFollowing
   startTime
   timezone
   title
@@ -492,10 +525,12 @@ posts(
       "filter": "request",
       "first": 20,
       "forCollection": undefined,
+      "hasDueDate": undefined,
       "interactedWithBy": undefined,
       "mentionsOf": undefined,
       "offset": 20,
       "order": undefined,
+      "rsvpResponse": undefined,
       "savedBy": undefined,
       "search": "graphic design",
       "slug": undefined,
@@ -510,6 +545,7 @@ posts(
     "extractQueryResults": Object {
       "getItems": [Function],
       "getRouteParams": [Function],
+      "replace": false,
     },
     "groupId": undefined,
     "slug": undefined,

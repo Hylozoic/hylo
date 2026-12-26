@@ -157,7 +157,7 @@ function NewRequests ({ accept, decline, group, joinRequests }) {
 }
 
 function JoinRequest ({ accept, decline, group, request }) {
-  const { createdAt, invitedBy, questionAnswers, user } = request
+  const { createdAt, questionAnswers, user } = request
   const { t } = useTranslation()
   const joinQuestions = group.joinQuestions || []
   const createdAtLabel = createdAt && formatLocalizedDate(createdAt, { style: 'datetime' })
@@ -168,12 +168,12 @@ function JoinRequest ({ accept, decline, group, request }) {
   return (
     <div className='bg-card p-4 rounded-lg space-y-4'>
       <div className='flex items-start gap-4'>
-        <Avatar avatarUrl={user.avatarUrl} url={personUrl(user.id)} className='w-12 h-12 rounded-full' />
+        <Avatar avatarUrl={user.avatarUrl} personId={user.id} url={personUrl(user.id)} className='w-12 h-12 rounded-full' />
         <div className='flex-1 min-w-0'>
           <div className='flex items-start justify-between gap-2'>
             <div className='font-medium text-foreground'>{user.name}</div>
             {createdAtLabel && (
-              <span className='text-xs text-foreground/50 whitespace-nowrap shrink-0'>{createdAtLabel}</span>
+              <span className='text-xs text-foreground-muted whitespace-nowrap shrink-0'>{createdAtLabel}</span>
             )}
           </div>
           {user.skills.items.length > 0
@@ -185,12 +185,6 @@ function JoinRequest ({ accept, decline, group, request }) {
               </div>)
             : (
               <div className='text-sm text-foreground/70'>{user.location}</div>)}
-          {invitedBy && (
-            <div className='flex items-center gap-1.5 mt-1 text-sm text-foreground/70'>
-              <Avatar avatarUrl={invitedBy.avatarUrl} url={personUrl(invitedBy.id)} tiny className='shrink-0' />
-              <span>{t('Invited by {{name}}', { name: invitedBy.name })}</span>
-            </div>
-          )}
         </div>
       </div>
 
@@ -200,7 +194,7 @@ function JoinRequest ({ accept, decline, group, request }) {
             <h3 className='text-foreground font-medium'>{q.text}</h3>
             <p className='text-foreground/70'>
               {get('answer', questionAnswers.find(qa => qa.question.id === q.questionId)) ||
-                <i className='text-foreground/50'>{t('Not answered')}</i>}
+                <i className='text-foreground-muted'>{t('Not answered')}</i>}
             </p>
           </div>
         ))}

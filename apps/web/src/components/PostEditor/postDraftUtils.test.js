@@ -76,8 +76,9 @@ describe('draft attachments', () => {
     expect(payload.fileUrls).toEqual([])
   })
 
-  it('counts attachments alone as draft content', () => {
-    expect(hasPostDraftPayloadContent(buildPostDraftPayload({ imageUrls: ['https://example.com/a.png'] }))).toBe(true)
-    expect(hasPostDraftPayloadContent(buildPostDraftPayload({}))).toBe(false)
+  // The server refuses a post draft without a title or body, so attachments ride along with text
+  it('does not count attachments alone as draft content', () => {
+    expect(hasPostDraftPayloadContent(buildPostDraftPayload({ imageUrls: ['https://example.com/a.png'] }))).toBe(false)
+    expect(hasPostDraftPayloadContent(buildPostDraftPayload({ title: 'Hi', imageUrls: ['https://example.com/a.png'] }))).toBe(true)
   })
 })

@@ -4,7 +4,7 @@ import '../../setup'
 import bcrypt from 'bcrypt'
 import crypto from 'crypto'
 import factories from '../../setup/factories'
-import { mockify, unspyify, wait } from '../../setup/helpers'
+import { joinEventProperties, latestJoinEvent, mockify, unspyify, wait } from '../../setup/helpers'
 import { times } from 'lodash'
 import { ICalEventStatus, ICalCalendarMethod } from 'ical-generator'
 import setup from '../../setup'
@@ -124,43 +124,6 @@ describe('User', function () {
       new User().setSanely({})
     })
 
-    it('sanitizes twitter usernames', function () {
-      let user = new User()
-
-      user.setSanely({twitter_name: '@user'})
-      expect(user.get('twitter_name')).to.equal('user')
-
-      user.setSanely({twitter_name: ' '})
-      expect(user.get('twitter_name')).to.be.null
-    })
-
-    it("doesn't add url, facebook_url or linkedin_url if not provided", function () {
-      let user = new User()
-
-      user.setSanely({})
-
-      expect(user.get('url')).to.equal(undefined)
-      expect(user.get('facebook_url')).to.equal(undefined)
-      expect(user.get('linkedin_url')).to.equal(undefined)
-    })
-
-    it('adds protocol to url, facebook_url and linkedin_url', function () {
-      let user = new User()
-
-      user.setSanely({
-        url: 'myawesomesite.com',
-        facebook_url: 'www.facebook.com/user/123',
-        linkedin_url: 'linkedin.com/user/123'
-      })
-
-      expect(user.get('url')).to.equal('https://myawesomesite.com')
-      expect(user.get('facebook_url')).to.equal('https://www.facebook.com/user/123')
-      expect(user.get('linkedin_url')).to.equal('https://linkedin.com/user/123')
-
-      user.setSanely({linkedin_url: 'http://linkedin.com/user/123'})
-      expect(user.get('linkedin_url')).to.equal('http://linkedin.com/user/123')
-    })
-
     it('preserves existing settings keys', () => {
       const user = new User({
         settings: {
@@ -184,6 +147,49 @@ describe('User', function () {
           see: true
         }
       })
+    })
+  })
+
+  describe('#validateAndSave', function () {
+    let user
+
+    beforeEach(async () => {
+      user = await factories.user({ name: 'Original Name', active: true }).save()
+    })
+
+    it('rejects a blank name', async () => {
+      for (const name of ['', '   ', '\t \n', null]) {
+        await user.validateAndSave(null, { name })
+          .then(() => expect.fail(`accepted name ${JSON.stringify(name)}`))
+          .catch(err => expect(err.message).to.match(/^Name /))
+      }
+      await user.refresh()
+      expect(user.get('name')).to.equal('Original Name')
+    })
+
+    it('trims whitespace around the name', async () => {
+      await user.validateAndSave(null, { name: '  New Name  ' })
+      await user.refresh()
+      expect(user.get('name')).to.equal('New Name')
+    })
+
+    it('accepts a tagline of up to 120 characters', async () => {
+      const tagline = 'a'.repeat(120)
+      await user.validateAndSave(null, { tagline })
+      await user.refresh()
+      expect(user.get('tagline')).to.equal(tagline)
+    })
+
+    it('rejects a tagline longer than 120 characters', async () => {
+      let error
+      try {
+        await user.validateAndSave(null, { tagline: 'a'.repeat(121) })
+      } catch (err) {
+        error = err
+      }
+      expect(error && error.message).to.equal('Tagline must be no more than 120 characters.')
+      await user.refresh()
+      expect(user.get('tagline')).to.not.equal('a'.repeat(121))
     })
   })
 
@@ -339,7 +345,6 @@ describe('User', function () {
           expect(user.id).to.exist
           expect(user.get('active')).to.be.true
           expect(user.get('name')).to.equal('Linked In User')
-          expect(user.get('linkedin_url')).to.equal('https://www.linkedin.com/in/foobar')
           expect(user.get('avatar_url')).to.equal(catPic)
 
           return Promise.join(
@@ -360,8 +365,7 @@ describe('User', function () {
         group,
         name: 'With Group'
       })
-      const membership = await GroupMembership.forPair(user, group).fetch()
-      expect(membership.getSetting('joinSource')).to.equal('admin_add')
+      expect(joinEventProperties(await latestJoinEvent(user.id, group.id)).source).to.equal('admin_add')
     })
 
     it('allows inactive users without a name (email verification stub)', function () {
@@ -428,12 +432,11 @@ describe('User', function () {
     })
   })
 
-  describe('pending member invitations when someone leaves Hylo', () => {
-    let sender, group, otherGroup
+  describe('pending invitations when someone leaves Hylo', () => {
+    let sender, group
 
-    const invite = (groupId, inviterAccess = Invitation.InviterAccess.LIMITED) =>
-      Invitation.create({ userId: sender.id, groupId, email: `leaving-${Date.now()}-${Math.random()}@example.com`, inviterAccess })
-    const expiredBy = async invitation => (await Invitation.find(invitation.id)).get('expired_by_id')
+    const invite = groupId =>
+      Invitation.create({ userId: sender.id, groupId, email: `leaving-${Date.now()}-${Math.random()}@example.com` })
 
     before(() => mockify(Queue, 'classMethod', () => Promise.resolve()))
 
@@ -442,33 +445,36 @@ describe('User', function () {
     beforeEach(async () => {
       sender = await factories.user().save()
       group = await factories.group().save()
-      otherGroup = await factories.group().save()
       await sender.joinGroup(group)
-      await sender.joinGroup(otherGroup)
     })
 
-    it('expires them in every group when the account is deactivated', async () => {
-      const invitations = [await invite(group.id), await invite(otherGroup.id)]
-      const asSteward = await invite(group.id, Invitation.InviterAccess.FULL)
-
+    it('leaves them in place when the account is deactivated', async () => {
+      const invitation = await invite(group.id)
       await sender.deactivate('session')
-
-      for (const invitation of invitations) {
-        expect(await expiredBy(invitation)).to.equal(sender.id)
-      }
-      expect(await expiredBy(asSteward)).to.be.null
+      expect((await Invitation.find(invitation.id)).get('expired_by_id')).to.be.null
     })
 
-    it('expires them in every group when the account is deleted', async () => {
-      const invitations = [await invite(group.id), await invite(otherGroup.id)]
-      const asSteward = await invite(group.id, Invitation.InviterAccess.FULL)
-
+    it('leaves them in place when the account is deleted', async () => {
+      const invitation = await invite(group.id)
       await sender.sanelyDeleteUser({ sessionId: 'session' })
+      expect((await Invitation.find(invitation.id)).get('expired_by_id')).to.be.null
+    })
+  })
 
-      for (const invitation of invitations) {
-        expect(await expiredBy(invitation)).to.equal(sender.id)
-      }
-      expect(await expiredBy(asSteward)).to.be.null
+  describe('#sanelyDeleteUser', () => {
+    before(() => mockify(Queue, 'classMethod', () => Promise.resolve()))
+    after(() => unspyify(Queue, 'classMethod'))
+
+    it('deletes that user\'s profile links', async () => {
+      const user = await factories.user().save()
+      await UserProfileLink.create({
+        userId: user.id,
+        url: 'https://example.com/site',
+        title: 'Site'
+      })
+      await user.sanelyDeleteUser({ sessionId: 'session' })
+      const remaining = await UserProfileLink.findByUser(user.id)
+      expect(remaining.length).to.equal(0)
     })
   })
 
@@ -652,6 +658,18 @@ describe('User', function () {
         phone_number: user.get('contact_phone'),
         phone_number_verified: false
       })
+    })
+
+    it('uses the first profile link as the website claim', async () => {
+      const linked = await User.create({
+        active: true,
+        email: 'linked@mojo.org',
+        name: 'Linked'
+      })
+      await UserProfileLink.create({ userId: linked.id, url: 'https://first.example', title: null })
+      await UserProfileLink.create({ userId: linked.id, url: 'https://second.example', title: 'Second' })
+      const claims = await linked.claims('userinfo', 'profile')
+      expect(claims.website).to.equal('https://first.example')
     })
   })
 

@@ -1,11 +1,18 @@
 import { GraphQLError } from 'graphql'
+import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
+import { track } from '../../lib/analytics/track'
 
-// The invitation a request came from, while it is neither used nor expired
-function pendingInvitation (request) {
-  return bookshelf.knex('group_invites')
-    .where('id', request.get('invitation_id'))
-    .whereNull('used_by_id')
-    .whereNull('expired_by_id')
+/** Records that a steward accepted or rejected a request. */
+function recordJoinDecision (request, decision) {
+  track({
+    type: EVENT_TYPES.JOIN_REQUEST_DECIDED,
+    userId: request.get('user_id'),
+    groupIds: [request.get('group_id')],
+    object: { type: 'join_request', id: request.id },
+    targetUserId: request.get('processed_by_id'),
+    occurredAt: request.get('updated_at') || new Date(),
+    properties: { decision }
+  })
 }
 
 module.exports = bookshelf.Model.extend({
@@ -25,29 +32,20 @@ module.exports = bookshelf.Model.extend({
     return this.hasMany(GroupJoinQuestionAnswer)
   },
 
-  // The member invitation this request came from, if any
-  invitation: function () {
-    return this.belongsTo(Invitation, 'invitation_id')
-  },
-
   accept: async function (moderatorId) {
     const user = await this.user().fetch()
     const group = await this.group().fetch()
     if (user && group) {
       const wasPending = this.get('status') === JoinRequest.STATUS.Pending
-      const membership = await user.joinGroup(group, { joinSource: GroupMembership.JoinSource.JOIN_REQUEST })
+      const membership = await user.joinGroup(group, { analyticsSource: GroupMembership.JoinSource.JOIN_REQUEST })
       // Requester already accepted agreements and answered questions when submitting.
       // Carry that through so the welcome modal does not re-ask after approval.
       if (membership) {
         await membership.completeJoinBarriers()
       }
 
-      // joinGroup only marks invitations to the requester's own email address as used
-      if (this.get('invitation_id')) {
-        await pendingInvitation(this).update({ used_by_id: user.id, used_at: new Date() })
-      }
-
       await this.save({ status: JoinRequest.STATUS.Accepted, processed_by_id: moderatorId || null }).then(async request => {
+        recordJoinDecision(request, 'accepted')
         const approvedMember = {
           actor_id: moderatorId,
           reader_id: user.id,
@@ -66,18 +64,12 @@ module.exports = bookshelf.Model.extend({
   },
 
   /**
-   * Mark a pending request as rejected, expire the member invitation it came
-   * from, and decrement the group's cached count.
+   * Mark a pending request as rejected and decrement the group's cached count.
    */
   decline: async function (moderatorId) {
     const wasPending = this.get('status') === JoinRequest.STATUS.Pending
     await this.save({ status: JoinRequest.STATUS.Rejected, processed_by_id: moderatorId || null })
-    if (this.get('invitation_id')) {
-      await pendingInvitation(this).update({
-        expired_by_id: moderatorId || bookshelf.knex.raw('invited_by_id'),
-        expired_at: new Date()
-      })
-    }
+    recordJoinDecision(this, 'rejected')
     if (wasPending) {
       await Group.adjustOpenJoinRequestCount(this.get('group_id'), -1)
     }
@@ -106,12 +98,18 @@ module.exports = bookshelf.Model.extend({
     return new JoinRequest({
       group_id: opts.groupId,
       user_id: opts.userId,
-      invitation_id: opts.invitationId || null,
       created_at: new Date(),
       status: this.STATUS.Pending
     }).save()
       .then(async request => {
         await JoinRequest.afterCreate(request)
+        track({
+          type: EVENT_TYPES.JOIN_REQUEST_CREATED,
+          userId: request.get('user_id'),
+          groupIds: [request.get('group_id')],
+          object: { type: 'join_request', id: request.id },
+          occurredAt: request.get('created_at') || new Date()
+        })
         return request
       })
   },

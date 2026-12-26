@@ -1,71 +1,70 @@
-const RELOAD_FLAG = 'vite-reload-attempted'
-// Stored as the flag's value, so a reload this page started (and is waiting
-// for) can be told apart from one a previous page load already tried
-const PAGE_LOAD_ID = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+/*
+  Reload recovery for chunks and stylesheets that fail to load. After a deploy,
+  an open tab still asks for the old hashed files, which no longer exist, and a
+  reload picks up the new ones. A file can also keep failing for one visitor
+  (a blocker, a bad network), and then reloading again only loops. So we allow
+  one reload per cooldown, remembered in session storage, and never reload when
+  session storage can't be used.
+*/
 
-/**
- * True when this tab has already reloaded once to recover from a stale chunk.
- * Unreadable storage counts as attempted so a failure can never loop reloads.
- */
-export function chunkReloadAttempted () {
+export const RELOAD_STORAGE_KEY = 'vite-reload-attempted'
+export const RELOAD_COOLDOWN_MS = 5 * 60 * 1000
+
+// Set once this page has asked to reload, so later failures wait for it
+let reloadStarted = false
+
+export function resetReloadStateForTests () {
+  reloadStarted = false
+}
+
+function sessionStorageOrNull () {
   try {
-    return !!window.sessionStorage.getItem(RELOAD_FLAG)
+    return window.sessionStorage || null
   } catch (e) {
-    return true
+    return null
   }
 }
 
 /**
- * True when this page has started the reload and it is still in flight.
- * Vite's vite:preloadError starts it before the failed import reaches an error
- * boundary, which should then wait for it rather than show an error.
+ * Reloads the page if no recovery reload happened within the cooldown.
+ * Returns true when it reloaded, false when the caller has to cope without one.
  */
-export function chunkReloadPending () {
+export function reloadForLoadError ({
+  storage = sessionStorageOrNull(),
+  now = Date.now(),
+  reload = () => window.location.reload()
+} = {}) {
+  if (reloadStarted) return true
+  if (!storage) return false
+
   try {
-    return window.sessionStorage.getItem(RELOAD_FLAG) === PAGE_LOAD_ID
+    const lastAttempt = Number(storage.getItem(RELOAD_STORAGE_KEY))
+    // abs() so a clock set back by more than the cooldown doesn't block reloads for good
+    if (lastAttempt && Math.abs(now - lastAttempt) < RELOAD_COOLDOWN_MS) return false
+    storage.setItem(RELOAD_STORAGE_KEY, String(now))
+    // Make sure it was saved, or we couldn't stop the next reload
+    if (storage.getItem(RELOAD_STORAGE_KEY) !== String(now)) return false
   } catch (e) {
     return false
   }
-}
 
-export function reloadPage () {
-  window.location.reload()
-}
-
-/**
- * Reloads once to pick up a new deploy's chunks. Returns true while that
- * reload is underway, and false when an earlier page load already tried, so
- * the caller can show an error instead.
- */
-export function reloadForStaleChunks () {
-  if (chunkReloadPending()) return true
-  if (chunkReloadAttempted()) return false
-  try {
-    window.sessionStorage.setItem(RELOAD_FLAG, PAGE_LOAD_ID)
-  } catch (e) {
-    return false
-  }
-  reloadPage()
+  reloadStarted = true
+  reload()
   return true
 }
 
-/**
- * Reloads once when Vite fails to fetch a dynamic import (stale chunks after a
- * deploy). Returns a function that stops listening.
- */
-export function listenForStaleChunks () {
-  const onPreloadError = () => { reloadForStaleChunks() }
-  window.addEventListener('vite:preloadError', onPreloadError)
-  return () => window.removeEventListener('vite:preloadError', onPreloadError)
+/** True when Vite failed to load a stylesheet for a dynamic import. The JS can still run without it. */
+export function isCssPreloadError (error) {
+  return typeof error?.message === 'string' && error.message.startsWith('Unable to preload CSS')
 }
 
 /**
- * Clears the flag once the app has actually booted, so a later deploy can
- * reload again. Clearing it earlier (before the lazy app chunk loads) lets a
- * missing chunk reload the page forever.
+ * Handler for Vite's `vite:preloadError` event. A failed stylesheet is let
+ * through (preventDefault), so the module still loads and the page works
+ * without those styles instead of failing. A failed JS chunk still throws and
+ * the nearest ErrorBoundary shows a message.
  */
-export function clearChunkReloadFlag () {
-  try {
-    window.sessionStorage.removeItem(RELOAD_FLAG)
-  } catch (e) { /* storage unavailable */ }
+export function handleVitePreloadError (event, options) {
+  reloadForLoadError(options)
+  if (isCssPreloadError(event?.payload)) event.preventDefault()
 }

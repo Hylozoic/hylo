@@ -74,8 +74,7 @@ AttachmentManager.propTypes = {
   showLoading: PropTypes.bool,
   uploadAttachmentPending: PropTypes.bool,
   onChange: PropTypes.func,
-  onLoadingChange: PropTypes.func,
-  onUploadError: PropTypes.func
+  onLoadingChange: PropTypes.func
 }
 
 export default AttachmentManager

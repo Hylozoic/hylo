@@ -13,6 +13,8 @@ exports.fr = {
   Group: () => 'Groupe',
   emailDigestDailySubject: (name) => `Votre résumé quotidien ${name}`,
   emailDigestWeeklySubject: (name) => `Votre résumé hebdomadaire ${name}`,
+  emailDigestUnifiedDailySubject: () => 'Votre résumé quotidien Hylo',
+  emailDigestUnifiedWeeklySubject: () => 'Votre résumé hebdomadaire Hylo',
   emailSenderViaHyloSuffix: () => ' (via Hylo)',
   groupCreatedNotifySubject: (name) => `Nouveau groupe Hylo créé : ${name}`,
   fundingRoundTransitionButtonText: ({ phase }) => {
@@ -45,6 +47,13 @@ exports.fr = {
   rsvpNotGoing: () => 'absent·e à',
   moderationYouFlaggedPostEmailContent: ({ post, group }) => `Vous avez signalé la publication « ${post.summary()} » dans le groupe ${group.get('name')} comme violant un accord de groupe. \n`,
   moderationYourPostWasFlagged: () => 'Votre publication a été signalée',
+  moderationYouFlaggedAComment: () => 'Vous avez signalé un commentaire',
+  moderationYourCommentWasFlagged: () => 'Votre commentaire a été signalé',
+  moderationClearedFlagFromYourComment: () => 'Un modérateur a levé un signalement sur votre commentaire',
+  moderationYouFlaggedCommentEmailContent: ({ summary, group }) => `Vous avez signalé le commentaire « ${summary} » dans le groupe ${group.get('name')} comme violant un accord de groupe. \n`,
+  moderationFlaggedCommentEmailContent: ({ summary, group }) => `Votre commentaire « ${summary} » dans le groupe ${group.get('name')} a été signalé comme violant un accord de groupe. \n`,
+  moderationClearedCommentEmailContent: ({ summary, group }) => `Votre commentaire « ${summary} » dans le groupe ${group.get('name')} a été dégagé de toute violation d’accord de groupe. \n`,
+  moderationReporterClearedCommentEmailContent: ({ summary, group }) => `Le commentaire « ${summary} » dans le groupe ${group.get('name')} que vous avez signalé a été dégagé de toute violation d’accord de groupe. \n`,
   moderationPostClosedEmailSubject: () => 'Votre publication a été fermée',
   moderationPostReopenedEmailSubject: () => 'Votre publication a été rouverte',
   moderationPostClosedEmailContent: ({ post, group, actor }) => `${actor.get('name')} a fermé votre publication « ${post.summary()} » dans le groupe ${group.get('name')}. \n`,
@@ -81,6 +90,12 @@ exports.fr = {
     ? `${actor.get('name')} a demandé à rejoindre ${groupName} dans ${parentGroupName}`
     : `${actor.get('name')} a demandé à rejoindre ${groupName}`,
   textForMemberJoinedGroup: ({ group, actor }) => `Un nouveau membre a rejoint ${group.get('name')} : ${actor.get('name')}`,
+  textForTask: ({ post, actor, reason, meta = {} }) => {
+    const name = post.summary()
+    if (reason === 'taskAssigned') return `${actor.get('name')} vous a attribué la tâche "${name}"`
+    if (reason === 'taskStatusChanged') return `${actor.get('name')} a déplacé "${name}" vers ${meta.statusName}`
+    return meta.when === 'today' ? `"${name}" est à rendre aujourd’hui` : `"${name}" est à rendre demain`
+  },
   textForPostModeratedFulfillment: ({ post, actor, reason }) => {
     const postName = post.summary()
     if (reason === 'postUnfulfilled') {
@@ -112,6 +127,11 @@ exports.fr = {
     }
     return `${reminderMessages[reminderType] || 'Échéance proche'}`
   },
+  publicListingApprovedSubject: (name) => `Votre groupe ${name} a été ajouté aux communs`,
+  publicListingDeniedSubject: (name) => `Mise à jour de votre demande d’ajout de ${name} aux communs`,
+  publicListingApprovedBody: (name) => `Bonne nouvelle ! ${name} a été ajouté aux communs. Votre groupe apparaît désormais dans l’explorateur de groupes public et sur la carte publique, et les membres peuvent partager des publications dans le fil public.`,
+  publicListingDeniedBody: (name) => `Merci d’avoir demandé l’ajout de ${name} aux communs. Après examen de votre demande, l’équipe Hylo a décidé de ne pas l’ajouter pour le moment. Votre groupe reste inchangé et vous pouvez envoyer une nouvelle demande depuis les paramètres Confidentialité et accès de votre groupe.`,
+  publicListingReviewerNote: () => 'Un mot de l’équipe Hylo :',
   theTeamAtHylo: 'L’équipe Hylo',
   stripeContributionProductName: () => 'Choisissez votre contribution Hylo',
   stripeContributionProductDescription: () => 'Choisissez votre niveau de contribution pour soutenir la plateforme Hylo.',

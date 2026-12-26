@@ -2,11 +2,11 @@
 import setup from '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { assignAdministrator } from '../../../test/setup/roleHelpers'
-import { mockify, unspyify, withFeatureFlag } from '../../../test/setup/helpers'
+import { joinEventProperties, latestJoinEvent, mockify, unspyify } from '../../../test/setup/helpers'
 import { archiveSpace, convertGroupToSpace, convertSpaceToChildGroup, createSpace, deleteSpace, joinSpace, updateSpace } from './spaces'
 import { createInvitation } from './invitation'
 
-const MEMBER_ROLE_ERROR = 'The Member role cannot be edited, assigned or used as a requirement'
+const MEMBER_ROLE_ERROR = 'The All Members role cannot be edited, assigned or used as a requirement'
 
 describe('space mutations', () => {
   let administrator, member, parentGroup
@@ -20,6 +20,47 @@ describe('space mutations', () => {
   })
 
   after(async () => setup.clearDb())
+
+  describe('createSpace geoShape', () => {
+    it('stores a GeoJSON boundary on the new space', async () => {
+      const polygon = { type: 'Polygon', coordinates: [[[-122.5, 37.7], [-122.4, 37.7], [-122.4, 37.8], [-122.5, 37.7]]] }
+      const space = await createSpace(administrator.id, {
+        parentGroupId: parentGroup.id,
+        name: 'Shaped Space',
+        geoShape: JSON.stringify(polygon)
+      }, {})
+
+      const saved = await Group.find(space.id)
+      expect(saved.get('geo_shape').type).to.equal('Polygon')
+      expect(saved.get('geo_shape').coordinates).to.deep.equal(polygon.coordinates)
+      await deleteSpace(administrator.id, space.id, {})
+    })
+  })
+
+  describe('updateSpace geoShape', () => {
+    it('stores a boundary and can clear it without touching other updates', async () => {
+      const polygon = { type: 'Polygon', coordinates: [[[-122.5, 37.7], [-122.4, 37.7], [-122.4, 37.8], [-122.5, 37.7]]] }
+      const space = await createSpace(administrator.id, {
+        parentGroupId: parentGroup.id,
+        name: 'Editable Shape'
+      }, {})
+
+      await updateSpace(administrator.id, { id: space.id, geoShape: JSON.stringify(polygon) }, {})
+      const saved = await Group.find(space.id)
+      expect(saved.get('geo_shape').type).to.equal('Polygon')
+      expect(saved.get('geo_shape').coordinates).to.deep.equal(polygon.coordinates)
+
+      await updateSpace(administrator.id, { id: space.id, name: 'Renamed Shape' }, {})
+      const renamed = await Group.find(space.id)
+      expect(renamed.get('name')).to.equal('Renamed Shape')
+      expect(renamed.get('geo_shape').type).to.equal('Polygon')
+
+      await updateSpace(administrator.id, { id: space.id, geoShape: null }, {})
+      const cleared = await Group.find(space.id)
+      expect(cleared.get('geo_shape')).to.equal(null)
+      await deleteSpace(administrator.id, space.id, {})
+    })
+  })
 
   describe('createSpace slug', () => {
     it('stores {parentSlug}-{localSlug} to avoid collisions across groups', async () => {
@@ -218,7 +259,7 @@ describe('space mutations', () => {
 
   describe('requiredRoles', () => {
     it('rejects the Member role when creating or updating a space', async () => {
-      const memberRole = await GroupRole.findMemberRole(parentGroup.id)
+      const memberRole = await GroupRole.findAllMembersRole(parentGroup.id)
       const name = `Member Gated ${Date.now()}`
       await expect(createSpace(administrator.id, { parentGroupId: parentGroup.id, name, requiredRoles: [memberRole.id] }, {}))
         .to.be.rejectedWith(MEMBER_ROLE_ERROR)
@@ -275,8 +316,7 @@ describe('space mutations', () => {
         parentGroupId: parentGroup.id,
         name: `Creator ${Date.now()}`
       }, {})
-      const membership = await GroupMembership.forPair(administrator.id, space.id).fetch()
-      expect(membership.getSetting('joinSource')).to.equal('creator')
+      expect(joinEventProperties(await latestJoinEvent(administrator.id, space.id)).source).to.equal('creator')
     })
   })
 
@@ -403,8 +443,8 @@ describe('space mutations', () => {
       expect(converterMembership.get('settings')?.showJoinForm).to.not.equal(true)
       expect(memberMembership.get('settings')?.showJoinForm).to.equal(false)
       expect(hostMembership.get('settings')?.showJoinForm).to.equal(false)
-      expect(memberMembership.getSetting('joinSource')).to.equal('space')
-      expect(hostMembership.getSetting('joinSource')).to.equal('space')
+      expect(joinEventProperties(await latestJoinEvent(member.id, converted.id)).source).to.equal('space')
+      expect(joinEventProperties(await latestJoinEvent(host.id, converted.id)).source).to.equal('space')
 
       expect(await MemberGroupRole.where({
         user_id: administrator.id,
@@ -424,45 +464,30 @@ describe('space mutations', () => {
     })
 
     describe('invite policy', () => {
-      afterEach(() => GroupRole.setInvitePolicy(parentGroup.id, { mode: 'stewards' }))
+      afterEach(() => GroupRole.setInvitePolicy(parentGroup.id, 'stewards'))
 
       async function convertNewSpace () {
         const space = await createSpace(administrator.id, {
           parentGroupId: parentGroup.id,
           name: `Policy Convert ${Date.now()}`
         }, {})
-        expect(await GroupRole.findMemberRole(space.id)).to.be.null
+        expect(await GroupRole.findAllMembersRole(space.id)).to.be.null
         return convertSpaceToChildGroup(administrator.id, space.id, {})
       }
 
-      it('creates a Member role and copies an everyone policy', async () => {
-        await GroupRole.setInvitePolicy(parentGroup.id, { mode: 'everyone' })
+      it('creates an All Members role and copies an everyone policy', async () => {
+        await GroupRole.setInvitePolicy(parentGroup.id, 'everyone')
 
         const converted = await convertNewSpace()
-        const memberRole = await GroupRole.findMemberRole(converted.id)
+        const memberRole = await GroupRole.findAllMembersRole(converted.id)
         expect(memberRole).to.exist
-        expect(await GroupRole.getInvitePolicy(converted.id)).to.deep.equal({ mode: 'everyone', roleIds: [] })
+        expect(await GroupRole.getInvitePolicy(converted.id)).to.equal('everyone')
       })
 
       it('copies a stewards policy', async () => {
         const converted = await convertNewSpace()
-        expect(await GroupRole.findMemberRole(converted.id)).to.exist
-        expect(await GroupRole.getInvitePolicy(converted.id)).to.deep.equal({ mode: 'stewards', roleIds: [] })
-      })
-
-      it('gives stewards instead of everyone while member invitations are switched off', async () => {
-        await GroupRole.setInvitePolicy(parentGroup.id, { mode: 'everyone' })
-
-        const converted = await withFeatureFlag('MEMBER_INVITES', 'off', convertNewSpace)
-        expect(await GroupRole.findMemberRole(converted.id)).to.exist
-        expect(await GroupRole.getInvitePolicy(converted.id)).to.deep.equal({ mode: 'stewards', roleIds: [] })
-      })
-
-      it('falls back to stewards when the parent names specific roles', async () => {
-        await GroupRole.setInvitePolicy(parentGroup.id, { mode: 'roles', systemRoleNames: ['Moderator'] })
-
-        const converted = await convertNewSpace()
-        expect(await GroupRole.getInvitePolicy(converted.id)).to.deep.equal({ mode: 'stewards', roleIds: [] })
+        expect(await GroupRole.findAllMembersRole(converted.id)).to.exist
+        expect(await GroupRole.getInvitePolicy(converted.id)).to.equal('stewards')
       })
 
       it('replaces the policy a group had before it became a space', async () => {
@@ -471,16 +496,15 @@ describe('space mutations', () => {
         await parentGroup.addChild(child)
         const invitee = await factories.user().save()
         await invitee.joinGroup(child)
-        await GroupRole.setInvitePolicy(child.id, { mode: 'everyone' })
-        expect(await GroupMembership.inviteAccess(invitee.id, child.id)).to.equal('limited')
+        await GroupRole.setInvitePolicy(child.id, 'everyone')
+        expect(await GroupMembership.hasResponsibility(invitee.id, child, Responsibility.constants.RESP_ADD_MEMBERS)).to.be.true
 
         await convertGroupToSpace(administrator.id, { id: child.id, parentGroupId: parentGroup.id }, {})
         expect(await GroupRole.getInvitePolicy(child.id)).to.be.null
-        expect(await GroupMembership.inviteAccess(invitee.id, child.id)).to.be.null
 
         await convertSpaceToChildGroup(administrator.id, child.id, {})
-        expect(await GroupRole.getInvitePolicy(child.id)).to.deep.equal({ mode: 'stewards', roleIds: [] })
-        expect(await GroupMembership.inviteAccess(invitee.id, child.id)).to.be.null
+        expect(await GroupRole.getInvitePolicy(child.id)).to.equal('stewards')
+        expect(await GroupMembership.hasResponsibility(invitee.id, child, Responsibility.constants.RESP_ADD_MEMBERS)).to.be.false
       })
     })
 
@@ -559,18 +583,15 @@ describe('space mutations', () => {
       expect(menuEntry.get('order')).to.not.equal(null)
     })
 
-    it('expires the pending invitations members sent to the group', async () => {
+    it('leaves pending invitations in place when a group becomes a space', async () => {
       const child = await createChildGroup()
       const sender = await factories.user().save()
       await sender.joinGroup(child)
-      const invite = (email, inviterAccess) => Invitation.create({ userId: sender.id, groupId: child.id, email, inviterAccess })
-      const limited = await invite('limited@converted-group.com', Invitation.InviterAccess.LIMITED)
-      const full = await invite('full@converted-group.com', Invitation.InviterAccess.FULL)
+      const invitation = await Invitation.create({ userId: sender.id, groupId: child.id, email: 'pending@converted-group.com' })
 
       await convertGroupToSpace(administrator.id, { id: child.id, parentGroupId: parentGroup.id }, {})
 
-      expect((await Invitation.find(limited.id)).get('expired_by_id')).to.equal(administrator.id)
-      expect((await Invitation.find(full.id)).get('expired_by_id')).to.be.null
+      expect((await Invitation.find(invitation.id)).get('expired_by_id')).to.be.null
     })
 
     it('unpins the converted group and compact remaining pin order', async () => {
@@ -615,6 +636,72 @@ describe('space mutations', () => {
       }).fetch()
       expect(menuEntry).to.not.be.null
       expect(menuEntry.get('order')).to.equal(null)
+    })
+
+    it('converts when the other parent is inactive and drops that relationship', async () => {
+      const child = await createChildGroup()
+      const deadParent = await factories.group().save()
+      await deadParent.addChild(child)
+      await GroupView.appendToMenu({
+        group_id: deadParent.id,
+        type: GroupView.Type.GROUP,
+        linked_group_id: child.id,
+        name: child.get('name')
+      })
+      await Group.deactivate(deadParent.id)
+
+      const converted = await convertGroupToSpace(administrator.id, {
+        id: child.id,
+        parentGroupId: parentGroup.id
+      }, {})
+
+      expect(converted.get('type')).to.equal('space')
+      expect(String(converted.get('parent_id'))).to.equal(String(parentGroup.id))
+
+      const stale = await GroupRelationship.forPair(deadParent.id, child.id, false).fetch()
+      expect(stale.get('active')).to.equal(false)
+      const menu = await GroupView.where({
+        group_id: deadParent.id,
+        linked_group_id: child.id
+      }).fetch()
+      expect(menu).to.equal(null)
+    })
+
+    it('converts when a child group is inactive and drops that relationship', async () => {
+      const child = await createChildGroup()
+      const grandchild = await factories.group().save()
+      await child.addChild(grandchild)
+      await Group.deactivate(grandchild.id)
+
+      const converted = await convertGroupToSpace(administrator.id, {
+        id: child.id,
+        parentGroupId: parentGroup.id
+      }, {})
+
+      expect(converted.get('type')).to.equal('space')
+      const stale = await GroupRelationship.forPair(child.id, grandchild.id, false).fetch()
+      expect(stale.get('active')).to.equal(false)
+    })
+
+    it('converts when a peer group is inactive and drops that relationship', async () => {
+      const child = await createChildGroup()
+      const peer = await factories.group().save()
+      await GroupRelationship.forge({
+        parent_group_id: child.id,
+        child_group_id: peer.id,
+        relationship_type: Group.RelationshipType.PEER_TO_PEER,
+        active: true
+      }).save()
+      await Group.deactivate(peer.id)
+
+      const converted = await convertGroupToSpace(administrator.id, {
+        id: child.id,
+        parentGroupId: parentGroup.id
+      }, {})
+
+      expect(converted.get('type')).to.equal('space')
+      const stale = await GroupRelationship.forPair(child.id, peer.id, false).fetch()
+      expect(stale.get('active')).to.equal(false)
     })
 
     it('rejects when the group has more than one parent', async () => {
@@ -797,20 +884,18 @@ describe('space mutations', () => {
       expect(invitation.get('used_by_id')).to.equal(member.id)
     })
 
-    it('does not let a member invitation pre-approve a closed space', async () => {
+    it('lets an email invitation pre-approve a closed space', async () => {
       const space = await createAndLeaveSpace({ accessibility: Group.Accessibility.CLOSED })
       const invitation = await Invitation.create({
         userId: administrator.id,
         groupId: space.id,
-        email: member.get('email'),
-        inviterAccess: Invitation.InviterAccess.LIMITED
+        email: member.get('email')
       })
 
-      await expect(joinSpace(member.id, space.id, null, invitation.get('token')))
-        .to.be.rejectedWith('This space requires a request to join')
-      expect(await GroupMembership.forPair(member.id, space.id).fetch()).to.not.exist
+      const membership = await joinSpace(member.id, space.id, null, invitation.get('token'))
+      expect(membership).to.be.ok
       await invitation.refresh()
-      expect(invitation.get('used_by_id')).to.be.null
+      expect(invitation.get('used_by_id')).to.equal(member.id)
     })
 
     it('lets Administration join a role-gated space without the required role', async () => {
@@ -904,9 +989,8 @@ describe('space mutations', () => {
     })
 
     describe('join attribution', () => {
-      async function joinSourceOf (userId, spaceId) {
-        const membership = await GroupMembership.forPair(userId, spaceId).fetch()
-        return membership.getSetting('joinSource')
+      async function sourceOf (userId, spaceId) {
+        return joinEventProperties(await latestJoinEvent(userId, spaceId)).source
       }
 
       async function newParentMember () {
@@ -919,14 +1003,14 @@ describe('space mutations', () => {
         const user = await newParentMember()
         const space = await createAndLeaveSpace({ accessibility: Group.Accessibility.OPEN })
         await joinSpace(user.id, space.id)
-        expect(await joinSourceOf(user.id, space.id)).to.equal('open')
+        expect(await sourceOf(user.id, space.id)).to.equal('open')
       })
 
       it('records invite_link when joining with the access code', async () => {
         const user = await newParentMember()
         const space = await createAndLeaveSpace({ accessibility: Group.Accessibility.CLOSED })
         await joinSpace(user.id, space.id, space.get('access_code'))
-        expect(await joinSourceOf(user.id, space.id)).to.equal('invite_link')
+        expect(await sourceOf(user.id, space.id)).to.equal('invite_link')
       })
 
       it('records the invitation and inviter when joining with an invitation token', async () => {
@@ -938,23 +1022,23 @@ describe('space mutations', () => {
           email: user.get('email')
         })
         await joinSpace(user.id, space.id, null, invitation.get('token'))
-        const membership = await GroupMembership.forPair(user.id, space.id).fetch()
-        expect(membership.getSetting('joinSource')).to.equal('email_invite')
-        expect(membership.getSetting('invitationId')).to.equal(invitation.id)
-        expect(membership.getSetting('invitedById')).to.equal(administrator.id)
+        const properties = joinEventProperties(await latestJoinEvent(user.id, space.id))
+        expect(properties.source).to.equal('email_invite')
+        expect(String(properties.invitationId)).to.equal(String(invitation.id))
+        expect(String(properties.invitedById)).to.equal(String(administrator.id))
       })
 
-      it('leaves the source unset when Administration joins a closed space', async () => {
+      it('records direct when Administration joins a closed space', async () => {
         const space = await createAndLeaveSpace({ accessibility: Group.Accessibility.CLOSED })
         await joinSpace(administrator.id, space.id)
-        expect(await joinSourceOf(administrator.id, space.id)).to.not.exist
+        expect(await sourceOf(administrator.id, space.id)).to.equal('direct')
       })
 
-      it('leaves the source unset when a member joins a role-gated space by holding the role', async () => {
+      it('records direct when a member joins a role-gated space by holding the role', async () => {
         const user = await newParentMember()
         const gatedRole = await GroupRole.forge({
           group_id: parentGroup.id,
-          name: 'Gated',
+          name: 'Gated Attribution',
           emoji: '🔑',
           type: GroupRole.TYPE_CUSTOM
         }).save()
@@ -969,7 +1053,7 @@ describe('space mutations', () => {
           requiredRoles: [gatedRole.id]
         })
         await joinSpace(user.id, space.id)
-        expect(await joinSourceOf(user.id, space.id)).to.not.exist
+        expect(await sourceOf(user.id, space.id)).to.equal('direct')
       })
     })
   })

@@ -121,6 +121,22 @@ describe('validateUser', () => {
       expect(v.validateUser.name('Ada Lovelace')).toBe(null)
     })
   })
+
+  describe('tagline', () => {
+    it('allows a blank, null or undefined tagline', () => {
+      expect(v.validateUser.tagline('')).toBe(null)
+      expect(v.validateUser.tagline(null)).toBe(null)
+      expect(v.validateUser.tagline(undefined)).toBe(null)
+    })
+
+    it('allows up to 120 characters', () => {
+      expect(v.validateUser.tagline('a'.repeat(120))).toBe(null)
+    })
+
+    it('rejects more than 120 characters', () => {
+      expect(v.validateUser.tagline('a'.repeat(121))).toBe('Tagline must be no more than 120 characters.')
+    })
+  })
 })
 
 describe('validateFlaggedItem', () => {

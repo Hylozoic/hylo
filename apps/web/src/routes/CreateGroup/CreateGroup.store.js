@@ -27,6 +27,9 @@ export default function reducer (state = defaultState, action) {
     return { ...state, parentIds: action.payload }
   }
   if (action.type === FETCH_GROUP_EXISTS) {
+    // A failed check (e.g. "Slug is invalid") carries an Error payload with no data.
+    // Keep the last answer; slugChecked still names the slug it belongs to.
+    if (action.error) return state
     // Track which slug the answer belongs to: responses can land out of order while
     // someone is still typing, and a stale `true` would flag an available handle.
     return {
@@ -97,6 +100,7 @@ export function createGroup (data) {
       query: `mutation ($data: GroupInput) {
         createGroup(data: $data) {
           id
+          allowInPublic
           homeRoute
           name
           purpose

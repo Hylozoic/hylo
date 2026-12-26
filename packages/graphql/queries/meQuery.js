@@ -43,10 +43,6 @@ export default gql`
     contactEmail
     contactPhone
     tagline
-    twitterName
-    linkedinUrl
-    facebookUrl
-    url
     hasDevice
     intercomHash
     hasStripeAccount
@@ -61,6 +57,7 @@ export default gql`
       colorScheme
       dmNotifications
       commentNotifications
+      unifiedEmailDigest
       locale
       mapBaseLayer
       globalNavStyle

@@ -110,9 +110,14 @@ query FetchGroupsMenuData (
             description
             purpose
             location
+            geoShape
             locationObject {
               id
               fullText
+              center {
+                lat
+                lng
+              }
             }
             acceptedPostTypes
             visibility
@@ -152,6 +157,9 @@ query FetchGroupsMenuData (
                 name
                 order
                 icon
+                link
+                pageContent
+                topics
                 settings
                 newPostCount
                 lastReadPostId
@@ -200,9 +208,14 @@ query FetchGroupsMenuData (
           description
           purpose
           location
+          geoShape
           locationObject {
             id
             fullText
+            center {
+              lat
+              lng
+            }
           }
           acceptedPostTypes
           visibility
@@ -234,11 +247,13 @@ query FetchGroupsMenuData (
               name
               order
               icon
+              link
+              pageContent
+              topics
               settings
               newPostCount
               lastReadPostId
               pinnedPostIds
-              pageContent
               viewPost {
                 id
                 title
