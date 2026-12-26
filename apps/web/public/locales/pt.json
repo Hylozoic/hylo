@@ -2134,7 +2134,7 @@
   "Title is required": "Título é obrigatório",
   "Title limited to {{maxTitleLength}} characters": "Título limitado a {{maxTitleLength}} caracteres",
   "To": "Para",
-  "To accept financial contributions for this project, you have\n                  to connect a Stripe account. Go to": "Para aceitar contribuições financeiras para este projeto, você precisa conectar uma conta Stripe. Vá para",
+  "To accept financial contributions for this project, you have to connect a Stripe account. Go to": "Para aceitar contribuições financeiras para este projeto, você precisa conectar uma conta Stripe. Vá para",
   "To charge for group membership or spaces, set up an offering. For example, if you want to create a paywall for your group, click Create Offering and set the payment terms you'd like. Options include one-time or recurring fees, price tiers, and sliding scale. Once the offering is created and your Stripe account is connected, you can check the box to enable a group paywall.": "Para cobrar associação ao grupo ou espaços, configure uma oferta. Por exemplo, para um paywall do grupo, clique em Criar oferta e defina os termos. Opções: pagamento único ou recorrente, faixas de preço e escala móvel. Após criar a oferta e conectar o Stripe, ative o paywall do grupo.",
   "To follow the tour look for the pulsing beacons!": "Para seguir o tour, procure as balizas pulsantes!",
   "To have a paywall to group access, the group needs to have a Stripe Connect account, have that account verified and then have at least ONE published offering that allows access to the group": "Para ter paywall no acesso ao grupo, o grupo precisa ter uma conta do Stripe Connect, ter essa conta verificada e depois ter pelo menos UMA oferta publicada que permita o acesso ao grupo",

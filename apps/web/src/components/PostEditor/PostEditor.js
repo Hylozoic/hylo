@@ -2175,9 +2175,8 @@ function PostEditorInner ({
           )}
           {!hasStripeAccount && (
             <div className='w-full text-[13px] leading-[19px] text-foreground-muted'>
-              {t(`To accept financial contributions for this project, you have
-              to connect a Stripe account. Go to`)}
-              <a href='/settings/payment'>{t('Settings')}</a>{' '}{t('to set it up.')}
+              {t('To accept financial contributions for this project, you have to connect a Stripe account. Go to')}{' '}
+              <a href='/settings/payment'>{t('Settings')}</a>{' '}{t('to set it up.')}{' '}
               {t('(Remember to save your changes before leaving this form)')}
             </div>
           )}
