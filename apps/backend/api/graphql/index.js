@@ -101,7 +101,7 @@ export const yoga = createYoga({
     touchLastActiveAt(req)
 
     // Daily visit record for analytics; not awaited and never fails the request
-    if (req.session.userId && !req.api_client) {
+    if (req.session.userId && !req.api_client && !req.api_key) {
       recordActivityDay(bookshelf.knex, {
         userId: req.session.userId,
         groupSlug: parseGroupSlug(req.headers['x-hylo-group-slug']),
@@ -164,7 +164,7 @@ export const makeMutations = () => ({})
 
 export const makeAuthenticatedQueries = (currentUserId, fetchOne, fetchMany) => ({
   groupExists: (_root, { slug }) => {
-    if (Group.isSlugValid(slug)) {
+    if (Group.isStoredSlugValid(slug)) {
       return Group.where({ slug }).fetch().then(group => ({ exists: !!group }))
     }
     throw new GraphQLError('Slug is invalid')

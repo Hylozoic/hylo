@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { localSpaceSlug, storedSpaceSlug } from '@hylo/navigation'
 import { fetchGroupExists } from 'routes/CreateGroup/CreateGroup.store'
-import { SLUG_MAX_LENGTH, slugValidatorRegex } from 'routes/CreateGroup/slug'
+import { SLUG_MAX_LENGTH, slugValidatorRegex, storedSlugValidatorRegex } from 'routes/CreateGroup/slug'
 import { FIELD_LABEL_CLASS, INPUT_CLASS } from 'components/ui/form-field'
 import InfoButton from 'components/ui/info'
 import { cn } from 'util/index'
@@ -49,7 +49,7 @@ function SpaceUrlPreview ({ parentSlug, slug }) {
   }, [fullUrl])
 
   return (
-    <span ref={ref} title={fullUrl} className='block min-w-0 max-w-full truncate text-xs text-foreground/50'>
+    <span ref={ref} title={fullUrl} className='block min-w-0 max-w-full truncate text-xs text-foreground-muted'>
       {fittedUrl}
     </span>
   )
@@ -88,8 +88,9 @@ export default function SpaceSlugField ({ parentSlug, value, onChange, currentSt
   }, [isValid, onValidityChange])
 
   useEffect(() => {
-    if (formatError || !parentSlug || isCurrentSlug) return
-    const timeout = setTimeout(() => dispatch(fetchGroupExists(stored)), SLUG_CHECK_DEBOUNCE)
+    // Legacy parent slugs can fall outside the backend's rule; skip the check rather than send a request it rejects
+    if (formatError || !parentSlug || isCurrentSlug || !storedSlugValidatorRegex.test(stored)) return
+    const timeout = setTimeout(() => Promise.resolve(dispatch(fetchGroupExists(stored))).catch(() => {}), SLUG_CHECK_DEBOUNCE)
     return () => clearTimeout(timeout)
   }, [dispatch, formatError, parentSlug, stored, isCurrentSlug])
 

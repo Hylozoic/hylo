@@ -1,4 +1,38 @@
 scalar Date
+
+type ApiKey {
+  id: ID
+  createdAt: Date
+  expiresAt: Date
+  lastFour: String
+  lastUsedAt: Date
+  name: String
+  scope: String
+}
+
+type AuthorizedApp {
+  id: ID
+  grantedAt: Date
+  logoUrl: String
+  name: String
+  scopes: [String]
+}
+
+type CreateApiKeyResult {
+  apiKey: ApiKey
+  token: String
+}
+
+type DeveloperApp {
+  id: ID
+  clientSecret: String
+  createdAt: Date
+  homepageUrl: String
+  logoUrl: String
+  name: String
+  privacyPolicyUrl: String
+  redirectUris: [String]
+}
 scalar JSON
 
 type MetricPoint {
@@ -155,6 +189,9 @@ type Query {
     autocomplete: String,
     # Exclude people who are already members of this group
     excludeGroupId: ID,
+    # When true, also return people who have messaged the current user but whom the user
+    # hasn't messaged back. Their \`person\` is the other person, as for the user's own connections
+    includeIncoming: Boolean,
     # When true, omit connections whose name is blank or missing
     requireName: Boolean
   ): PersonConnectionQuerySet
@@ -291,6 +328,23 @@ type Query {
     slug: String
 
   ): ModerationActionQuerySet
+
+  # Reports to Hylo staff about people and direct message conversations (super admins only)
+  staffReports(
+    first: Int,
+    offset: Int,
+    # 'active' (default) or 'resolved'
+    status: String
+  ): ModerationActionQuerySet
+
+  # API keys belonging to the current user. The token itself is never returned here.
+  myApiKeys: [ApiKey]
+
+  # OAuth apps the current user has allowed to act as them
+  myAuthorizedApps: [AuthorizedApp]
+
+  # OAuth apps the current user has registered
+  myDeveloperApps: [DeveloperApp]
 
   # Get all drafts for the currently logged in user
   myDrafts: [Draft]
@@ -429,6 +483,8 @@ type Query {
     forCollection: ID,
     # Only return posts from this set of groups by group URL slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # true = Only return posts that have been marked fulfilled/complete, false = only return posts not marked fulfilled/complete
     isFulfilled: Boolean,
     # Return posts that these users have reacted to or commented on
@@ -720,6 +776,30 @@ type AffiliationQuerySet {
   total: Int
   hasMore: Boolean
   items: [Affiliation]
+}
+
+# A profile link for a user
+type UserProfileLink {
+  id: ID
+  createdAt: Date
+  # NOT USED: Reserved for a server-fetched favicon. The web app picks brand icons from the URL instead.
+  iconUrl: String
+  # Lower numbers appear first
+  sortOrder: Int
+  # Custom title text for the link
+  title: String
+  updatedAt: Date
+  # The URL of the link
+  url: String
+  # The person who owns this profile link
+  person: Person
+}
+
+# Query Sets are used for pagination, returning the total # of results for a query along with the current set of items and whether there is more to load in the final set
+type UserProfileLinkQuerySet {
+  total: Int
+  hasMore: Boolean
+  items: [UserProfileLink]
 }
 
 # An agreement used by a Group
@@ -1246,6 +1326,8 @@ type Group {
     forCollection: ID,
     # Load only posts from this set of groups by group slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # Only return posts that are marked as an announcement
     isAnnouncement: Boolean,
     # Only return posts that are either completed/fulfilled (true) or not (false)
@@ -1285,6 +1367,15 @@ type Group {
 
   # Skills suggested to new users joining this group to see if they want to add to their profile
   suggestedSkills: SkillQuerySet
+
+  # Recent activity on this Group's or Space's tasks, oldest first, for the daily summary. Members only.
+  # sinceDaysAgo: how many days back to look (default 1, at most 14)
+  taskEvents(sinceDaysAgo: Int): [TaskEvent]
+  # One column of this Group's or Space's Tasks board, for loading more of its tasks. Null when the column is on another board
+  taskStatus(id: ID): TaskStatus
+  # The columns of this Group's or Space's Tasks board, in board order. The default columns are created the first time a member asks for them
+  # existingOnly: only the columns the board already has, so a board nobody has used stays empty (no default columns are created)
+  taskStatuses(existingOnly: Boolean): [TaskStatus]
 
   tracks(
     # Only return tracks whose name starts with the autocomplete string
@@ -1341,6 +1432,8 @@ type Group {
     forCollection: ID,
     # Load only posts from this set of groups by group slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # Only return posts that are either completed/fulfilled (true) or not (false)
     isFulfilled: Boolean,
     # Start loading posts at this index
@@ -1874,7 +1967,7 @@ type Me {
   email: String
   # Whether the logged in user has validated their email address or not
   emailValidated: Boolean
-  # The URL to the logged in user Facebook profile
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
   facebookUrl: String
  # DEPRECATED: Whether the logged in user is using the Hylo app on any mobile devices
   hasDevice: Boolean  # False for new users who have not completed the registration process
@@ -1887,7 +1980,7 @@ type Me {
   isAdmin: Boolean
   # Whether this user's profile is publicly viewable without logging in
   isProfilePublic: Boolean
-  # URL of the logged in user's LinkedIn Profile
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
   linkedinUrl: String
   # String representing the logged in user's physical location
   location: String
@@ -1911,17 +2004,20 @@ type Me {
   settings: UserSettings
   # Short tagline
   tagline: String
-  # Twitter handle
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
   twitterName: String
   # The number of message threads with unread content
   unseenThreadCount: Int
   # When this record was last updated
   updatedAt: Date
-  # A website URL the logged in user has added to their profile
+  # DEPRECATED: returns the first profile link url
   url: String
 
   # Organizational affiliations that are not Hylo Groups
   affiliations: AffiliationQuerySet
+
+  # Profile links for the logged in user
+  profileLinks: UserProfileLinkQuerySet
 
   # Set of Users the logged in user has blocked
   blockedUsers: [Person]
@@ -2227,6 +2323,22 @@ type ModerationAction {
   text: String
   createdAt: Date
   updatedAt: Date
+  # The comment, when the report is about one comment on the post
+  comment: Comment
+  commentId: ID
+  # 'group' for a group's moderation queue, 'staff' for a report to Hylo staff
+  queue: String
+  # Reason picked for a staff report: inappropriate, spam, offensive, abusive, illegal, safety or other
+  category: String
+  # The person a staff report is about
+  reportedUser: Person
+  # The direct message conversation a staff report is about
+  messageThreadId: ID
+  # Everyone who has been in the reported conversation
+  threadParticipants: [Person]
+  # Who resolved a staff report, and when
+  resolvedBy: Person
+  resolvedAt: Date
 }
 
 # Query Sets are used for pagination, returning the total # of results for a query along with the current set of items and whether there is more to load in the final set
@@ -2270,7 +2382,7 @@ type Person {
   contactPhone: String
   # When loading through a track: membership created_at (join space = enroll)
   enrolledAt: Date
-  # The URL to this person's Facebook profile
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
   facebookUrl: String
   # False for new users who have not completed the registration process
   hasRegistered: Boolean
@@ -2278,7 +2390,7 @@ type Person {
   isProfilePublic: Boolean
   # When this person last viewed Hylo
   lastActiveAt: String
-  # URL of this person's LinkedIn Profile
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
   linkedinUrl: String
   # String representing this person's physical location
   location: String
@@ -2294,13 +2406,15 @@ type Person {
   name: String
   # Short tagline
   tagline: String
-  # This person's twitter handle
+  # DEPRECATED: always null. Kept so older mobile app builds can still query it
   twitterName: String
-  # A website URL this person has added to their profile
+  # DEPRECATED: returns the first profile link url
   url: String
 
   # Organizational affiliations that are not Hylo Groups
   affiliations: AffiliationQuerySet
+  # Profile links for this person
+  profileLinks: UserProfileLinkQuerySet
   # Comments this person has made (that are visible to the logged in user)
   comments(
     # Load this number of posts
@@ -2365,6 +2479,8 @@ type Person {
     forCollection: ID,
     # Load only posts from this set of groups by group slug
     groupSlugs: [String],
+    # Only return posts with a due date (end time) when true, only posts without one when false; both when omitted
+    hasDueDate: Boolean,
     # Only return posts that are either completed/fulfilled (true) or not (false)
     isFulfilled: Boolean,
     # Return posts that these users have reacted to or commented on
@@ -2411,7 +2527,8 @@ type PersonQuerySet {
   items: [Person]
 }
 
-# Only type of connection tracked right now is who has sent a message to who. Also this can only be used to find connections for the current logged in user
+# Only type of connection tracked right now is who has sent a message to who. Also this can only be used to find connections for the current logged in user.
+# connections(includeIncoming: true) also returns connections other people made to the current user
 type PersonConnection {
   id: ID
   createdAt: Date
@@ -2537,6 +2654,8 @@ type Post {
   savedAt: Date
   # When this post "starts". Used for events, resources, projects, requests and offers right now
   startTime: Date
+  # Tasks only: the column and position of this task on the board of each group it is posted to that the viewer is a member of
+  taskPlacements: [TaskPlacement]
   # The timezone of the post
   timezone: String
   # The title text for the post
@@ -2785,6 +2904,52 @@ type SkillQuerySet {
   total: Int
   hasMore: Boolean
   items: [Skill]
+}
+
+# Something that happened to a task on a group's board: 'created', 'moved', 'completed',
+# 'reopened', 'assigned', 'unassigned' or 'edited'
+type TaskEvent {
+  id: ID
+  # Who did it
+  actor: Person
+  createdAt: Date
+  # Details of the event, e.g. { toStatusName, toCategory } for 'moved' or { userId, userName } for 'assigned'
+  meta: JSON
+  # The task it happened to
+  post: Post
+  type: String
+}
+
+# Where a task sits on one group's Tasks board
+type TaskPlacement {
+  id: ID
+  groupId: ID
+  # Sort key within the column, ascending. Only meaningful relative to other tasks in the same column
+  position: Float
+  # The column's category ('todo', 'active' or 'done'), so a task's status can be shown without loading the board
+  statusCategory: String
+  # The column's name
+  statusName: String
+  taskStatusId: ID
+}
+
+# A column on a Group's or Space's Tasks board
+type TaskStatus {
+  id: ID
+  # 'todo' (not started), 'active' (in progress) or 'done'. Tasks in a 'done' column are completed (their fulfilledAt is set).
+  # todo and active only place a task on this board; whether a task is done is shared by every board it is on
+  category: String
+  # The Group or Space whose board this column is on
+  group: Group
+  name: String
+  # Position of the column on the board, starting at 0
+  order: Int
+  # The tasks in this column that the viewer can see, in board order (top first). Empty unless the viewer is a member of the board's group.
+  # assigneeId limits them to tasks that person is on; hasDueDate to tasks with (true) or without (false) a due date;
+  # search to tasks whose title, details or creator's name contain it
+  tasks(assigneeId: ID, first: Int, hasDueDate: Boolean, offset: Int, search: String): [Post]
+  # How many tasks are in this column (that the viewer can see), with the same assigneeId, hasDueDate and search as tasks. 0 unless the viewer is a member of the board's group
+  tasksTotal(assigneeId: ID, hasDueDate: Boolean, search: String): Int
 }
 
 # A Topic object represnts a tag on a post
@@ -3412,6 +3577,8 @@ type Mutation {
   allocateTokensToSubmission(postId: ID, tokens: Int): Post
   # NOT USED RIGHT NOW. Toggle whether a Group allows non-hosts to invite new people to the Group. Only a group steward can call this.
   allowGroupInvites(groupId: ID, data: Boolean): Group
+  # Add someone to a task (yourself when userId is omitted). They must belong to one of the task's groups
+  assignTask(postId: ID, userId: ID): Post
   # For logged in user to block a user, meaning they will no longer see the user's posts and that user can no longer see theirs or message them.
   blockUser(blockedUserId: ID): GenericResult
   # Cancel a pending change of your login email. The verification code and link sent to the new address stop working
@@ -3436,6 +3603,12 @@ type Mutation {
     # When true, grant to every current member of grantedByGroupId (userId is ignored)
     grantToAllMembers: Boolean
   ): ContentAccessResult
+  # Revoke one of your API keys
+  revokeApiKey(id: ID!): ApiKey
+  # Stop an OAuth app from acting as you
+  revokeAuthorizedApp(clientId: ID!): GenericResult
+  # Replace an OAuth app's client secret. The new secret is returned once.
+  rotateDeveloperAppSecret(id: ID!): DeveloperApp
   # Revoke content access (admin only)
   revokeContentAccess(
     accessId: ID!,
@@ -3465,15 +3638,19 @@ type Mutation {
   completePost(postId: ID, completionResponse: JSON): Post
   # For logged in user to add an Affiliation to their profile
   createAffiliation(data: AffiliationInput): Affiliation
+  # Create a personal API key. The token is returned once, on this response only.
+  createApiKey(name: String!, scope: String!, expiresInDays: Int!, password: String!): CreateApiKeyResult
+  # Create a new profile link
+  createUserProfileLink(data: UserProfileLinkInput): UserProfileLink
   # Add a comment to a Post
   createComment(data: CommentInput): Comment
+  # Register an OAuth app. The client secret is returned once, on this response only.
+  createDeveloperApp(name: String!, redirectUris: [String]!, homepageUrl: String, logoUrl: String, privacyPolicyUrl: String): DeveloperApp
   # Create a new funding round
   createFundingRound(data: FundingRoundInput): FundingRound
   # Create a new Group
   createGroup(
-    data: GroupInput,
-    # Create the group as a specific user. Only supported by particular API keys.
-    asUserId: ID
+    data: GroupInput
   ): Group
   # ---- Spaces & Views (see docs/spaces-and-views-engineering-spec.md section 4) ----
   # Create a new View in a Group's or Space's navigation menu
@@ -3540,7 +3717,9 @@ type Mutation {
     # draft or published. Drafts are always created off-menu.
     status: GroupStatus,
     # When true, current parent-group members are added in the background (except people who previously left)
-    autoAddMembers: Boolean
+    autoAddMembers: Boolean,
+    # Starting columns for the space's task board, in order. Omit to get the default columns.
+    taskStatuses: [TaskStatusInput]
   ): Group
   # Update a Space's settings
   updateSpace(
@@ -3575,6 +3754,10 @@ type Mutation {
   convertSpaceToChildGroup(id: ID!): Group
   # Convert a child Group into a Space of its single parent
   convertGroupToSpace(id: ID!, parentGroupId: ID!): Group
+  # Turn a legacy project post into a project Space under one of its groups (groupId, or the first group
+  # the post is in). Only the post's creator, and only where they can create Spaces. The post's text
+  # becomes the Space's description and the post stays behind as a discussion
+  convertProjectToSpace(postId: ID!, groupId: ID): Group
   # Turn a chat-only space into one discussion post. Chat messages become comments. The room is removed. No notifications are sent.
   convertChatSpaceToDiscussion(
     spaceId: ID!
@@ -3610,12 +3793,15 @@ type Mutation {
   createModerationAction(data: ModerationActionInput): ModerationAction
   # Create a new Post
   createPost(data: PostInput): Post
-  # Create a new 'project' type Post NOT USED RIGHT NOW, use createPost instead
+  # Deprecated: projects can no longer be created, so this always returns an error. Kept so older clients get a clear message
   createProject(data: PostInput): Post
   # NOT USED RIGHT NOW
   createProjectRole(projectId: ID, roleName: String): GenericResult
   # Create a new Saved Search for the map
   createSavedSearch(data: SavedSearchInput): SavedSearch
+  # Add a column to a group's Tasks board. Defaults to an 'active' column placed before the first 'done' column.
+  # Needs Manage Content or Administration in the group
+  createTaskStatus(groupId: ID, name: String, category: String): TaskStatus
   # Create a new topic within a Group
   createTopic(topicName: String, groupId: ID, isDefault: Boolean, isSubscribing: Boolean): Topic
   # Create a new track
@@ -3630,8 +3816,12 @@ type Mutation {
   declineJoinRequest(joinRequestId: ID): JoinRequest
   # Delete an Affiliation from your profile
   deleteAffiliation(id: ID): ID
+  # Delete a profile link
+  deleteUserProfileLink(id: ID): ID
   # Delete a comment
   deleteComment(id: ID): GenericResult
+  # Delete an OAuth app you registered, and the access people have granted it
+  deleteDeveloperApp(id: ID!): GenericResult
   # Delete a draft by ID
   deleteDraft(id: ID!): GenericResult
   # Delete a funding round
@@ -3658,6 +3848,8 @@ type Mutation {
   deleteReaction(entityId: ID, data: ReactionInput): Post
   # Delete a SavedSearch you created
   deleteSavedSearch(id: ID): ID
+  # Delete a column. Its tasks move to the board's first remaining column. A board keeps at least one 'done' column
+  deleteTaskStatus(id: ID): GenericResult
   # Delete a Zapier trigger (called by Zapier)
   deleteZapierTrigger(id: ID): Boolean
   # Perform a phase transition for a funding round
@@ -3707,6 +3899,12 @@ type Mutation {
   muteMessageThread(messageThreadId: ID): GenericResult
   # Unmute a direct message thread for the logged in user
   unmuteMessageThread(messageThreadId: ID): GenericResult
+  # Leave a direct message thread: it leaves your inbox and stops notifying you
+  leaveMessageThread(messageThreadId: ID): GenericResult
+  # Report a person or a direct message conversation to Hylo staff
+  reportToStaff(data: StaffReportInput): GenericResult
+  # Mark a staff report as resolved (super admins only)
+  resolveStaffReport(id: ID): GenericResult
   # Remove yourself as a member of a project Post
   leaveProject(id: ID): GenericResult
   # Leave a track
@@ -3725,6 +3923,10 @@ type Mutation {
   markThreadUnread(messageThreadId: ID): MessageThread,
   # Send a message to all the stewards of a Group
   messageGroupStewards(groupId: ID): ID
+  # Move a task to a column on one group's board. index is its place among the column's other tasks (0 = top, omitted = bottom).
+  # Moving into or out of a 'done' column completes or reopens the task (fulfilledAt), and moves it into or out of done on its other boards
+  # Needs membership of that board's group
+  moveTask(postId: ID, groupId: ID, taskStatusId: ID, index: Int): Post
   # Pin a post to a View. Only a group moderator can call this. Toggles if already pinned. Max 3 per view.
   pinPost(postId: ID, viewId: ID): GenericResult
   # Called when typing in front end, matches with peopleTyping subscription
@@ -3794,7 +3996,7 @@ type Mutation {
   # Save a post to your saved posts list
   savePost(postId: ID): Post
   # When a new person signs up, send them an email to verify their email address so they can finish registering
-  sendEmailVerification(email: String!): GenericResult,
+  sendEmailVerification(email: String!, returnToUrl: String): GenericResult,
   # Send a password reset email
   sendPasswordReset(email: String!): GenericResult,
   # set options for a proposal
@@ -3803,10 +4005,14 @@ type Mutation {
   subscribe(groupId: ID, topicId: ID, isSubscribing: Boolean): GenericResult
   # Swap votes on a proposal
   swapProposalVote(postId: ID, addOptionId: ID, removeOptionId: ID): GenericResult
+  # Remove someone from a task (yourself when userId is omitted)
+  unassignTask(postId: ID, userId: ID): Post
   # Unlink profile from previously linked social platform. Provider can be 'facebook', 'twitter', or 'linkedin'
   unlinkAccount(provider: String): GenericResult
   # Unblock a user
   unblockUser(blockedUserId: ID): GenericResult
+  # Undo your own latest completion or reopening of a task, made in the last few minutes
+  undoTaskDone(postId: ID): Post
   # Stop getting notified about new comments on a post
   unfollowPost(postId: ID): Post
   # Mark a post as unfulfilled/uncompleted
@@ -3817,17 +4023,16 @@ type Mutation {
   updateAllMemberships(data: MembershipInput): GenericResult
   # Edit a comment
   updateComment(id: ID, data: CommentInput): Comment
+  # Update an OAuth app you registered
+  updateDeveloperApp(id: ID!, name: String, redirectUris: [String], homepageUrl: String, logoUrl: String, privacyPolicyUrl: String): DeveloperApp
+  # Update a profile link
+  updateUserProfileLink(id: ID, data: UserProfileLinkInput): UserProfileLink
+  # Reorder the logged in user's profile links. ids must be exactly those links, in the new order
+  reorderUserProfileLinks(ids: [ID!]!): [UserProfileLink]
   # Update a funding round
   updateFundingRound(id: ID, data: FundingRoundInput): FundingRound
   # Update a Group's settings. Only a group steward can call this.
   updateGroupSettings(id: ID, changes: GroupInput): Group
-  # Update a Group's settings. Only can be called via API key.
-  updateGroup(
-    id: ID,
-    changes: GroupInput,
-    # Update group as a particular User (with permission)
-    asUserId: ID
-  ): Group
   # Update a group responsibility
   updateGroupResponsibility(
     responsibilityId: ID,
@@ -3864,6 +4069,8 @@ type Mutation {
   updateProposalOutcome(postId: ID, proposalOutcome: String): GenericResult
   # NOT USED RIGHT NOW
   updateStripeAccount(accountId: String): GenericResult
+  # Rename, re-categorise or move (order = new index) a column on a Tasks board
+  updateTaskStatus(id: ID, name: String, category: String, order: Int): TaskStatus
   # Update settings related to a Person following a Topic in a Group
   updateTopicFollow(id: ID, data: TopicFollowInput): TopicFollow
   # Update a track
@@ -4187,6 +4394,14 @@ input AffiliationInput {
   url: String
 }
 
+# Input for creating or updating a user profile link
+input UserProfileLinkInput {
+  # Custom title text for the link
+  title: String
+  # The URL of the link
+  url: String
+}
+
 # A Group Agreement
 input AgreementInput {
   id: ID
@@ -4496,12 +4711,8 @@ input MeInput {
   contactPhone: String
   # Account email address used to log in. Changing it sends a verification to the new address, and it only takes effect once verified (see pendingEmail)
   email: String
-  # The URL to your Facebook profile
-  facebookUrl: String
   # Whether your profile is publicly viewable without logging in
   isProfilePublic: Boolean
-  # The URL to your LinkedIn profile
-  linkedinUrl: String
   # String representing your physical location
   location: String
   # ID of the geocoded location object representing your physical location in the world
@@ -4516,10 +4727,6 @@ input MeInput {
   settings: UserSettingsInput
   # Short tagline
   tagline: String
-  # Twitter handle
-  twitterName: String
-  # A website URL for your profile
-  url: String
 }
 
 # Data related to membership in a Group
@@ -4575,9 +4782,20 @@ input MessageThreadInput {
 input ModerationActionInput {
   agreements: [ID]
   anonymous: Boolean
+  # Set to report one comment; postId may then be left out
+  commentId: ID
   groupId: ID
   platformAgreements: [ID]
   postId: ID
+  text: String
+}
+
+# A report to Hylo staff: about a person, a direct message conversation, or both
+input StaffReportInput {
+  reportedUserId: ID
+  messageThreadId: ID
+  # inappropriate, spam, offensive, abusive, illegal, safety or other
+  category: String
   text: String
 }
 
@@ -4653,6 +4871,13 @@ input PostInput {
   quorum: Int
   # When this post "starts". Used for events, resources, projects, requests and offers right now
   startTime: Date
+  # Tasks only, on create: the column to start in on each board, one per group (of the post's groups the creator is a member of).
+  # A 'done' column completes the task, and its other boards then use a 'done' column. Boards without a choice (or whose choice
+  # isn't 'done' when another is) get their first column that isn't 'done', or their first 'done' column when the task is done
+  taskPlacements: [TaskPlacementInput]
+  # Tasks only, on create: the column to start in, on that column's own board. On the task's other boards it goes to
+  # the first 'done' column when this column is a 'done' one, otherwise to the first column that isn't 'done'
+  taskStatusId: ID
   # The timezone of the post
   timezone: String
   # The title text for the post
@@ -4730,6 +4955,19 @@ input SavedSearchInput {
   topicIds: [ID]
   # The user creating the search
   userId: ID
+}
+
+# The column a new task starts in on one group's board
+input TaskPlacementInput {
+  groupId: ID
+  taskStatusId: ID
+}
+
+# A column for a new task board
+input TaskStatusInput {
+  # todo, active or done. Defaults to active.
+  category: String
+  name: String!
 }
 
 input TrackInput {

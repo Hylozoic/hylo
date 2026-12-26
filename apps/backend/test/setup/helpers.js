@@ -22,6 +22,33 @@ export const unspyify = (object, methodName) => {
   }
 }
 
+/** Parsed properties of an activity event. */
+export function joinEventProperties (event) {
+  if (!event || event.properties == null) return {}
+  return typeof event.properties === 'string' ? JSON.parse(event.properties) : event.properties
+}
+
+/**
+ * Latest group_joined event for a membership. Tracking writes after the join
+ * returns, so this waits briefly for the row.
+ */
+export async function latestJoinEvent (userId, groupId) {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const row = await bookshelf.knex('activity_events')
+      .where({
+        event_type: 'group_joined',
+        user_id: userId,
+        group_id: groupId
+      })
+      .orderBy('occurred_at', 'desc')
+      .orderBy('id', 'desc')
+      .first()
+    if (row) return row
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  return null
+}
+
 // Runs fn with FEATURE_FLAG_<name> set to value ('on' or 'off'), then restores it
 export async function withFeatureFlag (name, value, fn) {
   const key = `FEATURE_FLAG_${name}`
@@ -57,4 +84,14 @@ export function expectEqualQuery (actual, expected, { isCollection = true } = {}
   const query = isCollection ? actual.query() : actual
   const reformattedQuery = query.toString().replace(/\n\s*/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')')
   expect(reformattedQuery).to.equal(reformatted)
+}
+
+// Sails reloads api modules along with everything they require, so a test that
+// imports a shared module (e.g. lib/sentry) can hold a different instance than
+// the api module under test. This returns the instance that module actually uses.
+export const dependencyOf = (modulePath, dependencyPath) => {
+  const parent = require.cache[require.resolve(modulePath)]
+  const resolved = require.resolve(dependencyPath)
+  const child = parent && parent.children.find(m => m.id === resolved)
+  return child ? child.exports : require(resolved)
 }

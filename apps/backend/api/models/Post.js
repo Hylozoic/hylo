@@ -1,7 +1,5 @@
 /* globals _, ProjectContribution */
 
-import data from '@emoji-mart/data'
-import { init, getEmojiDataFromNative } from 'emoji-mart'
 import { difference, filter, get, omitBy, uniq, uniqBy, isEmpty, intersection, isUndefined, pick } from 'lodash/fp'
 import { DateTime } from 'luxon'
 import format from 'pg-format'
@@ -23,8 +21,7 @@ import { defaultTimezone, wherePostedInGroups } from '../../lib/group/digest2/ut
 import { publishPostUpdate } from '../../lib/postSubscriptionPublisher'
 import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
 import { groupIdsForPost, track as recordActivity } from '../../lib/analytics/track'
-
-init({ data })
+import emojiLabel from '../../lib/emojiLabel'
 
 /** Records a proposal vote after it has been saved. */
 function recordProposalVote (post, userId, vote) {
@@ -246,8 +243,9 @@ module.exports = bookshelf.Model.extend(Object.assign({
     return type ? relation.query({ where: { type } }) : relation
   },
 
+  // Reports about the post itself; reports about one of its comments are left out
   moderationActions: function () {
-    return this.hasMany(ModerationAction)
+    return this.hasMany(ModerationAction).query(q => q.whereNull('moderation_actions.comment_id'))
   },
 
   postMemberships: function () {
@@ -519,7 +517,16 @@ module.exports = bookshelf.Model.extend(Object.assign({
   },
 
   async addProposalVote ({ userId, optionId }) {
-    const result = await ProposalVote.forge({ post_id: this.id, user_id: userId, option_id: optionId, created_at: new Date() }).save()
+    // A repeat of the same vote (e.g. a double click) is a no-op: keep the existing vote
+    // and don't record the vote event twice.
+    const [row] = await bookshelf.knex('proposal_votes')
+      .insert({ post_id: this.id, user_id: userId, option_id: optionId, created_at: new Date() })
+      .onConflict(['option_id', 'user_id']).ignore()
+      .returning('*')
+    if (!row) {
+      return ProposalVote.query({ where: { user_id: userId, option_id: optionId } }).fetch()
+    }
+    const result = ProposalVote.forge(row)
     Post.afterRelatedMutation(this.id, { changeContext: 'vote' })
     recordProposalVote(this, userId, result)
     return result
@@ -808,8 +815,6 @@ module.exports = bookshelf.Model.extend(Object.assign({
       const reactionsSummary = this.get('reactions_summary') || {}
       const reactionCount = reactionsSummary[emojiFull] || 0
 
-      const emojiObject = await getEmojiDataFromNative(emojiFull)
-
       await new Reaction({
         date_reacted: new Date(),
         entity_id: this.id,
@@ -817,7 +822,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
         emoji_base: emojiFull,
         emoji_full: emojiFull,
         entity_type: 'post',
-        emoji_label: emojiObject.shortcodes
+        emoji_label: emojiLabel(emojiFull)
       }).save({}, { transacting: trx })
 
       await this.addFollowers([userId])
@@ -907,6 +912,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
     REQUEST: 'request',
     RESOURCE: 'resource',
     SUBMISSION: 'submission',
+    TASK: 'task',
     THREAD: 'thread',
     WELCOME: 'welcome'
   },
@@ -1048,7 +1054,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
     const startingSoon = await Post.collection().query(function (qb) {
       wherePostedInGroups(qb, groupIds)
       qb.whereRaw('(posts.start_time between ? and ?)', [startTime, endTime])
-      qb.whereIn('posts.type', ['event', 'offer', 'project', 'proposal', 'resource', 'request'])
+      qb.whereIn('posts.type', ['event', 'offer', 'project', 'task', 'proposal', 'resource', 'request'])
       qb.where('posts.fulfilled_at', null)
       qb.where('posts.active', true)
       qb.orderBy('posts.start_time', 'asc')

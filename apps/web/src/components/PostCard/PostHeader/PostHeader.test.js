@@ -5,12 +5,26 @@ import { AnalyticsEvents } from '@hylo/shared'
 import orm from 'store/models'
 import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
 import { AllTheProviders, render, screen } from 'util/testing/reactTestingLibraryExtended'
-import { updateProposalOutcome } from './PostHeader.store'
+import { toast } from 'sonner'
+import { fetchTaskPlacements, undoTaskDone } from 'store/actions/taskActions'
+import { fulfillPost, updateProposalOutcome } from './PostHeader.store'
 import PostHeader, { TopicsLine } from './PostHeader'
 
 jest.mock('./PostHeader.store', () => ({
   ...jest.requireActual('./PostHeader.store'),
+  fulfillPost: jest.fn(postId => ({ type: 'TEST_FULFILL_POST', meta: { postId } })),
   updateProposalOutcome: jest.fn((postId, proposalOutcome) => ({ type: 'TEST_UPDATE_PROPOSAL_OUTCOME', meta: { postId, proposalOutcome } }))
+}))
+
+jest.mock('store/actions/taskActions', () => ({
+  ...jest.requireActual('store/actions/taskActions'),
+  fetchTaskPlacements: jest.fn(postId => ({ type: 'TEST_FETCH_TASK_PLACEMENTS', meta: { postId } })),
+  undoTaskDone: jest.fn(postId => ({ type: 'TEST_UNDO_TASK_DONE', meta: { postId } }))
+}))
+
+jest.mock('sonner', () => ({
+  ...jest.requireActual('sonner'),
+  toast: Object.assign(jest.fn(), { error: jest.fn() })
 }))
 
 jest.mock('store/actions/trackAnalyticsEvent', () => jest.fn(() => ({ type: 'TEST_TRACK_ANALYTICS_EVENT' })))
@@ -180,6 +194,52 @@ function providersWithCreatorSignedIn () {
   return AllTheProviders({ orm: ormSession.state })
 }
 
+describe('PostHeader on a task', () => {
+  const task = overrides => buildPost({ type: 'task', canEdit: true, taskPlacements: [], ...overrides })
+  const providersWithMemberSignedIn = () => {
+    const ormSession = orm.mutableSession(orm.getEmptyState())
+    ormSession.Me.create({ id: 456, name: 'Member' })
+    return AllTheProviders({ orm: ormSession.state })
+  }
+
+  beforeEach(() => {
+    fulfillPost.mockClear()
+    fetchTaskPlacements.mockClear()
+    undoTaskDone.mockClear()
+    toast.mockClear()
+  })
+
+  it('lets anyone who can work on the task complete it, then reloads its column', async () => {
+    render(<PostHeader {...defaultProps} expanded post={task()} />, { wrapper: providersWithMemberSignedIn() })
+    expect(screen.getByText('Is this task still open?')).toBeInTheDocument()
+    // Tasks have no moderator banner: completing one is ordinary work
+    expect(screen.queryByText('Moderator')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('switch'))
+    expect(fulfillPost).toHaveBeenCalledWith(1)
+    await act(async () => {})
+    expect(fetchTaskPlacements).toHaveBeenCalledWith(1)
+  })
+
+  it('offers Undo after completing it, which asks the server to undo it and reloads its columns', async () => {
+    render(<PostHeader {...defaultProps} expanded post={task({ title: 'Weed' })} />, { wrapper: providersWithMemberSignedIn() })
+    await userEvent.click(screen.getByRole('switch'))
+    await act(async () => {})
+    expect(toast).toHaveBeenCalledWith('Marked "Weed" as done', expect.objectContaining({ id: 'task-done-1' }))
+
+    fetchTaskPlacements.mockClear()
+    const [, { action: undo }] = toast.mock.calls[0]
+    await act(async () => { await undo.onClick() })
+    expect(undoTaskDone).toHaveBeenCalledWith(1)
+    expect(fetchTaskPlacements).toHaveBeenCalledWith(1)
+  })
+
+  it('has no switch for someone who cannot work on the task', () => {
+    render(<PostHeader {...defaultProps} expanded post={task({ canEdit: false })} />, { wrapper: providersWithMemberSignedIn() })
+    expect(screen.queryByText('Is this task still open?')).not.toBeInTheDocument()
+  })
+})
+
 describe('PostHeader proposal outcome', () => {
   const completedProposal = buildPost({ type: 'proposal', proposalStatus: 'completed', fulfilledAt: null })
 
@@ -240,5 +300,17 @@ describe('PostHeader copy link', () => {
 
     expect(navigator.clipboard.writeText).toHaveBeenCalled()
     expect(trackAnalyticsEvent).toHaveBeenCalledWith(AnalyticsEvents.POST_SHARED, expect.objectContaining({ postId: 1, source: 'copy_link' }))
+  })
+
+  it('copies a standalone post URL when the post is open from search', () => {
+    Object.assign(navigator, { clipboard: { writeText: jest.fn() } })
+    render(<PostHeader {...defaultProps} routeParams={{ context: 'search' }} />)
+
+    fireEvent.click(screen.getByTestId('post-header-more-icon'))
+    fireEvent.click(screen.getByText('Copy Link'))
+
+    const copied = navigator.clipboard.writeText.mock.calls[0][0]
+    expect(copied).toEqual(expect.stringMatching(/\/post\/1$/))
+    expect(copied).not.toContain('/search/')
   })
 })

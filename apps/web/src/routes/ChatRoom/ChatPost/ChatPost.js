@@ -325,7 +325,7 @@ export default function ChatPost ({
     { icon: <Trash2 className='w-4 h-4 text-destructive' />, label: 'Remove From Group', onClick: !isCreator && currentUserResponsibilities.includes(RESP_MANAGE_CONTENT) ? removePostWithConfirm : null, red: true, tooltip: 'Remove post from group' }
   ])
 
-  const myEmojis = useMemo(() => postReactions ? postReactions.filter(reaction => reaction.user.id === currentUser.id).map((reaction) => reaction.emojiFull) : [], [postReactions, currentUser])
+  const myEmojis = useMemo(() => postReactions ? postReactions.filter(reaction => currentUser && reaction.user?.id === currentUser.id).map((reaction) => reaction.emojiFull) : [], [postReactions, currentUser])
 
   const moderationActionsGroupUrl = spaceSlug && parentGroupSlug
     ? spaceUrl(parentGroupSlug, spaceSlug, '/moderation')
@@ -420,6 +420,7 @@ export default function ChatPost ({
             <FlagGroupContent
               type='post'
               linkData={{ id, slug: group.slug, type: 'post' }}
+              groupNames={postGroups.map(postGroup => postGroup.name)}
               onClose={() => setFlaggingVisible(false)}
               onFlag={() => onFlagPost({ post })}
             />
@@ -439,7 +440,7 @@ export default function ChatPost ({
                   <Pin className='w-3.5 h-3.5 shrink-0 text-[hsl(45_65%_45%)] dark:text-[hsl(45_65%_62%)]' strokeWidth={2.5} aria-hidden='true' />
                 )}
               </div>
-              <div className='text-xs text-foreground/50'>
+              <div className='text-xs text-foreground-muted'>
                 {DateTimeHelpers.toDateTime(createdAt, { locale: getLocaleFromLocalStorage() }).toFormat('t')}
                 {editedAt && <span>&nbsp;({t('edited')} {DateTimeHelpers.toDateTime(editedAt, { locale: getLocaleFromLocalStorage() }).toFormat('t')})</span>}
               </div>

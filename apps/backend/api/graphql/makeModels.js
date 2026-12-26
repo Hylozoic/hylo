@@ -22,6 +22,7 @@ import {
 import { LOCATION_DISPLAY_PRECISION } from '../../lib/constants'
 import { parseAcceptedPostTypes } from '../models/post/validatePostData'
 import { canEditPost } from '../models/post/postEditPermissions'
+import { boardGroupIdsForMember, placementsForPost } from '../models/task/placement'
 import { listBlockingSpaces } from '../models/space/convertChatSpaceToDiscussion'
 import InvitationService from '../services/InvitationService'
 import {
@@ -129,11 +130,24 @@ function parsePostNoticeData (post) {
   }
 }
 
-export default function makeModels (userId, isAdmin, apiClient) {
-  const nonAdminFilter = makeFilterToggle(!isAdmin)
+export default function makeModels (userId, isAdmin) {
+  // The ids of a column's tasks this user can see. postFilter joins groups_posts, which gives
+  // a task posted to several groups one row per group; selecting ids into a subquery keeps
+  // each task once, so the column's paging and tasksTotal count every task a single time.
+  const visibleTaskIds = (statusId, { assigneeId, hasDueDate, search }) =>
+    postFilter(userId, isAdmin)(Post.query(q => {
+      TaskStatus.tasksQuery(q, statusId, { assigneeId, hasDueDate, ordered: false, search })
+      q.select('posts.id')
+    })).query()
 
-  // XXX: for now give super API users more access, in the future track which groups each client can access
-  const apiFilter = makeFilterToggle(!apiClient || !apiClient.super)
+  // Where a task sits on a board (its column) is per board, and only members of the board's
+  // group see that board's tasks, as with moving them (mutations/task.js)
+  const canSeeBoard = async groupId => {
+    if (isAdmin) return true
+    return !!userId && GroupMembership.hasActiveMembership(userId, groupId)
+  }
+
+  const nonAdminFilter = makeFilterToggle(!isAdmin)
 
   // cache: false on the loaders below. makeSchema reuses this executable schema
   // across requests, so a cached row would stay stale until the process restarts.
@@ -176,7 +190,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
     return viewIds.map(id => byView.get(String(id)) || [])
   }, { cache: false, cacheKeyFn: id => String(id) })
 
-  const blockGroupMemberEnumerationForAnonymous = !userId && !apiClient
+  const blockGroupMemberEnumerationForAnonymous = !userId
 
   /**
    * Anonymous visitors only reach people through public content (post and comment creators, etc.).
@@ -187,13 +201,19 @@ export default function makeModels (userId, isAdmin, apiClient) {
   const fieldsReturning = (value, fields) => Object.fromEntries(fields.map(f => [f, () => value]))
   const publicProfileAttribute = column => person =>
     person.get('is_profile_public') ? person.get(column) : null
+  // Url of the first profile link, which is the person's website.
+  async function firstProfileLinkUrl (person) {
+    const links = await person.profileLinks().fetch()
+    const first = links && links.models && links.models[0]
+    return first ? first.get('url') : null
+  }
   const anonymousPersonGetters = {
     ...fieldsReturning(null, ['contactEmail', 'contactPhone', 'lastActiveAt', 'messageThreadId']),
     bio: publicProfileAttribute('bio'),
-    facebookUrl: publicProfileAttribute('facebook_url'),
-    linkedinUrl: publicProfileAttribute('linkedin_url'),
-    twitterName: publicProfileAttribute('twitter_name'),
-    url: publicProfileAttribute('url'),
+    url: async person => {
+      if (!person.get('is_profile_public')) return null
+      return firstProfileLinkUrl(person)
+    },
 
     // Total fields must stay as getters because _loadMany never calls the tap callback,
     // which would leave the standard .Total Promise hanging forever.
@@ -238,14 +258,14 @@ export default function makeModels (userId, isAdmin, apiClient) {
 
   /**
    * When public_member_directory is false on the parent group, only active members of that group
-   * (plus admins and super API clients) may load members / stewards / moderators / memberships.
+   * (plus admins) may load members / stewards / moderators / memberships.
    * Anonymous callers are handled by blockGroupMemberEnumerationForAnonymous above.
    */
   function applyPublicMemberDirectoryGuard (relation) {
     if (blockGroupMemberEnumerationForAnonymous) {
       return emptyGroupPeopleRelation(relation)
     }
-    if (!userId || isAdmin || (apiClient && apiClient.super)) {
+    if (!userId || isAdmin) {
       return relation
     }
     const groupId = relation.relatedData.parentId
@@ -271,7 +291,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
       q.whereRaw('false')
       return
     }
-    if (userId && !isAdmin && !(apiClient && apiClient.super)) {
+    if (userId && !isAdmin) {
       q.whereRaw(
         `(
           COALESCE((SELECT (g.settings->>'public_member_directory')::boolean FROM groups g WHERE g.id = ?), false) = true
@@ -352,15 +372,11 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'hasRegistered',
         'intercomHash',
         'is_profile_public',
-        'linkedin_url',
         'location',
-        'facebook_url',
         'name',
         'new_notification_count',
         'tagline',
-        'twitter_name',
-        'updated_at',
-        'url'
+        'updated_at'
       ],
       relations: [
         'groups',
@@ -369,6 +385,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'locationObject',
         { groupRoles: { querySet: true, filter: filterGroupRolesByGroup } },
         { affiliations: { querySet: true } },
+        { profileLinks: { querySet: true } },
         { groupInvitesPending: { querySet: true } },
         {
           joinRequests: {
@@ -411,6 +428,8 @@ export default function makeModels (userId, isAdmin, apiClient) {
         // Never expose null names to clients — they call .split() etc.
         name: p => p.get('name') || '',
         pendingEmail: u => getPendingEmail(u),
+        url: firstProfileLinkUrl,
+        ...fieldsReturning(null, ['facebookUrl', 'linkedinUrl', 'twitterName']),
         rsvpCalendarUrl: u => u.rsvpCalendarUrl(),
         settings: u => mapKeys(camelCase, u.get('settings'))
       }
@@ -546,15 +565,21 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'anonymous',
         'groupId',
         'created_at',
-        'updated_at'
+        'updated_at',
+        'queue',
+        'category',
+        'resolved_at'
       ],
-      relations: ['post', 'reporter', 'agreements', 'platformAgreements', 'group'],
+      relations: ['post', 'reporter', 'agreements', 'platformAgreements', 'group', 'comment', 'reportedUser', 'resolvedBy'],
       getters: {
-        anonymous: ma => ma.get('anonymous') === 'true'
+        anonymous: ma => ma.get('anonymous') === 'true',
+        commentId: ma => ma.get('comment_id'),
+        messageThreadId: ma => ma.get('message_thread_id'),
+        threadParticipants: ma => ma.threadParticipants()
       },
-      fetchMany: ({ first = 20, offset = 0, slug, sortBy }) =>
+      fetchMany: ({ first = 20, offset = 0, slug, sortBy, queue, status }) =>
         searchQuerySet('forModerationActions', {
-          first, offset, currentUserId: userId, slug, sortBy
+          first, offset, currentUserId: userId, slug, sortBy, queue, status
         })
     },
 
@@ -566,10 +591,6 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'banner_url',
         'bio',
         'is_profile_public',
-        'twitter_name',
-        'linkedin_url',
-        'facebook_url',
-        'url',
         'last_active_at',
         'tagline'
       ],
@@ -581,6 +602,8 @@ export default function makeModels (userId, isAdmin, apiClient) {
         contactPhone: p => userId ? p.get('contact_phone') : null,
         enrolledAt: p => p.pivot && p.pivot.get('created_at'),
         location: p => (userId || p.get('is_profile_public')) ? p.get('location') : null,
+        url: firstProfileLinkUrl,
+        ...fieldsReturning(null, ['facebookUrl', 'linkedinUrl', 'twitterName']),
         locationObject: async p => {
           if (!userId && !p.get('is_profile_public')) return null
           await p.load('locationObject')
@@ -624,6 +647,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
         // locationObject only via getter above (redacted for anonymous)
         { groupRoles: { querySet: true, filter: filterGroupRolesByGroup } },
         { affiliations: { querySet: true } },
+        { profileLinks: { querySet: true, filter: allowPublicProfileRelation } },
         { eventsAttending: { querySet: true } },
         // This fix is required for web and mobile, to avoid action posts showing up in member profiles
         {
@@ -642,6 +666,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
               filter,
               forCollection,
               groupSlugs,
+              hasDueDate,
               interactedWithBy,
               isFulfilled,
               mentionsOf,
@@ -670,6 +695,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
                   cursor,
                   forCollection,
                   groupSlugs,
+                  hasDueDate,
                   interactedWithBy,
                   isFulfilled,
                   mentionsOf,
@@ -709,7 +735,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
           }
         }
       ],
-      filter: nonAdminFilter(apiFilter(personFilter(userId))),
+      filter: nonAdminFilter(personFilter(userId)),
       isDefaultTypeForTable: true,
       fetchMany: ({ boundingBox, first, order, sortBy, offset, search, autocomplete, groupIds, filter, excludeGroupId, requireName }) =>
         searchQuerySet('users', {
@@ -818,6 +844,14 @@ export default function makeModels (userId, isAdmin, apiClient) {
           }
         },
         savedAt: p => p.savedAtForUser(userId),
+        // A task's column is per board: show only the boards of groups the viewer belongs to
+        taskPlacements: async p => {
+          if (!p.isTask()) return []
+          const placements = await placementsForPost(p.id)
+          if (isAdmin) return placements
+          const memberOf = await boardGroupIdsForMember(userId, placements.map(pl => pl.groupId))
+          return placements.filter(pl => memberOf.has(pl.groupId))
+        },
         tokensAllocated: async p => {
           if (!userId) return null
           const postUser = await PostUser.find(p.get('id'), userId)
@@ -904,6 +938,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
         first,
         forCollection,
         groupSlugs,
+        hasDueDate,
         interactedWithBy,
         isFulfilled,
         mentionsOf,
@@ -930,6 +965,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
           cursor,
           forCollection,
           groupSlugs,
+          hasDueDate,
           interactedWithBy,
           isFulfilled,
           limit: first,
@@ -1084,6 +1120,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
               cursor,
               forCollection,
               filter,
+              hasDueDate,
               isAnnouncement,
               isFulfilled,
               order,
@@ -1101,6 +1138,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
                 collectionToFilterOut,
                 cursor,
                 forCollection,
+                hasDueDate,
                 isAnnouncement,
                 isFulfilled,
                 order,
@@ -1221,7 +1259,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
           viewPosts: {
             querySet: true,
             arguments: () => [userId],
-            filter: (relation, { activePostsOnly = false, afterTime, beforeTime, boundingBox, collectionToFilterOut, filter, forCollection, isFulfilled, order, rsvpResponse, search, sortBy, topic, topics, types }) =>
+            filter: (relation, { activePostsOnly = false, afterTime, beforeTime, boundingBox, collectionToFilterOut, filter, forCollection, hasDueDate, isFulfilled, order, rsvpResponse, search, sortBy, topic, topics, types }) =>
               relation.query(q => {
                 filterAndSortPosts({
                   activePostsOnly,
@@ -1230,6 +1268,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
                   boundingBox,
                   collectionToFilterOut,
                   forCollection,
+                  hasDueDate,
                   isFulfilled,
                   order,
                   rsvpResponse,
@@ -1268,6 +1307,19 @@ export default function makeModels (userId, isAdmin, apiClient) {
         // jsonb may come back as a JSON string after save; [String] cannot serialize that.
         acceptedPostTypes: g => parseAcceptedPostTypes(g.get('accepted_post_types')),
         eventCalendarUrl: g => g.eventCalendarUrl(),
+        taskEvents: async (g, { sinceDaysAgo = 1 }) => {
+          if (!userId || !(await GroupMembership.hasActiveMembership(userId, g))) return []
+          return TaskEvent.recentForGroup(g.id, sinceDaysAgo)
+        },
+        // Read through the group, so a column is only seen by those who can see its board
+        taskStatus: (g, { id }) => id
+          ? TaskStatus.where({ id, group_id: g.id }).fetch()
+          : null,
+        // A member opening the board for the first time gets the default columns, unless only the
+        // existing ones are asked for (the post editor's column choice, which skips unused boards)
+        taskStatuses: async (g, { existingOnly } = {}) => !existingOnly && userId && await GroupMembership.hasActiveMembership(userId, g)
+          ? TaskStatus.ensureForGroup(g.id)
+          : TaskStatus.forGroup(g.id),
         // commonRoles: async g => g.commonRoles(),
         canAccess: g => g ? g.canAccess(userId) : false,
         chatConverted: g => Boolean(g && g.getSetting('chat_converted_to_post_id')),
@@ -1418,7 +1470,7 @@ export default function makeModels (userId, isAdmin, apiClient) {
         typeDescriptor: g => g.get('type_descriptor') || (g.get('type') ? startCase(g.get('type')) : 'Group'),
         typeDescriptorPlural: g => g.get('type_descriptor_plural') || (g.get('type') ? pluralize(startCase(g.get('type'))) : 'Groups')
       },
-      filter: nonAdminFilter(apiFilter(groupFilter(userId))),
+      filter: nonAdminFilter(groupFilter(userId)),
       fetchMany: ({ allowedInPublic, autocomplete, boundingBox, context, farmQuery, filter, first, groupIds, groupType, nearCoord, offset, onlyMine, order, parentSlugs, search, sortBy, visibility }) =>
         searchQuerySet('groups', {
           allowedInPublic,
@@ -1635,6 +1687,26 @@ export default function makeModels (userId, isAdmin, apiClient) {
       attributes: [
         'text'
       ]
+    },
+
+    UserProfileLink: {
+      model: UserProfileLink,
+      attributes: [
+        'id',
+        'url',
+        'title',
+        'icon_url',
+        'sort_order',
+        'created_at',
+        'updated_at'
+      ],
+      relations: [{ user: { alias: 'person' } }],
+      getters: {
+        iconUrl: upl => upl.get('icon_url'),
+        sortOrder: upl => upl.get('sort_order'),
+        createdAt: upl => upl.get('created_at'),
+        updatedAt: upl => upl.get('updated_at')
+      }
     },
 
     Affiliation: {
@@ -1878,6 +1950,45 @@ export default function makeModels (userId, isAdmin, apiClient) {
       fetchMany: args => TagFollow.query()
     },
 
+    TaskEvent: {
+      model: TaskEvent,
+      attributes: [
+        'id',
+        'created_at',
+        'meta',
+        'type'
+      ],
+      relations: ['actor', 'post']
+    },
+
+    TaskStatus: {
+      model: TaskStatus,
+      attributes: [
+        'id',
+        'category',
+        'name',
+        'order'
+      ],
+      relations: ['group'],
+      getters: {
+        // A column's tasks are only shown to members of the board's group
+        tasks: async (status, { first = 100, offset = 0, assigneeId, hasDueDate, search }) => {
+          if (!(await canSeeBoard(status.get('group_id')))) return []
+          return Post.query(q => {
+            q.whereIn('posts.id', visibleTaskIds(status.id, { assigneeId, hasDueDate, search }))
+            TaskStatus.tasksQuery(q, status.id, { assigneeId })
+            q.limit(Math.max(1, Math.min(first, 500))).offset(Math.max(0, offset))
+          }).fetchAll().then(result => result.models)
+        },
+        tasksTotal: async (status, { assigneeId, hasDueDate, search }) => {
+          if (!(await canSeeBoard(status.get('group_id')))) return 0
+          return Post.query(q => {
+            q.whereIn('posts.id', visibleTaskIds(status.id, { assigneeId, hasDueDate, search }))
+          }).count().then(Number)
+        }
+      }
+    },
+
     Track: {
       model: Track,
       attributes: [
@@ -1917,8 +2028,6 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'created_at',
         'criteria',
         'hide_final_results_from_participants',
-        'max_token_allocation',
-        'min_token_allocation',
         'require_budget',
         'show_realtime_submissions',
         'show_realtime_votes',
@@ -1942,6 +2051,8 @@ export default function makeModels (userId, isAdmin, apiClient) {
         canVote: r => r && userId ? r.canUserVote(userId) : false,
         isParticipating: r => r && userId && r.isParticipating(userId),
         joinedAt: r => r && userId ? r.joinedAt(userId) : null,
+        maxTokenAllocation: r => r ? r.allocationLimits().max : 1,
+        minTokenAllocation: r => r ? r.allocationLimits().min : 0,
         // Participants = space members; use cached groups.num_members
         numParticipants: async r => {
           if (!r) return 0
@@ -2054,8 +2165,31 @@ export default function makeModels (userId, isAdmin, apiClient) {
         'created_at',
         'updated_at'
       ],
-      relations: [{ otherUser: { alias: 'person' } }],
-      fetchMany: ({ autocomplete, excludeGroupId, requireName } = {}) => UserConnection.query(q => {
+      // No personFilter on person: the filter below already limits rows to the current
+      // user's own connections and drops anyone blocked either way. personFilter only knows
+      // the user's outgoing connections, so it would hide people who messaged them.
+      relations: [{ otherUser: { alias: 'person', skipModelFilter: true } }],
+      fetchMany: ({ autocomplete, excludeGroupId, includeIncoming, requireName } = {}) => UserConnection.query(q => {
+        if (includeIncoming && userId) {
+          // Connections count in both directions for messaging (#1815), but a row is only
+          // written for the sender. Read the rows of people who messaged the current user
+          // swapped round, so they look like the user's own (user_id = me, other_user_id =
+          // them, which `person` and the filters below read), skipping anyone the user
+          // already has a row for.
+          const knex = bookshelf.knex
+          const columns = ['id', 'user_id', 'other_user_id', 'type', 'created_at', 'updated_at']
+          const incoming = knex('user_connections as incoming')
+            .select('incoming.id', 'incoming.other_user_id as user_id', 'incoming.user_id as other_user_id',
+              'incoming.type', 'incoming.created_at', 'incoming.updated_at')
+            .where('incoming.other_user_id', userId)
+            .whereNotExists(knex('user_connections as outgoing')
+              .select(knex.raw('1'))
+              .where('outgoing.user_id', userId)
+              .whereRaw('outgoing.other_user_id = incoming.user_id'))
+          q.from(knex('user_connections').select(columns).where('user_id', userId)
+            .unionAll(incoming)
+            .as('user_connections'))
+        }
         if (autocomplete) {
           const term = String(autocomplete).trim().replace(/[%_]/g, '')
           if (term) {

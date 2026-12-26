@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql'
 import { isEmpty, mapKeys, pick, snakeCase, size, trim } from 'lodash'
 import { v4 as uuidv4 } from 'uuid'
+import { SKILL_MAX_LENGTH } from '@hylo/shared'
 import convertGraphqlData from './convertGraphqlData'
 import { startEmailChange, validateEmailChange } from './emailChange'
 import { pushToSockets, userRoom } from '../../services/Websockets'
@@ -21,6 +22,12 @@ export {
   refundContentAccess,
   recordStripePurchase
 } from './contentAccess'
+export {
+  createUserProfileLink,
+  updateUserProfileLink,
+  deleteUserProfileLink,
+  reorderUserProfileLinks
+} from './userProfileLink'
 export {
   createComment,
   createMessage,
@@ -122,6 +129,16 @@ export {
   clearModerationAction,
   recordClickthrough
 } from './moderation_actions'
+export {
+  assignTask,
+  createTaskStatus,
+  deleteTaskStatus,
+  moveTask,
+  unassignTask,
+  undoTaskDone,
+  updateTaskStatus
+} from './task'
+export { convertProjectToSpace } from './projectSpace'
 export {
   addPeopleToProjectRole,
   createProject,
@@ -365,8 +382,8 @@ async function createSkill (name) {
   name = trim(name)
   if (isEmpty(name)) {
     throw new GraphQLError('Skill cannot be blank')
-  } else if (size(name) > 39) {
-    throw new GraphQLError('Skill must be less than 40 characters')
+  } else if (size(name) > SKILL_MAX_LENGTH) {
+    throw new GraphQLError(`Skill must be ${SKILL_MAX_LENGTH} characters or fewer`)
   }
   let skill
   try {

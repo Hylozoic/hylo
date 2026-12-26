@@ -3,6 +3,8 @@ exports.es = {
   apiInviteMessageSubject: (name) => `Únete a mí ${name} en Hylo!`,
   clientInviteSubjectDefault: (name) => `Te han invitado a unirte a ${name} en Hylo`,
   clientInviteMessageDefault: ({ userName, groupName }) => `Hola ${userName}, <br><br> Estamos emocionados de darle la bienvenida a nuestra comunidad. Haga clic a continuación para unirse ${groupName} en Hylo.`,
+  commentDigestMentionedIn: () => 'Te mencionaron en',
+  commentDigestNewCommentsOn: () => 'Nuevos comentarios en',
   createInvitationSubject: (name) => `Únete a mí ${name} en Hylo!`,
   createInvitationMessage: (name) => `¡Hola!\n\nTe invito a unirte a ${name} en Hylo.\n\n${name} está usando Hylo para nuestra comunidad en línea: este es nuestro espacio dedicado a la comunicación y la colaboración.`,
   CreatorEmail: () => 'Correo Electrónico del Creador',
@@ -41,8 +43,18 @@ exports.es = {
   moderationFlaggedPostEmailContent: ({ post, group }) => `Tu publicación "${post.summary()}" en el grupo ${group.get('name')} fue denunciada como violando un acuerdo de grupo. \n`,
   moderationReporterClearedPostEmailContent: ({ post, group }) => `La publicación "${post.summary()}" en el grupo ${group.get('name')} que denunciaste fue eliminada por violar un acuerdo de grupo. \n`,
   moderationYouFlaggedAPost: () => 'Has denunciado una publicación',
+  rsvpGoing: () => 'asistiendo a',
+  rsvpInterested: () => 'interesado/a en',
+  rsvpNotGoing: () => 'ausente de',
   moderationYouFlaggedPostEmailContent: ({ post, group }) => `Has denunciado la publicación "${post.summary()}" en el grupo ${group.get('name')} como violando un acuerdo de grupo. \n`,
   moderationYourPostWasFlagged: () => 'Tu publicación fue denunciada',
+  moderationYouFlaggedAComment: () => 'Has denunciado un comentario',
+  moderationYourCommentWasFlagged: () => 'Tu comentario fue denunciado',
+  moderationClearedFlagFromYourComment: () => 'El moderador eliminó una denuncia de tu comentario',
+  moderationYouFlaggedCommentEmailContent: ({ summary, group }) => `Has denunciado el comentario "${summary}" en el grupo ${group.get('name')} como violando un acuerdo de grupo. \n`,
+  moderationFlaggedCommentEmailContent: ({ summary, group }) => `Tu comentario "${summary}" en el grupo ${group.get('name')} fue denunciado como violando un acuerdo de grupo. \n`,
+  moderationClearedCommentEmailContent: ({ summary, group }) => `Se retiró la denuncia de tu comentario "${summary}" en el grupo ${group.get('name')}; no viola ningún acuerdo de grupo. \n`,
+  moderationReporterClearedCommentEmailContent: ({ summary, group }) => `Se retiró la denuncia del comentario "${summary}" en el grupo ${group.get('name')} que denunciaste; no viola ningún acuerdo de grupo. \n`,
   moderationPostClosedEmailSubject: () => 'Tu publicación fue cerrada',
   moderationPostReopenedEmailSubject: () => 'Tu publicación fue reabierta',
   moderationPostClosedEmailContent: ({ post, group, actor }) => `${actor.get('name')} cerró tu publicación "${post.summary()}" en el grupo ${group.get('name')}. \n`,
@@ -80,6 +92,12 @@ exports.es = {
   textForGroupPeerGroupInvite: ({ actor, fromGroup, toGroup }) => `${actor.get('name')} invitó a tu grupo ${toGroup.get('name')} a formar una relación de pares con ${fromGroup.get('name')}`,
   textForGroupPeerGroupInviteAccepted: ({ actor, fromGroup, toGroup }) => `${actor.get('name')} aceptó la relación de pares entre ${fromGroup.get('name')} y ${toGroup.get('name')}`,
   textForMemberJoinedGroup: ({ group, actor }) => `Un nuevo miembro se ha unido a ${group.get('name')}: ${actor.get('name')}`,
+  textForTask: ({ post, actor, reason, meta = {} }) => {
+    const name = post.summary()
+    if (reason === 'taskAssigned') return `${actor.get('name')} te asignó la tarea "${name}"`
+    if (reason === 'taskStatusChanged') return `${actor.get('name')} movió "${name}" a ${meta.statusName}`
+    return meta.when === 'today' ? `"${name}" vence hoy` : `"${name}" vence mañana`
+  },
   textForPostModeratedFulfillment: ({ post, actor, reason }) => {
     const postName = post.summary()
     if (reason === 'postUnfulfilled') {

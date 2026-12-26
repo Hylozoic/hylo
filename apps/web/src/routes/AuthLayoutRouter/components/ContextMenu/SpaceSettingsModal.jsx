@@ -137,7 +137,7 @@ function PaidSpaceAccessSection ({ parentGroup, spaceId }) {
       <div>
         <div className='text-sm font-medium text-foreground mb-1'>{t('Offerings that include this space')}</div>
         {loading && (
-          <p className='text-sm text-foreground/60'>{t('Loading...')}</p>
+          <p className='text-sm text-foreground-muted'>{t('Loading...')}</p>
         )}
         {!loading && spaceOfferings.length > 0 && (
           <ul className='flex flex-col gap-1.5'>
@@ -148,7 +148,7 @@ function PaidSpaceAccessSection ({ parentGroup, spaceId }) {
               >
                 <span className='truncate'>{offering.name}</span>
                 {offering.publishStatus && offering.publishStatus !== 'published' && (
-                  <span className='shrink-0 text-xs text-foreground/50 capitalize'>
+                  <span className='shrink-0 text-xs text-foreground-muted capitalize'>
                     {offering.publishStatus}
                   </span>
                 )}
@@ -302,6 +302,8 @@ export default function SpaceSettingsModal ({ space: spaceProp, view, parentGrou
   const [frVotingMethod, setFrVotingMethod] = useState(fundingRound?.votingMethod || 'token_allocation_constant')
   const [frTotalTokens, setFrTotalTokens] = useState(fundingRound?.totalTokens ?? '')
   const [frTokenType, setFrTokenType] = useState(fundingRound?.tokenType || 'Votes')
+  const [frMinTokenAllocation, setFrMinTokenAllocation] = useState(fundingRound?.minTokenAllocation ?? 0)
+  const [frMaxTokenAllocation, setFrMaxTokenAllocation] = useState(fundingRound?.maxTokenAllocation ?? 1)
   const [frAllowSelfVoting, setFrAllowSelfVoting] = useState(!!fundingRound?.allowSelfVoting)
   const [frAllowLateJoiners, setFrAllowLateJoiners] = useState(!!fundingRound?.allowLateJoiners)
   const [frHideFinalResults, setFrHideFinalResults] = useState(!!fundingRound?.hideFinalResultsFromParticipants)
@@ -425,6 +427,8 @@ export default function SpaceSettingsModal ({ space: spaceProp, view, parentGrou
     setFrVotingMethod(fundingRound.votingMethod || 'token_allocation_constant')
     setFrTotalTokens(fundingRound.totalTokens ?? '')
     setFrTokenType(fundingRound.tokenType || 'Votes')
+    setFrMinTokenAllocation(fundingRound.minTokenAllocation ?? 0)
+    setFrMaxTokenAllocation(fundingRound.maxTokenAllocation ?? 1)
     setFrAllowSelfVoting(!!fundingRound.allowSelfVoting)
     setFrAllowLateJoiners(!!fundingRound.allowLateJoiners)
     setFrHideFinalResults(!!fundingRound.hideFinalResultsFromParticipants)
@@ -544,6 +548,8 @@ export default function SpaceSettingsModal ({ space: spaceProp, view, parentGrou
           votingMethod: frVotingMethod,
           totalTokens: frTotalTokens === '' ? null : Number(frTotalTokens),
           tokenType: frTokenType,
+          minTokenAllocation: frMinTokenAllocation === '' ? 0 : Number(frMinTokenAllocation),
+          maxTokenAllocation: frMaxTokenAllocation === '' ? 1 : Number(frMaxTokenAllocation),
           allowSelfVoting: frAllowSelfVoting,
           allowLateJoiners: frAllowLateJoiners,
           hideFinalResultsFromParticipants: frHideFinalResults,
@@ -570,7 +576,7 @@ export default function SpaceSettingsModal ({ space: spaceProp, view, parentGrou
     } finally {
       setIsSaving(false)
     }
-  }, [dispatch, space?.id, space?.slug, parentGroup?.id, view?.id, name, slug, slugValid, description, icon, bannerUrl, purpose, locationObject, geoShape, postTypes, access, accessOptions, requiredRoles, welcomeTouched, welcomeDraft, welcomeView, showWelcomePage, space?.settings?.showWelcomePage, autoAddMembers, track?.id, actionDescriptor, actionDescriptorPlural, completionRole, fundingRound?.id, frSubmissionsOpenAt, frSubmissionsCloseAt, frVotingOpensAt, frVotingClosesAt, frVotingMethod, frTotalTokens, frTokenType, frAllowSelfVoting, frAllowLateJoiners, frHideFinalResults, frRequireBudget, frShowRealtimeSubmissions, frShowRealtimeVotes, frSubmissionDescriptor, frSubmissionDescriptorPlural, frSubmitterRoles, frVoterRoles, onClose])
+  }, [dispatch, space?.id, space?.slug, parentGroup?.id, view?.id, name, slug, slugValid, description, icon, bannerUrl, purpose, locationObject, geoShape, postTypes, access, accessOptions, requiredRoles, welcomeTouched, welcomeDraft, welcomeView, showWelcomePage, space?.settings?.showWelcomePage, autoAddMembers, track?.id, actionDescriptor, actionDescriptorPlural, completionRole, fundingRound?.id, frSubmissionsOpenAt, frSubmissionsCloseAt, frVotingOpensAt, frVotingClosesAt, frVotingMethod, frTotalTokens, frTokenType, frMinTokenAllocation, frMaxTokenAllocation, frAllowSelfVoting, frAllowLateJoiners, frHideFinalResults, frRequireBudget, frShowRealtimeSubmissions, frShowRealtimeVotes, frSubmissionDescriptor, frSubmissionDescriptorPlural, frSubmitterRoles, frVoterRoles, onClose])
 
   /** Convert this space into a child group of the parent. */
   const handleConvertToChildGroup = useCallback(async () => {
@@ -835,6 +841,10 @@ export default function SpaceSettingsModal ({ space: spaceProp, view, parentGrou
             setTotalTokens={setFrTotalTokens}
             tokenType={frTokenType}
             setTokenType={setFrTokenType}
+            minTokenAllocation={frMinTokenAllocation}
+            setMinTokenAllocation={setFrMinTokenAllocation}
+            maxTokenAllocation={frMaxTokenAllocation}
+            setMaxTokenAllocation={setFrMaxTokenAllocation}
             allowSelfVoting={frAllowSelfVoting}
             setAllowSelfVoting={setFrAllowSelfVoting}
             allowLateJoiners={frAllowLateJoiners}

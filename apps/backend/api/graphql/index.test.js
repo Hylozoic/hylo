@@ -141,6 +141,54 @@ describe('graphql request handler', () => {
     })
   })
 
+  describe('connections', () => {
+    it('includes people who messaged me only with includeIncoming, once each, as the other person', async () => {
+      const messagedMe = await factories.user().save()
+      const messagedEachOther = await factories.user().save()
+      const blockedMe = await factories.user().save()
+      await UserConnection.create(messagedMe.id, user.id, UserConnection.Type.MESSAGE)
+      await UserConnection.create(messagedEachOther.id, user.id, UserConnection.Type.MESSAGE)
+      await UserConnection.create(user.id, messagedEachOther.id, UserConnection.Type.MESSAGE)
+      await UserConnection.create(blockedMe.id, user.id, UserConnection.Type.MESSAGE)
+      await BlockedUser.create(blockedMe.id, user.id)
+
+      let executionResult
+      try {
+        ({ executionResult } = await handler.inject({
+          document: `{
+            outgoing: connections(first: 50) { items { person { id } } }
+            both: connections(first: 50, includeIncoming: true) { total items { person { id } } }
+          }`,
+          serverContext: { req, res }
+        }))
+      } finally {
+        // Later tests query as this user: a block hides posts with no author, for example
+        await bookshelf.knex('blocked_users').where('user_id', blockedMe.id).del()
+        await bookshelf.knex('user_connections').where('user_id', user.id).orWhere('other_user_id', user.id).del()
+      }
+      expect(executionResult.errors).to.be.undefined
+      const personIds = set => set.items.map(c => c.person.id).sort()
+      expect(personIds(executionResult.data.outgoing)).to.deep.equal([String(messagedEachOther.id)])
+      expect(personIds(executionResult.data.both)).to.deep.equal([String(messagedEachOther.id), String(messagedMe.id)].sort())
+      expect(executionResult.data.both.total).to.equal(2)
+    })
+  })
+
+  describe('deprecated social profile fields', () => {
+    it('still resolves to null on Me and Person for older mobile app builds', async () => {
+      const { executionResult } = await handler.inject({
+        document: `{
+          me { facebookUrl linkedinUrl twitterName }
+          person(id: "${user2.id}") { facebookUrl linkedinUrl twitterName }
+        }`,
+        serverContext: { req, res }
+      })
+      const nulls = { facebookUrl: null, linkedinUrl: null, twitterName: null }
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data).to.deep.equal({ me: nulls, person: nulls })
+    })
+  })
+
   describe('retained paid access for former members', () => {
     const grantGroupScope = (userId, groupId, sourceId, expiresAt = null) =>
       bookshelf.knex('user_scopes').insert({
@@ -579,9 +627,59 @@ describe('graphql request handler', () => {
     })
   })
 
+  describe('with a malformed id', () => {
+    it('returns null for post and person instead of a database error', async () => {
+      const { executionResult } = await handler.inject({
+        document: `{
+          post(id: "${post.id}View") { id }
+          person(id: "${user.id}View") { id }
+        }`,
+        serverContext: { req, res }
+      })
+
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data).to.deep.equal({ post: null, person: null })
+    })
+  })
+
   describe('without a logged-in user', () => {
     beforeEach(() => {
       req.session = {}
+    })
+
+    it('returns null for a malformed post or person id', async () => {
+      const { executionResult } = await handler.inject({
+        document: `{
+          post(id: "56667View") { id }
+          person(id: "56667View") { id }
+        }`,
+        serverContext: { req, res }
+      })
+
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data).to.deep.equal({ post: null, person: null })
+    })
+
+    it('returns only the public posts of a public group from viewPosts', async () => {
+      const publicGroup = await factories.group({ visibility: Group.Visibility.PUBLIC }).save()
+      const author = await factories.user().save()
+      await publicGroup.addMembers([author.id])
+      const publicPost = await factories.post({ type: Post.Type.DISCUSSION, user_id: author.id, is_public: true }).save()
+      await publicPost.groups().attach(publicGroup.id)
+      const privatePost = await factories.post({ type: Post.Type.DISCUSSION, user_id: author.id, is_public: false }).save()
+      await privatePost.groups().attach(publicGroup.id)
+
+      const { executionResult } = await handler.inject({
+        document: `{
+          group(id: ${publicGroup.id}) {
+            viewPosts(first: 10) { items { id } }
+          }
+        }`,
+        serverContext: { req, res }
+      })
+
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data.group.viewPosts.items).to.deep.equal([{ id: String(publicPost.id) }])
     })
 
     it('shows "not logged in" errors for most queries', async () => {
@@ -619,9 +717,6 @@ describe('graphql request handler', () => {
         contact_phone: '5551212',
         location: 'Barcelona, Spain',
         bio: 'secret bio',
-        facebook_url: 'https://facebook.com/member',
-        linkedin_url: 'https://linkedin.com/in/member',
-        twitter_name: 'member',
         last_active_at: new Date()
       }).save()
       await publicGroup.addMembers([member.id])
@@ -633,7 +728,7 @@ describe('graphql request handler', () => {
             items {
               id
               members(first: 5) {
-                items { id name contactEmail contactPhone location bio facebookUrl linkedinUrl twitterName lastActiveAt }
+                items { id name contactEmail contactPhone location bio lastActiveAt }
               }
             }
           }
@@ -668,19 +763,20 @@ describe('graphql request handler', () => {
         contact_phone: '5551212',
         location: 'Barcelona, Spain',
         bio: 'secret bio',
-        facebook_url: 'https://facebook.com/author',
-        linkedin_url: 'https://linkedin.com/in/author',
-        twitter_name: 'author',
-        url: 'https://author.example.com',
         last_active_at: new Date()
       }).save()
+      await UserProfileLink.create({
+        userId: author.id,
+        url: 'https://author.example.com',
+        title: null
+      })
       const authorGroup = await factories.group().save()
       await authorGroup.addMembers([author.id])
       const publicPost = await factories.post({ user_id: author.id, is_public: true }).save()
       await authorGroup.posts().attach(publicPost)
       await factories.comment({ post_id: publicPost.id, user_id: author.id }).save()
 
-      const profileFields = `id name tagline contactEmail contactPhone location bio facebookUrl linkedinUrl twitterName url lastActiveAt
+      const profileFields = `id name tagline contactEmail contactPhone location bio url lastActiveAt
         locationObject { id } memberships { id } membershipsTotal groupRoles { items { id } } skills { items { name } } posts { items { id } }`
       const { executionResult } = await handler.inject({
         document: `{
@@ -701,9 +797,6 @@ describe('graphql request handler', () => {
         contactPhone: null,
         location: null,
         bio: null,
-        facebookUrl: null,
-        linkedinUrl: null,
-        twitterName: null,
         url: null,
         lastActiveAt: null,
         locationObject: null,
@@ -724,9 +817,13 @@ describe('graphql request handler', () => {
         tagline: 'hello there',
         bio: 'Visible bio',
         contact_email: 'hidden@example.com',
-        facebook_url: 'https://facebook.com/public',
         is_profile_public: true
       }).save()
+      await UserProfileLink.create({
+        userId: person.id,
+        url: 'https://example.com/public',
+        title: null
+      })
       const skill = await factories.skill({ name: `dreaming-${suffix}` }).save()
       await skill.users().attach({ user_id: person.id })
       const publicGroup = await factories.group({
@@ -748,7 +845,7 @@ describe('graphql request handler', () => {
             tagline
             bio
             contactEmail
-            facebookUrl
+            url
             skills { items { name } }
             memberships { id group { name } }
           }
@@ -764,7 +861,7 @@ describe('graphql request handler', () => {
         tagline: 'hello there',
         bio: 'Visible bio',
         contactEmail: null,
-        facebookUrl: 'https://facebook.com/public'
+        url: 'https://example.com/public'
       })
       expect(profile.skills.items.map(item => item.name)).to.include(`dreaming-${suffix}`)
       const groupNames = profile.memberships.map(membership => membership.group.name)
@@ -976,6 +1073,125 @@ describe('graphql request handler', () => {
           }
         })
       })
+    })
+  })
+
+  describe('public posts outside the Commons', () => {
+    let token, commonsPost, spacePost, linkPost, privatePost, closedSpace, hiddenPosts
+
+    const run = async (document, session = req.session) => {
+      req.session = session
+      const { executionResult } = await handler.inject({ document, serverContext: { req, res } })
+      expect(executionResult.errors).to.not.be.ok
+      return executionResult.data
+    }
+    const publicStreamIds = async session => (await run(`{
+      posts(context: "public", first: 1000) { items { id } }
+    }`, session)).posts.items.map(p => p.id)
+    const searchIds = async () => (await run(`{
+      search(term: "${token}", type: "post", first: 50) { items { content { ... on Post { id } } } }
+    }`)).search.items.map(i => i.content.id)
+
+    before(async () => {
+      token = `zzcommons${randomUUID().replace(/-/g, '')}0`
+      const commons = await factories.group({ allow_in_public: true }).save()
+      const commonsSpace = await factories.group({ type: 'space', parent_id: commons.id, allow_in_public: false }).save()
+      const closed = await factories.group({ allow_in_public: false }).save()
+      closedSpace = await factories.group({ type: 'space', parent_id: closed.id, allow_in_public: false }).save()
+      const author = await factories.user().save()
+      const makePost = async (inGroup, isPublic, alsoIn) => {
+        const p = await factories.post({ type: Post.Type.DISCUSSION, name: `${token} post`, user_id: author.id, is_public: isPublic }).save()
+        await inGroup.posts().attach(p)
+        if (alsoIn) await alsoIn.posts().attach(p)
+        return p
+      }
+      commonsPost = await makePost(commons, true)
+      spacePost = await makePost(commonsSpace, true)
+      linkPost = await makePost(closedSpace, true)
+      privatePost = await makePost(closed, false)
+      // Public posts in hidden groups and spaces, as made before they were refused
+      const hidden = { visibility: Group.Visibility.HIDDEN }
+      const hiddenCommons = await factories.group({ allow_in_public: true, ...hidden }).save()
+      const hiddenSpace = await factories.group({ type: 'space', parent_id: commons.id, ...hidden }).save()
+      const spaceOfHidden = await factories.group({ type: 'space', parent_id: hiddenCommons.id }).save()
+      hiddenPosts = [
+        await makePost(hiddenCommons, true),
+        await makePost(hiddenSpace, true),
+        await makePost(spaceOfHidden, true),
+        await makePost(commons, true, hiddenSpace)
+      ]
+      await FullTextSearch.dropView()
+      await FullTextSearch.createView()
+    })
+
+    it('lists only public posts in the Commons (or its spaces) in the public stream and map', async () => {
+      for (const session of [req.session, {}]) {
+        const ids = await publicStreamIds(session)
+        expect(ids).to.include(String(commonsPost.id))
+        expect(ids).to.include(String(spacePost.id))
+        expect(ids).not.to.include(String(linkPost.id))
+        expect(ids).not.to.include(String(privatePost.id))
+      }
+    })
+
+    it('never lists a public post in a hidden group or space, even one that is also in the Commons', async () => {
+      for (const session of [req.session, {}]) {
+        const ids = await publicStreamIds(session)
+        for (const post of hiddenPosts) expect(ids).not.to.include(String(post.id))
+      }
+    })
+
+    it('lets anyone with the link open a public post outside the Commons', async () => {
+      const data = await run(`{ post(id: "${linkPost.id}") { id } }`, {})
+      expect(data.post).to.deep.equal({ id: String(linkPost.id) })
+      const hidden = await run(`{ post(id: "${privatePost.id}") { id } }`, {})
+      expect(hidden.post).to.equal(null)
+    })
+
+    it('finds a public post outside the Commons in search only for members of its groups', async () => {
+      expect(await searchIds()).to.have.members([String(commonsPost.id), String(spacePost.id)])
+
+      await closedSpace.addMembers([user.id])
+      try {
+        expect(await searchIds()).to.include(String(linkPost.id))
+      } finally {
+        await closedSpace.removeMembers([user.id])
+      }
+    })
+  })
+
+  describe('reactOn', () => {
+    // The #1839 report: a public post cross-posted to several groups, by someone else,
+    // where the reactor is a member of only one of them
+    let crossPost
+
+    before(async () => {
+      const author = await factories.user().save()
+      const groups = await Promise.all([1, 2, 3].map(() => factories.group().save()))
+      crossPost = await factories.post({ type: Post.Type.DISCUSSION, user_id: author.id, is_public: true }).save()
+      for (const g of groups) await g.posts().attach(crossPost)
+      await groups[0].addMembers([user.id])
+    })
+
+    const reactOn = async emojiFull => {
+      const { executionResult } = await handler.inject({
+        document: `mutation ($entityId: ID, $data: ReactionInput) {
+          reactOn(entityId: $entityId, data: $data) { id }
+        }`,
+        variables: { entityId: String(crossPost.id), data: { emojiFull, entityType: 'post' } },
+        serverContext: { req, res }
+      })
+      return executionResult
+    }
+
+    it('saves a reaction with any emoji the picker offers, including country flags', async () => {
+      for (const emojiFull of ['🎉', '🇧🇷', '🙂‍↔️']) {
+        const result = await reactOn(emojiFull)
+        expect(result.errors, emojiFull).to.not.be.ok
+        expect(result.data.reactOn).to.deep.equal({ id: String(crossPost.id) })
+      }
+      await crossPost.refresh()
+      expect(crossPost.get('reactions_summary')).to.deep.equal({ '🎉': 1, '🇧🇷': 1, '🙂‍↔️': 1 })
     })
   })
 
@@ -1403,6 +1619,12 @@ describe('makeAuthenticatedQueries', () => {
 
     it('returns false if the slug is not in use', () => {
       return queries.groupExists(null, { slug: 'sofadogtotherescue' })
+        .then(result => expect(result.exists).to.be.false)
+    })
+
+    it('accepts a space slug longer than 40 characters', () => {
+      const slug = 'a-forty-character-parent-group-handle-xx-a-forty-character-local-space-handle-xx'
+      return queries.groupExists(null, { slug })
         .then(result => expect(result.exists).to.be.false)
     })
   })

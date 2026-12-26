@@ -21,6 +21,14 @@ export const postFieldsFragment = gql`
     isAnonymousVote
     isPublic
     fulfilledAt
+    taskPlacements {
+      id
+      groupId
+      taskStatusId
+      statusName
+      statusCategory
+      position
+    }
     startTime
     endTime
     timezone

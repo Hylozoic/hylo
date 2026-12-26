@@ -19,7 +19,8 @@ import reducer, {
   UPDATE_MESSAGE_TEXT,
   setContactsSearch,
   SET_CONTACTS_SEARCH,
-  getParticipantsFromQuerystring
+  getParticipantsFromQuerystring,
+  getContactsList
 } from './Messages.store'
 import { people } from './Messages.test.json'
 
@@ -318,5 +319,47 @@ describe('getParticipantsFromQuerystring', () => {
     const expected = session.Person.all().toRefArray()
     const actual = getParticipantsFromQuerystring(state, location)
     expect(actual).toEqual(expected)
+  })
+})
+
+describe('getContactsList', () => {
+  let session
+
+  beforeEach(() => {
+    session = orm.mutableSession(orm.getEmptyState())
+    session.Me.create({ id: '1', name: 'Me' })
+    session.Group.create({ id: 'g1', name: 'My Group', members: ['1', '2', '3'] })
+    session.Group.create({ id: 'g2', name: 'Not My Group', members: ['4'] })
+    session.Membership.create({ id: 'm1', person: '1', group: 'g1' })
+    session.Person.create({ id: '1', name: 'Me' })
+    session.Person.create({ id: '2', name: 'Alice Member' })
+    session.Person.create({ id: '3', name: 'Deleted User' })
+    session.Person.create({ id: '4', name: 'Alan Other Group' })
+    session.Person.create({ id: '5', name: 'Alma Connection' })
+    // Loaded elsewhere, e.g. as an old thread's participant or a public post's author
+    session.Person.create({ id: '6', name: 'Alex Stranger' })
+    session.PersonConnection.create({ id: 'c1', person: '5', type: 'message' })
+    // Messaged me; I never replied. fetchRecentContacts asks for these (includeIncoming)
+    // and the server returns them like my own connections.
+    session.Person.create({ id: '7', name: 'Alva Messaged Me' })
+    session.PersonConnection.create({ id: 'c2', person: '7', type: 'message' })
+    // Was in My Group but left: they're not in its members, only an old membership is cached
+    session.Person.create({ id: '8', name: 'Albert Left My Group' })
+    session.Membership.create({ id: 'm8', person: '8', group: 'g1' })
+  })
+
+  const state = (contactsSearch = '') => ({ orm: session.state, Messages: { contactsSearch } })
+  const ids = list => list.map(p => p.id).sort()
+
+  it('offers only members of my groups and my connections in both directions', () => {
+    expect(ids(getContactsList(state()))).toEqual(['2', '5', '7'])
+  })
+
+  it('searches only members of my groups and my connections in both directions', () => {
+    expect(ids(getContactsList(state('al')))).toEqual(['2', '5', '7'])
+  })
+
+  it('does not offer someone who has left my group', () => {
+    expect(ids(getContactsList(state('albert')))).toEqual([])
   })
 })

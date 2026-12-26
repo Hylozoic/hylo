@@ -31,6 +31,35 @@ describe('GroupMembership', () => {
     })
   })
 
+  describe('mergeSettings', () => {
+    let group, user, membership
+
+    beforeEach(async () => {
+      group = await factories.group().save()
+      user = await factories.user().save()
+      await user.joinGroup(group)
+      membership = await GroupMembership.forPair(user, group).fetch()
+    })
+
+    it('merges into existing settings without dropping other keys', async () => {
+      await GroupMembership.mergeSettings(membership.id, { digestFrequency: 'weekly' })
+      await GroupMembership.mergeSettings([membership.id], { tokensRemaining: 10 })
+
+      await membership.refresh()
+      expect(membership.get('settings').digestFrequency).to.equal('weekly')
+      expect(membership.get('settings').tokensRemaining).to.equal(10)
+    })
+
+    it('fills in settings that are null', async () => {
+      await bookshelf.knex('group_memberships').where({ id: membership.id }).update({ settings: null })
+
+      await GroupMembership.mergeSettings(membership.id, { tokensRemaining: 10 })
+
+      await membership.refresh()
+      expect(membership.get('settings')).to.deep.equal({ tokensRemaining: 10 })
+    })
+  })
+
   describe('hasActiveMembership', () => {
     let u, g1, g2, gm
 

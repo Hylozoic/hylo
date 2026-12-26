@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql'
 import { v4 as uuidv4 } from 'uuid'
 import { localSpaceSlug, storedSpaceSlug } from '@hylo/navigation'
+import { lockProjectPostType, withoutNewProjectType } from '../../models/post/validatePostData'
 import InvitationService from '../../services/InvitationService'
 import {
   abandonQueuedConversion,
@@ -8,6 +9,7 @@ import {
   listBlockingSpaces
 } from '../../models/space/convertChatSpaceToDiscussion'
 import { notifyGroupUpdated } from './notifyGroupUpdated'
+import { seedTaskStatuses } from '../../models/task/statuses'
 import { EVENT_TYPES } from '../../../lib/analytics/trackActivity'
 import { track } from '../../../lib/analytics/track'
 
@@ -64,7 +66,7 @@ async function requireSpaceManager (userId, spaceId, action, { includeInactive =
   return space
 }
 
-export async function createSpace (userId, { parentGroupId, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, purpose, location, locationId, geoShape, viewTypes, bannerUrl, avatarUrl, paywall, addToMenu = true, status, autoAddMembers }, context) {
+export async function createSpace (userId, { parentGroupId, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, purpose, location, locationId, geoShape, viewTypes, bannerUrl, avatarUrl, paywall, addToMenu = true, status, autoAddMembers, taskStatuses }, context) {
   if (!userId) throw new GraphQLError('No userId passed into function')
   if (!parentGroupId) throw new GraphQLError('No parentGroupId passed into function')
   if (!name || !name.trim()) throw new GraphQLError('Name cannot be blank')
@@ -79,6 +81,7 @@ export async function createSpace (userId, { parentGroupId, name, slug, accepted
   await GroupRole.assertAssignableRoleIds(requiredRoles)
 
   const finalSlug = await uniqueStoredSpaceSlug(parentGroup.get('slug'), slug, name)
+  const spacePostTypes = withoutNewProjectType(acceptedPostTypes)
   const isPaywalled = Boolean(paywall)
   const spaceVisibility = isPaywalled
     ? Group.Visibility.PROTECTED
@@ -104,7 +107,7 @@ export async function createSpace (userId, { parentGroupId, name, slug, accepted
     slug: finalSlug,
     description,
     icon: icon || null,
-    accepted_post_types: acceptedPostTypes,
+    accepted_post_types: spacePostTypes,
     required_roles: isPaywalled ? null : requiredRoles,
     purpose,
     location,
@@ -132,8 +135,12 @@ export async function createSpace (userId, { parentGroupId, name, slug, accepted
       system: true
     }, { transacting: trx })
     // No setupSystemRoles / assignAdministrator — spaces inherit roles from the parent
-    await space.addMembers([userId], { lastReadAt: new Date() }, { transacting: trx })
-    await Group.setupSpaceViews(space.id, acceptedPostTypes, viewTypes, { transacting: trx })
+    await space.addMembers([userId], { lastReadAt: new Date(), analyticsSource: GroupMembership.JoinSource.CREATOR }, { transacting: trx })
+    await Group.setupSpaceViews(space.id, spacePostTypes, viewTypes, { transacting: trx })
+    // A project space can start with its own board columns rather than the defaults
+    if (taskStatuses && taskStatuses.length > 0) {
+      await seedTaskStatuses(space.id, taskStatuses, { transacting: trx })
+    }
 
     // Add a `type = 'space'` menu entry to the parent group's view list (spec section 2.5).
     // When addToMenu is false (Add Space from More Spaces), create off-menu (order = null).
@@ -182,7 +189,9 @@ export async function updateSpace (userId, { id, name, slug, acceptedPostTypes, 
       changes.slug = await uniqueSlug(prefixed)
     }
   }
-  if (acceptedPostTypes !== undefined) changes.accepted_post_types = acceptedPostTypes
+  if (acceptedPostTypes !== undefined) {
+    changes.accepted_post_types = lockProjectPostType(space.get('accepted_post_types'), acceptedPostTypes)
+  }
   if (visibility !== undefined) changes.visibility = visibility
   if (accessibility !== undefined) changes.accessibility = accessibility
   if (description !== undefined) changes.description = description
@@ -372,6 +381,7 @@ async function copyParentStewardsToChild (parentGroup, child, { transacting } = 
   if (newStewardIds.length > 0) {
     await child.addMembers(newStewardIds, {
       lastReadAt: new Date(),
+      analyticsSource: GroupMembership.JoinSource.SPACE,
       settings: {
         showJoinForm: false,
         agreementsAcceptedAt: new Date(),
@@ -745,6 +755,9 @@ export async function joinSpace (userId, spaceId, accessCode, invitationToken) {
       ((!!accessCode && inviteCheck.grantAccess) ||
         (!accessCode && await InvitationService.preApproves(await Invitation.find(invitationToken), space)))
 
+    const requiredRoles = space.get('required_roles')
+    const isRoleGated = Array.isArray(requiredRoles) && requiredRoles.length > 0
+
     if (!canAdministerParent) {
       if (space.get('paywall')) {
         throw new GraphQLError('This space requires purchased access to join')
@@ -752,9 +765,6 @@ export async function joinSpace (userId, spaceId, accessCode, invitationToken) {
 
       // Check required roles regardless of invitation status.
       // Invite links do NOT bypass role gating — the invited person must hold the role.
-      const requiredRoles = space.get('required_roles')
-      const isRoleGated = Array.isArray(requiredRoles) && requiredRoles.length > 0
-
       if (isRoleGated) {
         const memberRoleIds = await bookshelf.knex('group_memberships_group_roles')
           .where({ user_id: userId, group_id: parentId, active: true })
@@ -768,7 +778,19 @@ export async function joinSpace (userId, spaceId, accessCode, invitationToken) {
       }
     }
 
-    membership = await user.joinGroup(space, { fromInvitation: hasValidInvitation })
+    // Only a join any parent member could make unaided counts as open. Joins let
+    // through by parent Administration or a required role stay direct.
+    const isOpenJoin = spaceStatus !== Group.Status.DRAFT &&
+      !space.get('paywall') &&
+      !isRoleGated &&
+      space.get('accessibility') === Group.Accessibility.OPEN
+    let joinAttribution = {}
+    if (hasValidInvitation) {
+      joinAttribution = await GroupMembership.inviteJoinAttribution({ accessCode, invitationToken })
+    } else if (isOpenJoin) {
+      joinAttribution = { analyticsSource: GroupMembership.JoinSource.OPEN }
+    }
+    membership = await user.joinGroup(space, joinAttribution)
     if (accessCode && inviteCheck?.grantAccess && hasValidInvitation) {
       const link = await GroupInviteLink.findActiveByCode(accessCode)
       if (link && String(link.get('group_id')) === String(spaceId)) {

@@ -1016,7 +1016,8 @@ CREATE TABLE public.funding_rounds (
     deactivated_at timestamp with time zone,
     hide_final_results_from_participants boolean DEFAULT false,
     allow_self_voting boolean DEFAULT false,
-    allow_late_joiners boolean DEFAULT false
+    allow_late_joiners boolean DEFAULT false,
+    show_realtime_votes boolean DEFAULT false
 );
 
 
@@ -1550,7 +1551,7 @@ CREATE TABLE public.groups (
     slack_team text,
     slack_configure_url text,
     type text,
-    geo_shape public.geometry(Polygon,4326),
+    geo_shape public.geometry(Geometry,4326),
     type_descriptor character varying(255) DEFAULT NULL::character varying,
     type_descriptor_plural character varying(255) DEFAULT NULL::character varying,
     steward_descriptor character varying(255) DEFAULT NULL::character varying,
@@ -1657,7 +1658,9 @@ ALTER SEQUENCE public.groups_id_seq OWNED BY public.groups.id;
 CREATE TABLE public.groups_posts (
     post_id bigint NOT NULL,
     id integer NOT NULL,
-    group_id bigint NOT NULL
+    group_id bigint NOT NULL,
+    task_status_id bigint,
+    task_position double precision
 );
 
 
@@ -2098,12 +2101,20 @@ CREATE TABLE public.moderation_actions (
     id integer NOT NULL,
     text text,
     reporter_id bigint NOT NULL,
-    post_id bigint NOT NULL,
+    post_id bigint,
     status text,
     anonymous text,
     created_at timestamp with time zone,
     updated_at timestamp with time zone,
-    group_id bigint
+    group_id bigint,
+    comment_id bigint,
+    reported_user_id bigint,
+    message_thread_id bigint,
+    queue character varying(16) DEFAULT 'group'::character varying NOT NULL,
+    category character varying(32),
+    resolved_by_id bigint,
+    resolved_at timestamp with time zone,
+    CONSTRAINT moderation_actions_queue_check CHECK (((queue)::text = ANY (ARRAY['group'::text, 'staff'::text])))
 );
 
 
@@ -2636,9 +2647,6 @@ CREATE TABLE public.users (
     date_deactivated timestamp with time zone,
     bio text,
     banner_url character varying(255),
-    twitter_name character varying(255),
-    linkedin_url character varying(255),
-    facebook_url character varying(255),
     work text,
     intention text,
     extra_info text,
@@ -2646,7 +2654,6 @@ CREATE TABLE public.users (
     updated_at timestamp with time zone,
     settings jsonb DEFAULT '{}'::jsonb,
     location character varying(255),
-    url character varying(255),
     tagline character varying(255),
     location_id bigint,
     contact_email character varying(255),
@@ -2655,6 +2662,81 @@ CREATE TABLE public.users (
     calendar_token character varying(255),
     is_profile_public boolean DEFAULT false
 );
+
+
+--
+-- Name: user_profile_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.api_keys (
+    id serial PRIMARY KEY,
+    user_id bigint NOT NULL,
+    name character varying(80) NOT NULL,
+    token_hash character varying(64) NOT NULL UNIQUE,
+    last_four character varying(4) NOT NULL,
+    scope character varying(16) NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    last_used_at timestamp with time zone,
+    last_used_ip character varying(45),
+    revoked_at timestamp with time zone,
+    expiry_reminder_sent_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+CREATE TABLE public.user_profile_links (
+    id integer NOT NULL,
+    user_id bigint NOT NULL,
+    url character varying(255) NOT NULL,
+    title character varying(255),
+    icon_url character varying(255),
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: user_profile_links_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.user_profile_links_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: user_profile_links_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.user_profile_links_id_seq OWNED BY public.user_profile_links.id;
+
+
+--
+-- Name: user_profile_links id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profile_links ALTER COLUMN id SET DEFAULT nextval('public.user_profile_links_id_seq'::regclass);
+
+
+--
+-- Name: user_profile_links user_profile_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profile_links
+    ADD CONSTRAINT user_profile_links_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: user_profile_links_user_id_sort_order_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX user_profile_links_user_id_sort_order_index ON public.user_profile_links USING btree (user_id, sort_order);
 
 
 --
@@ -3302,6 +3384,74 @@ CREATE SEQUENCE public.tags_id_seq
 --
 
 ALTER SEQUENCE public.tags_id_seq OWNED BY public.tags.id;
+
+
+--
+-- Name: task_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.task_events (
+    id bigint NOT NULL,
+    post_id bigint NOT NULL,
+    group_id bigint,
+    actor_id bigint,
+    type character varying(255) NOT NULL,
+    meta jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: task_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.task_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: task_events_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.task_events_id_seq OWNED BY public.task_events.id;
+
+
+--
+-- Name: task_statuses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.task_statuses (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    name character varying(255) NOT NULL,
+    category character varying(255) DEFAULT 'active'::character varying NOT NULL,
+    "order" integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: task_statuses_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.task_statuses_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: task_statuses_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.task_statuses_id_seq OWNED BY public.task_statuses.id;
 
 
 --
@@ -4170,6 +4320,20 @@ ALTER TABLE ONLY public.tags ALTER COLUMN id SET DEFAULT nextval('public.tags_id
 
 
 --
+-- Name: task_events id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_events ALTER COLUMN id SET DEFAULT nextval('public.task_events_id_seq'::regclass);
+
+
+--
+-- Name: task_statuses id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_statuses ALTER COLUMN id SET DEFAULT nextval('public.task_statuses_id_seq'::regclass);
+
+
+--
 -- Name: tracks id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4234,6 +4398,14 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: user_profile_links user_profile_links_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profile_links
+    ADD CONSTRAINT user_profile_links_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: search_index; Type: MATERIALIZED VIEW; Schema: public; Owner: -
 --
 
@@ -4255,7 +4427,7 @@ UNION
     COALESCE(( SELECT max(gm.created_at) AS max
            FROM public.group_memberships gm
           WHERE ((gm.user_id = u.id) AND (gm.active = true))), u.last_active_at, u.updated_at, u.created_at) AS sort_ts,
-    ((setweight(to_tsvector('english'::regconfig, (u.name)::text), 'A'::"char") || setweight(to_tsvector('english'::regconfig, COALESCE(string_agg(replace((s.name)::text, '-'::text, ' '::text), ' '::text), ''::text)), 'C'::"char")) || setweight(to_tsvector('english'::regconfig, COALESCE(u.bio, ''::text)), 'C'::"char")) AS document
+    (((setweight(to_tsvector('english'::regconfig, (u.name)::text), 'A'::"char") || setweight(to_tsvector('english'::regconfig, COALESCE(string_agg(replace((s.name)::text, '-'::text, ' '::text), ' '::text) FILTER (WHERE (su.type = 0)), ''::text)), 'C'::"char")) || setweight(to_tsvector('english'::regconfig, COALESCE(string_agg(replace((s.name)::text, '-'::text, ' '::text), ' '::text) FILTER (WHERE (su.type = 1)), ''::text)), 'D'::"char")) || setweight(to_tsvector('english'::regconfig, COALESCE(u.bio, ''::text)), 'C'::"char")) AS document
    FROM ((public.users u
      LEFT JOIN public.skills_users su ON ((u.id = su.user_id)))
      LEFT JOIN public.skills s ON ((su.skill_id = s.id)))
@@ -5075,6 +5247,22 @@ ALTER TABLE ONLY public.tags
 
 
 --
+-- Name: task_events task_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_events
+    ADD CONSTRAINT task_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: task_statuses task_statuses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_statuses
+    ADD CONSTRAINT task_statuses_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: tracks tracks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5527,6 +5715,13 @@ CREATE INDEX group_to_group_join_request_question_answers_join_request_id_in ON 
 
 
 --
+-- Name: groups_posts_task_status_id_task_position_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX groups_posts_task_status_id_task_position_index ON public.groups_posts USING btree (task_status_id, task_position);
+
+
+--
 -- Name: groups_roles_group_id_index; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5629,6 +5824,20 @@ CREATE INDEX idx_gvu_user_id_view_id ON public.group_views_users USING btree (us
 --
 
 CREATE INDEX idx_gvu_updated_at_unread ON public.group_views_users USING btree (updated_at) WHERE (new_post_count > 0);
+
+
+--
+-- Name: moderation_actions_comment_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX moderation_actions_comment_id_index ON public.moderation_actions USING btree (comment_id) WHERE (comment_id IS NOT NULL);
+
+
+--
+-- Name: moderation_actions_staff_queue_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX moderation_actions_staff_queue_index ON public.moderation_actions USING btree (status, created_at) WHERE ((queue)::text = 'staff'::text);
 
 
 --
@@ -5931,6 +6140,34 @@ CREATE INDEX subscription_change_events_stripe_subscription_id_index ON public.s
 --
 
 CREATE INDEX subscription_change_events_user_id_group_id_index ON public.subscription_change_events USING btree (user_id, group_id);
+
+
+--
+-- Name: task_events_group_id_created_at_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX task_events_group_id_created_at_index ON public.task_events USING btree (group_id, created_at);
+
+
+--
+-- Name: task_events_post_id_created_at_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX task_events_post_id_created_at_index ON public.task_events USING btree (post_id, created_at);
+
+
+--
+-- Name: task_statuses_group_id_order_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX task_statuses_group_id_order_index ON public.task_statuses USING btree (group_id, "order");
+
+
+--
+-- Name: user_connections_other_user_id_user_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX user_connections_other_user_id_user_id_index ON public.user_connections USING btree (other_user_id, user_id);
 
 
 --
@@ -6876,6 +7113,14 @@ ALTER TABLE ONLY public.groups_posts
 
 
 --
+-- Name: groups_posts groups_posts_task_status_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.groups_posts
+    ADD CONSTRAINT groups_posts_task_status_id_foreign FOREIGN KEY (task_status_id) REFERENCES public.task_statuses(id) ON DELETE SET NULL;
+
+
+--
 -- Name: groups_roles groups_roles_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7065,6 +7310,38 @@ ALTER TABLE ONLY public.moderation_actions
 
 ALTER TABLE ONLY public.moderation_actions
     ADD CONSTRAINT moderation_actions_reporter_id_foreign FOREIGN KEY (reporter_id) REFERENCES public.users(id);
+
+
+--
+-- Name: moderation_actions moderation_actions_comment_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_comment_id_foreign FOREIGN KEY (comment_id) REFERENCES public.comments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: moderation_actions moderation_actions_message_thread_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_message_thread_id_foreign FOREIGN KEY (message_thread_id) REFERENCES public.posts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: moderation_actions moderation_actions_reported_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_reported_user_id_foreign FOREIGN KEY (reported_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: moderation_actions moderation_actions_resolved_by_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_resolved_by_id_foreign FOREIGN KEY (resolved_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
 
 
 --
@@ -7401,6 +7678,38 @@ ALTER TABLE ONLY public.tag_follows
 
 ALTER TABLE ONLY public.tag_follows
     ADD CONSTRAINT tag_follows_last_read_post_id_foreign FOREIGN KEY (last_read_post_id) REFERENCES public.posts(id);
+
+
+--
+-- Name: task_events task_events_actor_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_events
+    ADD CONSTRAINT task_events_actor_id_foreign FOREIGN KEY (actor_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: task_events task_events_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_events
+    ADD CONSTRAINT task_events_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
+-- Name: task_events task_events_post_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_events
+    ADD CONSTRAINT task_events_post_id_foreign FOREIGN KEY (post_id) REFERENCES public.posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: task_statuses task_statuses_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_statuses
+    ADD CONSTRAINT task_statuses_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
 
 
 --

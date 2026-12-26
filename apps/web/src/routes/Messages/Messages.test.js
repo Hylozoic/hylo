@@ -1,6 +1,6 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { render, AllTheProviders, act, waitFor } from 'util/testing/reactTestingLibraryExtended'
+import { render, AllTheProviders, act, waitFor, screen, fireEvent } from 'util/testing/reactTestingLibraryExtended'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
 import { graphql, HttpResponse } from 'msw'
 import orm from 'store/models'
@@ -89,6 +89,85 @@ describe('Messages component', () => {
     expect(container.querySelector('#root') || container).toBeTruthy()
     // let the thread fetch settle so it isn't counted by a later test
     await waitFor(() => expect(threadQueryCount).toBe(1))
+  })
+
+  describe('starting a new thread', () => {
+    let createMessageCalls
+
+    beforeEach(() => {
+      mockMessageThreadId = 'new'
+      createMessageCalls = 0
+      mockGraphqlServer.use(
+        graphql.mutation('FindOrCreateThreadMutation', () => HttpResponse.json({
+          data: { findOrCreateThread: null },
+          errors: [{
+            message: "You can't start a conversation with some of these people",
+            path: ['findOrCreateThread'],
+            extensions: { code: 'CANNOT_MESSAGE_PARTICIPANTS', participantIds: ['2'] }
+          }]
+        })),
+        graphql.mutation('CreateMessageMutation', () => {
+          createMessageCalls += 1
+          return HttpResponse.json({ data: { createMessage: null } })
+        })
+      )
+    })
+
+    it('explains a rejected recipient and keeps the recipients and text', async () => {
+      const ormSession = orm.mutableSession(orm.getEmptyState())
+      ormSession.Me.create({ id: '1', name: 'Test User' })
+      ormSession.Person.create({ id: '2', name: 'Bo Stranger' })
+      ormSession.Group.create({ id: 'g1', name: 'My Group', members: ['2'] })
+      ormSession.Membership.create({ id: 'm1', person: '1', group: 'g1' })
+      const { container } = render(
+        <Messages />,
+        null,
+        AllTheProviders({ orm: ormSession.state }, ['/messages/new'])
+      )
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a new message to...'), { target: { value: 'Bo' } })
+      fireEvent.click(await screen.findByText('Bo Stranger'))
+      const textarea = container.querySelector('textarea')
+      fireEvent.change(textarea, { target: { value: 'Hello there' } })
+      fireEvent.submit(textarea.closest('form'))
+
+      const alert = await screen.findByTestId('new-thread-error')
+      expect(alert.textContent).toMatch(/You can't start a conversation with/)
+      expect(alert.textContent).toMatch(/Bo Stranger/)
+      expect(textarea.value).toBe('Hello there')
+      expect(screen.getByText('Bo Stranger')).toBeInTheDocument()
+      expect(createMessageCalls).toBe(0)
+    })
+
+    it('searches my groups and my connections for the typed name', async () => {
+      const peopleSearches = []
+      const connectionSearches = []
+      mockGraphqlServer.use(
+        graphql.query('PeopleQuery', ({ variables }) => {
+          peopleSearches.push(variables)
+          return HttpResponse.json({ data: { groups: { items: [] } } })
+        }),
+        graphql.query('RecentContactsQuery', ({ variables }) => {
+          connectionSearches.push(variables)
+          return HttpResponse.json({ data: { connections: { items: [] } } })
+        })
+      )
+      const ormSession = orm.mutableSession(orm.getEmptyState())
+      ormSession.Me.create({ id: '1', name: 'Test User' })
+      ormSession.Group.create({ id: 'g1', name: 'My Group' })
+      ormSession.Membership.create({ id: 'm1', person: '1', group: 'g1' })
+      render(
+        <Messages />,
+        null,
+        AllTheProviders({ orm: ormSession.state }, ['/messages/new'])
+      )
+
+      fireEvent.change(await screen.findByPlaceholderText('Send a new message to...'), { target: { value: 'Bo' } })
+
+      await waitFor(() => expect(peopleSearches.some(v => v.autocomplete === 'Bo')).toBe(true))
+      expect(peopleSearches.find(v => v.autocomplete === 'Bo').groupIds).toEqual(['g1'])
+      await waitFor(() => expect(connectionSearches.some(v => v.autocomplete === 'Bo')).toBe(true))
+    })
   })
 
   describe('refreshing the open thread', () => {

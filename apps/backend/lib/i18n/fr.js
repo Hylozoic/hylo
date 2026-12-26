@@ -3,6 +3,8 @@ exports.fr = {
   apiInviteMessageSubject: (name) => `Rejoignez-moi dans ${name} sur Hylo !`,
   clientInviteSubjectDefault: (name) => `Vous avez été invité·e à rejoindre ${name} sur Hylo`,
   clientInviteMessageDefault: ({ userName, groupName }) => `Bonjour ${userName}, <br><br> Nous sommes ravis de vous accueillir dans notre communauté. Cliquez ci-dessous pour rejoindre ${groupName} sur Hylo.`,
+  commentDigestMentionedIn: () => 'Vous avez été mentionné·e dans',
+  commentDigestNewCommentsOn: () => 'Nouveaux commentaires sur',
   CreatorEmail: () => 'E-mail du créateur',
   createInvitationSubject: (name) => `Rejoignez-moi dans ${name} sur Hylo !`,
   createInvitationMessage: (name) => `Salut !\n\nJe vous invite à rejoindre ${name} sur Hylo.\n\n${name} utilise Hylo pour notre communauté en ligne : c'est notre espace dédié à la communication et à la collaboration.`,
@@ -40,8 +42,18 @@ exports.fr = {
   moderationFlaggedPostEmailContent: ({ post, group }) => `Votre publication « ${post.summary()} » dans le groupe ${group.get('name')} a été signalée comme violant un accord de groupe. \n`,
   moderationReporterClearedPostEmailContent: ({ post, group }) => `La publication « ${post.summary()} » dans le groupe ${group.get('name')} que vous avez signalée a été dégagée de toute violation d’accord de groupe. \n`,
   moderationYouFlaggedAPost: () => 'Vous avez signalé une publication',
+  rsvpGoing: () => 'présent·e à',
+  rsvpInterested: () => 'intéressé·e par',
+  rsvpNotGoing: () => 'absent·e à',
   moderationYouFlaggedPostEmailContent: ({ post, group }) => `Vous avez signalé la publication « ${post.summary()} » dans le groupe ${group.get('name')} comme violant un accord de groupe. \n`,
   moderationYourPostWasFlagged: () => 'Votre publication a été signalée',
+  moderationYouFlaggedAComment: () => 'Vous avez signalé un commentaire',
+  moderationYourCommentWasFlagged: () => 'Votre commentaire a été signalé',
+  moderationClearedFlagFromYourComment: () => 'Un modérateur a levé un signalement sur votre commentaire',
+  moderationYouFlaggedCommentEmailContent: ({ summary, group }) => `Vous avez signalé le commentaire « ${summary} » dans le groupe ${group.get('name')} comme violant un accord de groupe. \n`,
+  moderationFlaggedCommentEmailContent: ({ summary, group }) => `Votre commentaire « ${summary} » dans le groupe ${group.get('name')} a été signalé comme violant un accord de groupe. \n`,
+  moderationClearedCommentEmailContent: ({ summary, group }) => `Votre commentaire « ${summary} » dans le groupe ${group.get('name')} a été dégagé de toute violation d’accord de groupe. \n`,
+  moderationReporterClearedCommentEmailContent: ({ summary, group }) => `Le commentaire « ${summary} » dans le groupe ${group.get('name')} que vous avez signalé a été dégagé de toute violation d’accord de groupe. \n`,
   moderationPostClosedEmailSubject: () => 'Votre publication a été fermée',
   moderationPostReopenedEmailSubject: () => 'Votre publication a été rouverte',
   moderationPostClosedEmailContent: ({ post, group, actor }) => `${actor.get('name')} a fermé votre publication « ${post.summary()} » dans le groupe ${group.get('name')}. \n`,
@@ -78,6 +90,12 @@ exports.fr = {
     ? `${actor.get('name')} a demandé à rejoindre ${groupName} dans ${parentGroupName}`
     : `${actor.get('name')} a demandé à rejoindre ${groupName}`,
   textForMemberJoinedGroup: ({ group, actor }) => `Un nouveau membre a rejoint ${group.get('name')} : ${actor.get('name')}`,
+  textForTask: ({ post, actor, reason, meta = {} }) => {
+    const name = post.summary()
+    if (reason === 'taskAssigned') return `${actor.get('name')} vous a attribué la tâche "${name}"`
+    if (reason === 'taskStatusChanged') return `${actor.get('name')} a déplacé "${name}" vers ${meta.statusName}`
+    return meta.when === 'today' ? `"${name}" est à rendre aujourd’hui` : `"${name}" est à rendre demain`
+  },
   textForPostModeratedFulfillment: ({ post, actor, reason }) => {
     const postName = post.summary()
     if (reason === 'postUnfulfilled') {

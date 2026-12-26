@@ -151,12 +151,15 @@ export default function GroupViewSettingsModal ({ view, group, onClose }) {
           name: null
         }))
       } else if (view.type === 'custom') {
+        const topics = customForm.topics.map(topic => topic.name)
         await dispatch(updateGroupView({
           id: view.id,
           groupId: group.id,
           name: customForm.name.trim(),
           icon: customForm.icon,
-          topics: customForm.topics.map(topic => topic.name),
+          // A menu copy fetched without topics must not save an empty list over the view's
+          // real topics (#1841); leaving them out keeps what's stored
+          topics: Array.isArray(view.topics) || topics.length > 0 ? topics : undefined,
           settings: {
             ...(view.settings || {}),
             postTypes: customForm.postTypes,
@@ -413,7 +416,7 @@ export function GroupViewEditActions ({ view, onSettings, onHide, onDelete, clas
           <TooltipTrigger asChild>
             <button
               type='button'
-              className='p-1 text-foreground/50 hover:text-foreground rounded'
+              className='p-1 text-foreground-muted hover:text-foreground rounded'
               onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSettings(view) }}
               aria-label={t('Settings')}
             >
@@ -428,7 +431,7 @@ export function GroupViewEditActions ({ view, onSettings, onHide, onDelete, clas
           <TooltipTrigger asChild>
             <button
               type='button'
-              className='p-1 text-foreground/50 hover:text-destructive rounded'
+              className='p-1 text-foreground-muted hover:text-destructive rounded'
               onClick={(e) => { e.preventDefault(); e.stopPropagation(); onHide(view) }}
               aria-label={t('Move to More Spaces')}
             >

@@ -9,6 +9,7 @@ module.exports = {
    * Group members export by Group ID
    */
   exportMembers: async function ({ groupId, userId, email }) {
+    const requester = await User.find(userId)
     const users = await new Group({ id: groupId })
       .members()
       .fetch()
@@ -21,9 +22,10 @@ module.exports = {
 
     for (const u of users) {
       const userData = u.pick([
-        'id', 'name', 'contact_email', 'contact_phone', 'avatar_url', 'tagline', 'bio',
-        'url', 'twitter_name', 'facebook_url', 'linkedin_url'
+        'id', 'name', 'contact_email', 'contact_phone', 'avatar_url', 'tagline', 'bio'
       ])
+      const profileLinks = await u.profileLinks().fetch()
+      userData.profile_links = profileLinks.map(link => link.get('url')).join(', ')
       const membership = await GroupMembership.forPair(u.id, groupId).fetch()
       const joinedAtRaw = membership?.get('created_at')
       userData.joined_at = joinedAtRaw
@@ -76,13 +78,12 @@ module.exports = {
     // send data as CSV response
     output(results, [
       'id', 'name', 'joined_at', 'roles', 'contact_email', 'contact_phone', 'location', 'avatar_url', 'tagline', 'bio',
-      { key: 'url', header: 'personal_url' },
-      'twitter_name', 'facebook_url', 'linkedin_url',
+      'profile_links',
       'skills', 'skills_to_learn',
       'affiliations',
       'groups',
       'last_active_at'
-    ], email, group.get('name'), questions)
+    ], email, group.get('name'), questions, requester?.getLocale())
   },
 
   /**
@@ -97,8 +98,13 @@ module.exports = {
 
       const userData = user.pick([
         'id', 'name', 'email', 'contact_email', 'contact_phone', 'avatar_url', 'tagline', 'bio',
-        'url', 'twitter_name', 'facebook_url', 'linkedin_url', 'created_at', 'updated_at'
+        'created_at', 'updated_at'
       ])
+      const profileLinks = await user.profileLinks().fetch()
+      userData.profile_links = profileLinks.map(link => ({
+        url: link.get('url'),
+        title: link.get('title')
+      }))
 
       const locationObject = await user.locationObject().fetch()
       userData.location = locationObject ? {
@@ -211,6 +217,7 @@ module.exports = {
 
       Queue.classMethod('Email', 'sendExportUserAccount', {
         email: user.get('email'),
+        locale: user.getLocale(),
         files: [
           {
             id: `user-account-export-${user.get('name')}-${new Date().toISOString().slice(0, 10)}.json`,
@@ -226,7 +233,7 @@ module.exports = {
 }
 
 // toplevel output function for specific endpoints to complete with
-function output (data, columns, email, groupName, questions) {
+function output (data, columns, email, groupName, questions, locale) {
   // Add each question as a column in the results
   const questionsArray = Object.values(questions)
   questionsArray.forEach((question) => {
@@ -264,6 +271,7 @@ function output (data, columns, email, groupName, questions) {
 
     Queue.classMethod('Email', 'sendExportMembersList', {
       email,
+      locale,
       files: [
         {
           id: `members-export-${groupName}-${formattedDate}.csv`,

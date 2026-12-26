@@ -12,6 +12,7 @@ const OIDCAdapter = require('./api/services/oidc/KnexAdapter')
 const { computeDueSnapshots } = require('./lib/analytics/snapshots')
 const { computeDailyCounts } = require('./lib/analytics/dailyCounts')
 const { utcDay } = require('./lib/analytics/periods')
+const { sendTaskDueReminders } = require('./api/models/task/notifications')
 
 const sendAndLogDigests = type =>
   digest2.sendAllDigests(type)
@@ -29,6 +30,7 @@ const daily = now => {
 
   sails.log.debug('Removing old kue jobs')
   tasks.push(Queue.removeOldJobs('complete', 20000))
+  tasks.push(Queue.removeOldJobs('failed', 20000, 7).then(count => sails.log.debug(`Removed ${count} failed kue jobs`)))
 
   sails.log.debug('Computing platform and group metric snapshots')
   tasks.push(computeDueSnapshots(bookshelf.knex)
@@ -54,6 +56,12 @@ const daily = now => {
   sails.log.debug('Sending expired access notifications')
   tasks.push(ContentAccess.sendExpiredAccessNotifications().then(count => sails.log.debug(`Sent ${count} expired access notification emails`)))
 
+  sails.log.debug('Emailing API key expiry reminders')
+  tasks.push(ApiKey.sendExpiryReminders().then(count => {
+    sails.log.debug(`Sent ${count} API key expiry reminders`)
+    return count
+  }).catch(err => sails.log.error('API key expiry reminders failed; continuing daily tasks', err)))
+
   sails.log.debug('Cleaning up expired OIDC payloads')
   tasks.push(OIDCAdapter.cleanupExpired().then(count => {
     sails.log.debug(`Removed ${count} expired OIDC payloads`)
@@ -65,6 +73,12 @@ const daily = now => {
 
 const hourly = now => {
   const tasks = [
+    sendTaskDueReminders()
+      .then(count => sails.log.debug(`Sent ${count} task due reminders`))
+      .catch(err => {
+        sails.log.error('Task due reminders failed; continuing hourly tasks', err)
+        return 0
+      }),
     GroupViewUser.sendDigests()
       .then(count => sails.log.debug(`Sent ${count} chat digests`))
       .catch(err => {
@@ -95,9 +109,11 @@ const hourly = now => {
 }
 
 const every10minutes = now => {
-  sails.log.debug('Refreshing full-text search index, sending comment digests, updating member counts, updating proposal statuses, and checking funding round phase transitions')
+  sails.log.debug('Refreshing full-text search index, sending unsent notifications and comment digests, updating member counts, updating proposal statuses, and checking funding round phase transitions')
   return [
     FullTextSearch.refreshView(),
+    // Retries failed notifications; claimUnsentIds skips rows a worker job has locked.
+    Notification.sendUnsent(),
     Comment.sendDigests().then(count => sails.log.debug(`Sent ${count} comment/message digests`)),
     Group.updateAllMemberCounts(),
     Post.updateProposalStatuses(),

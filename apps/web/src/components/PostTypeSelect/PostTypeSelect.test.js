@@ -28,10 +28,16 @@ describe('PostTypeSelect', () => {
     render(<PostTypeSelect postType='discussion' setPostType={jest.fn()} />)
     openSelect()
 
-    for (const type of ['discussion', 'event', 'offer', 'request', 'resource', 'project', 'proposal']) {
+    for (const type of ['discussion', 'event', 'offer', 'request', 'resource', 'project', 'task', 'proposal']) {
       expect(screen.getByTestId(`post-type-description-${type}`)).toHaveTextContent(POST_TYPES[type].description)
     }
     expect(screen.queryByTestId('post-type-description-chat')).not.toBeInTheDocument()
+  })
+
+  it('hides project when the allowed types do not include it', () => {
+    render(<PostTypeSelect postType='discussion' allowedPostTypes={['discussion', 'event']} setPostType={jest.fn()} />)
+    openSelect()
+    expect(screen.queryByRole('option', { name: /^project/ })).not.toBeInTheDocument()
   })
 
   it('lists only the allowed types', () => {

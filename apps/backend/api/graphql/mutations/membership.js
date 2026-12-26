@@ -137,6 +137,7 @@ export async function rejoinGroup (userId, groupId) {
 export function updateAllMemberships (userId, { data: { settings } }) {
   const whitelist = pick(settings, ['sendEmail', 'sendPushNotifications', 'postNotifications', 'digestFrequency'])
   if (isEmpty(whitelist)) return Promise.resolve(null)
-  const whitelistString = Object.entries(whitelist).map(([key, value]) => typeof value === 'boolean' ? `'${key}', ${value}` : `'${key}', '${value}'`).join(', ')
-  return bookshelf.knex.raw('update group_memberships set settings = settings || jsonb_build_object(' + whitelistString + ') where user_id = ' + userId)
+  return bookshelf.knex('group_memberships')
+    .where({ user_id: userId })
+    .update({ settings: bookshelf.knex.raw('settings || ?::jsonb', [JSON.stringify(whitelist)]) })
 }
