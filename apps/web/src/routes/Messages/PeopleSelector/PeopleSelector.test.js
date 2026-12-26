@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLib
 import PeopleSelector from './PeopleSelector'
 
 beforeAll(() => {
-  Element.prototype.scrollTo = jest.fn()
+  window.Element.prototype.scrollTo = jest.fn()
 })
 
 const defaultProps = {
@@ -49,6 +49,27 @@ describe('PeopleSelector', () => {
       fireEvent.change(input, { target: { value: 'Poor Yorick' } })
       jest.runAllTimers()
       await waitFor(() => expect(defaultProps.setPeopleSearch).toHaveBeenCalledWith('Poor Yorick'))
+      jest.useRealTimers()
+    })
+  })
+
+  describe('searching as the person types', () => {
+    it('sends at most one search per second, ending with the full text', () => {
+      jest.useFakeTimers()
+      const fetchPeople = jest.fn()
+      const setPeopleSearch = jest.fn()
+      render(<PeopleSelector {...defaultProps} fetchPeople={fetchPeople} setPeopleSearch={setPeopleSearch} />)
+      const input = screen.getByPlaceholderText('Send a new message to...')
+      for (const text of ['A', 'An', 'Ann', 'Anna', 'Annab']) {
+        fireEvent.change(input, { target: { value: text } })
+        jest.advanceTimersByTime(50)
+      }
+      // The first keystroke searches straight away; the rest wait for the throttle
+      expect(fetchPeople.mock.calls).toEqual([['A']])
+      jest.advanceTimersByTime(1000)
+      expect(fetchPeople.mock.calls).toEqual([['A'], ['Annab']])
+      // One store update once typing pauses, not one per keystroke
+      expect(setPeopleSearch.mock.calls).toEqual([['Annab']])
       jest.useRealTimers()
     })
   })

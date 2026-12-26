@@ -21,6 +21,7 @@ ${includeChildGroupPosts ? 'posts: viewPosts(' : 'posts('}
   filter: $filter,
   first: $first,
   forCollection: $forCollection,
+  hasDueDate: $hasDueDate,
   isFulfilled: $isFulfilled,
   offset: $offset,
   order: $order,
@@ -29,6 +30,7 @@ ${includeChildGroupPosts ? 'posts: viewPosts(' : 'posts('}
   search: $search,
   topic: $topic,
   topics: $topics,
+  rsvpResponse: $rsvpResponse,
   types: $types
 ) {
   hasMore

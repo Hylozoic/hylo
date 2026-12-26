@@ -2,7 +2,7 @@ import React from 'react'
 import { withTranslation } from 'react-i18next'
 import classes from './ErrorBoundary.module.scss'
 import errorReporter from 'client/errorReporter'
-import { chunkReloadAttempted, chunkReloadPending, reloadForStaleChunks, reloadPage } from 'client/chunkReload'
+import { reloadForLoadError } from 'client/chunkReload'
 
 /** Returns true if the error is a stale chunk load failure after a new deploy */
 const isChunkLoadError = (error) =>
@@ -13,26 +13,32 @@ const isChunkLoadError = (error) =>
 class ErrorBoundary extends React.Component {
   constructor (props) {
     super(props)
-    this.state = { hasError: false, reloading: false }
+    this.state = { hasError: false, chunkError: false }
   }
 
   static getDerivedStateFromError (error) {
-    const reloading = isChunkLoadError(error) && (chunkReloadPending() || !chunkReloadAttempted())
-    return { hasError: true, reloading }
+    if (isChunkLoadError(error)) return { hasError: true, chunkError: true }
+    return { hasError: true, chunkError: false }
   }
 
   componentDidCatch (error, info) {
-    if (isChunkLoadError(error) && reloadForStaleChunks()) return
+    if (isChunkLoadError(error)) {
+      // Stay blank while the page reloads. If a reload already happened
+      // recently, show the error message instead of a blank page.
+      if (reloadForLoadError()) return
+      this.setState({ chunkError: false })
+    } else {
+      errorReporter.error(error, info)
+    }
     // The boot loader covers the page until the app reports ready, so a crash
     // before that would otherwise leave an endless loading screen
     window.HyloBootLoader?.ready?.()
-    if (!isChunkLoadError(error)) errorReporter.error(error, info)
   }
 
   render () {
-    const { hasError, reloading } = this.state
+    const { hasError, chunkError } = this.state
     const { t } = this.props
-    if (hasError && reloading) return null
+    if (hasError && chunkError) return null
     if (hasError) {
       const message = this.props.message || t('Oops! Something went wrong.  Try reloading the page.')
       return (
@@ -44,7 +50,7 @@ class ErrorBoundary extends React.Component {
           <div className={classes.axolotl} />
           <button
             type='button'
-            onClick={reloadPage}
+            onClick={() => window.location.reload()}
             className='rounded-lg bg-selected px-4 py-2 text-sm font-bold text-white hover:bg-selected/90'
             data-testid='error-boundary-reload'
           >

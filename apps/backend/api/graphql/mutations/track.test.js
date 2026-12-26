@@ -1,7 +1,7 @@
 /* eslint-disable no-unused-expressions */
 import setup from '../../../test/setup'
 import factories from '../../../test/setup/factories'
-import { spyify, unspyify } from '../../../test/setup/helpers'
+import { joinEventProperties, latestJoinEvent, spyify, unspyify } from '../../../test/setup/helpers'
 import { assignAdministrator } from '../../../test/setup/roleHelpers'
 import {
   createTrack,
@@ -12,7 +12,7 @@ import {
   updateTrack
 } from './track'
 
-const MEMBER_ROLE_ERROR = 'The Member role cannot be edited, assigned or used as a requirement'
+const MEMBER_ROLE_ERROR = 'The All Members role cannot be edited, assigned or used as a requirement'
 
 describe('track mutations', () => {
   let trackManager, member, group
@@ -54,7 +54,7 @@ describe('track mutations', () => {
 
   describe('completion role', () => {
     it('rejects the Member role when creating or updating a track', async () => {
-      const memberRole = await GroupRole.findMemberRole(group.id)
+      const memberRole = await GroupRole.findAllMembersRole(group.id)
       const countTracks = async () => Number((await bookshelf.knex('tracks').count('id as count').first()).count)
       const before = await countTracks()
       await expect(createTrack(trackManager.id, { groupId: group.id, completionRoleId: String(memberRole.id) }))
@@ -157,7 +157,7 @@ describe('track mutations', () => {
       const membership = await GroupMembership.forPair(member.id, space).fetch()
       expect(!!membership).to.equal(true)
       expect(membership.get('active')).to.equal(true)
-      expect(membership.getSetting('joinSource')).to.equal('track')
+      expect(joinEventProperties(await latestJoinEvent(member.id, space.id)).source).to.equal('track')
     })
 
     it('rejects enrollment when the track is not published', async () => {

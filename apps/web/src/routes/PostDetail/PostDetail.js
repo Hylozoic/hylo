@@ -25,6 +25,7 @@ import ScrollListener from 'components/ScrollListener'
 import Comments from './Comments'
 import SocketSubscriber from 'components/SocketSubscriber'
 import Button from 'components/ui/button'
+import TaskAssignPicker from 'components/TaskAssignPicker'
 import NotFound from 'components/NotFound'
 import PostDetailSkeleton from './PostDetailSkeleton'
 import PeopleInfo from 'components/PostCard/PeopleInfo'
@@ -36,6 +37,7 @@ import fetchPost from 'store/actions/fetchPost'
 import { followPost, unfollowPost } from 'store/actions/followPost'
 import joinProject from 'store/actions/joinProject'
 import leaveProject from 'store/actions/leaveProject'
+import { assignTask, unassignTask } from 'store/actions/taskActions'
 import processStripeToken from 'store/actions/processStripeToken'
 import respondToEvent from 'store/actions/respondToEvent'
 import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
@@ -138,14 +140,16 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
 
   // Fetch post; include action-completion fields only for action posts.
   // Deep-linked actions may fetch twice: once without type, again once type is known.
+  // Anonymous viewers skip comments/commenter identities (counts only).
   useEffect(() => {
     if (!postId) return
     const isAction = post?.type === 'action'
     dispatch(fetchPost(postId, {
+      withComments: !!currentUser,
       withCompletion: isAction,
       withCompletionResponses: isAction && hasTracksResponsibility
     }))
-  }, [postId, post?.type, hasTracksResponsibility])
+  }, [postId, post?.type, hasTracksResponsibility, currentUser])
 
   // Post emails link here with ?action=unfollow
   const unfollowRequested = getQuerystringParam('action', location) === 'unfollow'
@@ -523,7 +527,9 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
     detail.scrollTop = detail.scrollHeight
   }, [])
 
-  const isProject = useMemo(() => get('type', post) === 'project', [post])
+  const isTask = useMemo(() => get('type', post) === 'task', [post])
+  // A task's members are the people working on it. Legacy project posts keep their members too.
+  const isProject = useMemo(() => isTask || get('type', post) === 'project', [isTask, post])
   const isProjectMember = useMemo(() => isProject && find(({ id }) => id === get('id', currentUser), get('members', post)), [currentUser, post])
   const isEvent = useMemo(() => get('type', post) === 'event', [post])
 
@@ -556,7 +562,7 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
 
   if (isProject) {
     people = post?.members
-    postPeopleDialogTitle = t('Project Members')
+    postPeopleDialogTitle = isTask ? t('Who’s on it') : t('Project Members')
   } else if (isEvent) {
     people = post?.eventInvitations
     postPeopleDialogTitle = t('Responses')
@@ -588,7 +594,7 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
         pullTouchRef.current = node
       }}
       id={`post-detail-container-${post.id}`}
-      className={cn('PostDetail max-w-[960px] mx-auto min-w-[290px] sm:min-w-[350px] relative', { [classes.noUser]: !currentUser, [classes.headerPad]: state.atHeader })}
+      className={cn('PostDetail w-full max-w-[960px] mx-auto min-w-[290px] sm:min-w-[350px] relative', { [classes.noUser]: !currentUser, [classes.headerPad]: state.atHeader })}
     >
       <Helmet>
         <title>
@@ -687,8 +693,12 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
               <div className={classes.joinProjectButtonContainer}>
                 <JoinProjectSection
                   currentUser={currentUser}
+                  isTask={isTask}
                   joinProject={() => dispatch(joinProject(postId))}
                   leaveProject={() => dispatch(leaveProject(postId))}
+                  assign={person => dispatch(assignTask({ postId, userId: person.id }))}
+                  unassign={person => dispatch(unassignTask({ postId, userId: person.id }))}
+                  groupIds={(post.groups || []).map(g => g.id)}
                   leaving={isProjectMember}
                   members={post.members}
                   togglePeopleDialog={handleTogglePeopleDialog}
@@ -696,7 +706,7 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
               </div>
               {post.projectManagementLink && projectManagementTool && (
                 <div className='border-2 border-foreground/20 rounded-lg p-2 flex flex-row gap-2 w-full justify-between border-dashed items-center'>
-                  <div>{t('This project is being managed on')} <img className='max-h-4 m-0' src={`/assets/pm-tools/${projectManagementTool}.svg`} /></div>
+                  <div>{isTask ? t('This task is being managed on') : t('This project is being managed on')} <img className='max-h-4 m-0' src={`/assets/pm-tools/${projectManagementTool}.svg`} /></div>
                   <div><a className='inline-block border-2 border-selected/20 rounded-lg p-2 px-4 hover:border-selected/100 transition-all text-selected' href={post.projectManagementLink} target='_blank' rel='noreferrer'>{t('View tasks')}</a></div>
                 </div>
               )}
@@ -708,13 +718,13 @@ const PostDetail = forwardRef(function PostDetail (props, forwardedRef) {
               )}
               {post.donationsLink && donationService && (
                 <div className='border-2 border-foreground/20 rounded-lg p-2 flex flex-row gap-2 w-full justify-between border-dashed items-center'>
-                  <div className='flex items-center gap-2'>{t('Support this project on')} <img className='max-h-4 m-0' src={`/assets/payment-services/${donationService}.svg`} /></div>
+                  <div className='flex items-center gap-2'>{isTask ? t('Support this task on') : t('Support this project on')} <img className='max-h-4 m-0' src={`/assets/payment-services/${donationService}.svg`} /></div>
                   <div><a className='inline-block border-2 border-selected/20 rounded-lg p-2 px-4 hover:border-selected/100 transition-all text-selected' href={post.donationsLink} target='_blank' rel='noreferrer'>{t('Contribute')}</a></div>
                 </div>
               )}
               {post.donationsLink && !donationService && (
                 <div className='border-2 border-foreground/20 rounded-lg p-2 flex flex-row gap-2 w-full justify-between border-dashed'>
-                  <div>{t('Support this project')}</div>
+                  <div>{isTask ? t('Support this task') : t('Support this project')}</div>
                   <div><a className='inline-block border-2 border-selected/20 rounded-lg p-2 px-4 hover:border-selected/100 transition-all text-selected' href={post.donationsLink} target='_blank' rel='noreferrer'>{t('Contribute')}</a></div>
                 </div>
               )}
@@ -788,7 +798,7 @@ PostDetail.propTypes = {
   onDismissEmbeddedDialog: PropTypes.func
 }
 
-export function JoinProjectSection ({ currentUser, members, leaving, joinProject, leaveProject, togglePeopleDialog }) {
+export function JoinProjectSection ({ currentUser, members, leaving, joinProject, leaveProject, togglePeopleDialog, isTask, assign, unassign, groupIds }) {
   const { t } = useTranslation()
   const buttonText = leaving ? t('Leave Project') : t('Join Project')
   const onClick = () => leaving ? leaveProject() : joinProject()
@@ -801,19 +811,33 @@ export function JoinProjectSection ({ currentUser, members, leaving, joinProject
         excludePersonId={get('id', currentUser)}
         onClick={togglePeopleDialog}
         phrases={{
-          emptyMessage: t('No project members'),
-          phraseSingular: t('is a member'),
-          mePhraseSingular: t('are a member'),
-          pluralPhrase: t('are members')
+          emptyMessage: isTask ? t('Nobody is on this yet') : t('No project members'),
+          phraseSingular: isTask ? t('is on it') : t('is a member'),
+          mePhraseSingular: isTask ? t('are on it') : t('are a member'),
+          pluralPhrase: isTask ? t('are on it') : t('are members')
         }}
       />
-      <Button
-        key='join-project-button'
-        onClick={onClick}
-        variant='outline'
-      >
-        {buttonText}
-      </Button>
+      {/* A task's Assign picker puts anyone in its groups on it, you first; a project is joined and left */}
+      {isTask
+        ? (
+          <TaskAssignPicker
+            groupIds={groupIds}
+            members={members}
+            currentUser={currentUser}
+            onAssign={assign}
+            onUnassign={unassign}
+          />
+          )
+        : (
+          <Button
+            key='join-project-button'
+            data-testid='project-join-button'
+            onClick={onClick}
+            variant='outline'
+          >
+            {buttonText}
+          </Button>
+          )}
     </div>
   )
 }

@@ -1,7 +1,6 @@
 import { cn } from 'util/index'
 import { formatLocalizedDate, formatLocalizedDateRange } from 'util/dateFormat'
-import React, { useMemo } from 'react'
-import { throttle } from 'lodash/fp'
+import React, { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import { Tooltip } from 'react-tooltip'
@@ -83,32 +82,39 @@ export default function PostBodyProposal ({
 
   const votingComplete = proposalStatus === PROPOSAL_STATUS_COMPLETED || fulfilledAt
 
+  // Ignore clicks while a vote is being saved, so a quick double click can't submit the same vote twice
+  const votePendingRef = useRef(false)
+
+  function submitVote (action) {
+    votePendingRef.current = true
+    Promise.resolve(dispatch(action)).finally(() => { votePendingRef.current = false })
+  }
+
   function handleVote (optionId) {
+    if (votePendingRef.current) return
     if (votingMethod === VOTING_METHOD_SINGLE) {
       if (currentUserVotesOptionIds.includes(optionId)) {
-        dispatch(removeProposalVote({ optionId, postId: id }))
+        submitVote(removeProposalVote({ optionId, postId: id }))
         onRemoveProposalVote({ post, optionId })
       } else if (currentUserVotesOptionIds.length === 0) {
-        dispatch(addProposalVote({ optionId, postId: id }))
+        submitVote(addProposalVote({ optionId, postId: id }))
         onAddProposalVote({ post, optionId })
       } else {
         const removeOptionId = currentUserVotesOptionIds[0]
-        dispatch(swapProposalVote({ postId: id, addOptionId: optionId, removeOptionId }))
+        submitVote(swapProposalVote({ postId: id, addOptionId: optionId, removeOptionId }))
         onSwapProposalVote({ post, addOptionId: optionId, removeOptionId })
       }
     }
     if (votingMethod === VOTING_METHOD_MULTI_UNRESTRICTED) {
       if (currentUserVotesOptionIds.includes(optionId)) {
-        dispatch(removeProposalVote({ optionId, postId: id }))
+        submitVote(removeProposalVote({ optionId, postId: id }))
         onRemoveProposalVote({ post, optionId })
       } else {
-        dispatch(addProposalVote({ optionId, postId: id }))
+        submitVote(addProposalVote({ optionId, postId: id }))
         onAddProposalVote({ post, optionId })
       }
     }
   }
-
-  const handleVoteThrottled = throttle(200, handleVote)
 
   const votePrompt = votingMethod === VOTING_METHOD_SINGLE ? t('select one') : t('select one or more options')
 
@@ -155,7 +161,7 @@ export default function PostBodyProposal ({
               'hover:bg-transparent hover:border-foreground/20': votingComplete,
               'bg-success/50 text-success': (votingComplete || proposalOutcome) && highestVotedOptions.includes(option.id)
             })}
-            onClick={isVotingOpen(proposalStatus) && !votingComplete ? () => handleVoteThrottled(option.id) : () => {}}
+            onClick={isVotingOpen(proposalStatus) && !votingComplete ? () => handleVote(option.id) : () => {}}
           >
             <div className='flex items-center gap-2'>
               <div>
@@ -186,7 +192,7 @@ export default function PostBodyProposal ({
         id={`voters-tt-${id}`}
       />
       {!!quorum && (quorum > 0) && <QuorumBar totalVoters={numberOfPossibleVoters} quorum={quorum} actualVoters={proposalVoterCount} proposalStatus={proposalStatus} />}
-      {!!proposalOutcome && fulfilledAt && <div className={classes.proposalOutcome}>  {t('Outcome')}: {proposalOutcome}</div>}
+      {!!proposalOutcome && votingComplete && <div className={classes.proposalOutcome} data-testid='proposal-outcome'>  {t('Outcome')}: {proposalOutcome}</div>}
     </div>
   )
 }

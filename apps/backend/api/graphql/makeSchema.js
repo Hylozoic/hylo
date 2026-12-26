@@ -1,11 +1,28 @@
 import { createSchema } from 'graphql-yoga'
 import { GraphQLError } from 'graphql'
+import { guardTokenAccess, tokenAccessFromRequest } from './tokenAccess'
+import {
+  createApiKey,
+  createDeveloperApp,
+  deleteDeveloperApp,
+  listAuthorizedApps,
+  listDeveloperApps,
+  myApiKeys,
+  revokeApiKey,
+  revokeAuthorizedApp,
+  rotateDeveloperAppSecret,
+  updateDeveloperApp
+} from './mutations/apiKey'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { merge, reduce } from 'lodash'
 import setupBridge from '../../lib/graphql-bookshelf-bridge'
+import { clearDataLoaderCaches } from '../../lib/graphql-bookshelf-bridge/util/initDataLoaders'
 import { presentQuerySet } from '../../lib/graphql-bookshelf-bridge/util'
 import mixpanel from '../../lib/mixpanel'
+import { readGroupMetrics, readPlatformMetrics } from '../../lib/analytics/readMetrics'
+import { readActivityCounts } from '../../lib/analytics/dailyCounts'
+import { createGroupScope } from '../../lib/scopes'
 import {
   saveDraft,
   deleteDraft,
@@ -13,7 +30,6 @@ import {
   acceptJoinRequest,
   addGroupResponsibility,
   addGroupRole,
-  addMember,
   addPeopleToProjectRole,
   addResponsibilityToRole,
   addProposalVote,
@@ -25,14 +41,21 @@ import {
   allocateTokensToSubmission,
   allowGroupInvites,
   archiveSpace,
+  assignTask,
   blockUser,
+  cancelEmailChange,
   cancelGroupRelationshipInvite,
   cancelJoinRequest,
   clearModerationAction,
   completePost,
+  convertChatSpaceToDiscussion,
   convertGroupToSpace,
+  convertProjectToSpace,
   convertSpaceToChildGroup,
   createAffiliation,
+  createUserProfileLink,
+  updateUserProfileLink,
+  reorderUserProfileLinks,
   createComment,
   createFundingRound,
   createGroup,
@@ -46,6 +69,7 @@ import {
   createProjectRole,
   createSavedSearch,
   createSpace,
+  createTaskStatus,
   createTrack,
   createZapierTrigger,
   login,
@@ -61,7 +85,11 @@ import {
   unpublishSiteBanner,
   deleteSiteBanner,
   dismissSiteBanner,
+  requestPublicListing,
+  reviewPublicListingRequest,
+  publicListingRequests,
   deleteAffiliation,
+  deleteUserProfileLink,
   deleteComment,
   deleteFundingRound,
   deleteGroup,
@@ -75,6 +103,7 @@ import {
   deleteReaction,
   deleteSavedSearch,
   deleteSpace,
+  deleteTaskStatus,
   deleteZapierTrigger,
   doPhaseTransition,
   duplicateTrack,
@@ -108,13 +137,20 @@ import {
   markViewAsRead,
   markGroupAsRead,
   messageGroupStewards,
+  moveTask,
   pinPost,
   processStripeToken,
   reactOn,
   reactivateUser,
+  rejoinGroup,
   recordClickthrough,
+  recordEvents,
+  metricPeople,
+  retentionExplore,
   recordStripePurchase,
-  regenerateAccessCode,
+  createGroupInviteLink,
+  updateGroupInviteLink,
+  deleteGroupInviteLink,
   registerDevice,
   registerStripeAccount,
   reinviteAll,
@@ -143,7 +179,9 @@ import {
   setHomeView,
   subscribe,
   swapProposalVote,
+  unassignTask,
   unblockUser,
+  undoTaskDone,
   unfollowPost,
   unfulfillPost,
   unlinkAccount,
@@ -168,6 +206,7 @@ import {
   updateProposalOutcome,
   updateSpace,
   updateStripeAccount,
+  updateTaskStatus,
   updateViewSettings,
   useInvitation,
   createStripeConnectedAccount,
@@ -178,7 +217,8 @@ import {
   checkStripeStatus,
   fulfillStripeCheckoutSession,
   membershipChangeCommit,
-  verifyEmail
+  verifyEmail,
+  verifyEmailChange
 } from './mutations'
 import {
   stripeAccountStatus,
@@ -194,18 +234,26 @@ import {
   membershipChangeInvoicePreview
 } from './queries'
 import peopleTyping from './mutations/peopleTyping'
+import { leaveMessageThread } from './mutations/messageThread'
+import { reportToStaff, resolveStaffReport } from './mutations/moderation_actions'
 import InvitationService from '../services/InvitationService'
 import makeModels from './makeModels'
 import makeSubscriptions from './makeSubscriptions'
+
+// Post and user ids are bigints; anything else (e.g. "56667View" from a mangled
+// link) would make Postgres throw, so treat it as not found
+const isNumericId = id => /^\d+$/.test(String(id))
 
 const schemaText = readFileSync(join(__dirname, 'schema.graphql')).toString()
 let modelToTypeMap
 
 /** Yoga calls makeSchema on every GraphQL request. Rebuilding that executable schema
  *  is the isolated-E2E OOM (heap hits the 4GB cap). Cache per auth identity; skip in
- *  unit tests so DataLoaders do not leak across cases. `GRAPHQL_CACHE_SCHEMA=0` disables. */
+ *  unit tests so DataLoaders do not leak across cases. `GRAPHQL_CACHE_SCHEMA=0` disables.
+ *  Loaders are cleared on each request so a reused schema does not serve stale models. */
 const SCHEMA_CACHE_MAX = 16
 const schemaCache = new Map()
+const SCHEMA_LOADERS = Symbol('hyloSchemaLoaders')
 
 /**
  * Whether this process should reuse GraphQL schemas across requests.
@@ -217,14 +265,14 @@ function shouldCacheGraphqlSchema () {
 }
 
 /**
- * Cache key: filters and loaders close over userId / admin / API client.
+ * Cache key: filters and loaders close over userId / admin, and token guards close over access flags.
  * @param {object} req
  */
 function graphqlSchemaCacheKey (req) {
   const userId = req?.session?.userId || 'anon'
   const isAdmin = req && Admin.isSignedIn(req) ? '1' : '0'
-  const apiClientId = req?.api_client?.id || req?.api_client?.client_id || ''
-  return `${userId}|${isAdmin}|${apiClientId}`
+  const { viaToken, readOnly } = tokenAccessFromRequest(req)
+  return `${userId}|${isAdmin}|${viaToken ? 'token' : 'session'}|${readOnly ? 'read' : 'write'}`
 }
 
 /**
@@ -247,6 +295,7 @@ export default async function makeSchema ({ req }) {
   if (key && schemaCache.has(key)) {
     const cached = schemaCache.get(key)
     rememberGraphqlSchema(key, cached)
+    clearDataLoaderCaches(cached[SCHEMA_LOADERS])
     return cached
   }
   const schema = await buildGraphqlSchema(req)
@@ -261,7 +310,7 @@ export default async function makeSchema ({ req }) {
 async function buildGraphqlSchema (req) {
   const userId = req.session.userId
   const isAdmin = Admin.isSignedIn(req)
-  const models = makeModels(userId, isAdmin, req.api_client)
+  const models = makeModels(userId, isAdmin)
   const { resolvers, fetchOne, fetchMany, loaders } = setupBridge(models)
 
   // Override GroupTopic and FundingRound resolvers to use DataLoaders for caching
@@ -290,25 +339,14 @@ async function buildGraphqlSchema (req) {
 
   let allResolvers
   if (userId) {
-    // authenticated users
-    // TODO: look for api_client.scope to see what an oAuthed user is allowed to access
-
     mixpanel.people.set(userId)
 
     allResolvers = {
       Query: makeAuthenticatedQueries({ fetchOne, fetchMany }),
-      Mutation: makeMutations({ fetchOne }),
+      Mutation: guardTokenAccess(makeMutations({ fetchOne }), tokenAccessFromRequest(req)),
       Subscription: makeSubscriptions(),
 
       ...makeUnionAndInterfaceResolvers(models)
-    }
-  } else if (req.api_client) {
-    // TODO: check scope here, just api:write, just api:read, or both?
-    allResolvers = {
-      Query: makeApiQueries({ fetchOne, fetchMany }),
-      Mutation: makeApiMutations(),
-      // Provide Subscription resolvers even for API clients; resolvers self-guard on auth
-      Subscription: makeSubscriptions()
     }
   } else {
     // Not authenticated, only allow for public queries
@@ -320,10 +358,17 @@ async function buildGraphqlSchema (req) {
     }
   }
 
-  return createSchema({
-    typeDefs: [schemaText],
-    resolvers: Object.assign(allResolvers, resolvers)
+  const mergedResolvers = Object.assign(allResolvers, resolvers)
+  mergedResolvers.Group = Object.assign({}, mergedResolvers.Group, {
+    metrics: (group, args, context) => readGroupMetrics(group, args, context)
   })
+
+  const schema = createSchema({
+    typeDefs: [schemaText],
+    resolvers: mergedResolvers
+  })
+  schema[SCHEMA_LOADERS] = loaders
+  return schema
 }
 
 /**
@@ -341,6 +386,31 @@ function invitationMatchesGroupQuery (inviteCheck, slug, id) {
       (inviteCheck.parentGroupId != null && String(inviteCheck.parentGroupId) === String(id))
   }
   return false
+}
+
+/**
+ * Someone who leaves a paid group or space keeps their purchased access until it expires, and can
+ * rejoin during that time (see the rejoinGroup mutation). The group filter only shows hidden and
+ * protected groups to active members, so this lets the `group` query return the group to such a
+ * former member so its About page can offer to rejoin. It applies only when the user:
+ * - has an inactive membership in this group (they were a member and left)
+ * - still holds a valid, unexpired group scope for it
+ * and the group is active, paywalled and neither draft nor archived.
+ *
+ * Fields on the returned group that expose content (posts, members, memberships, comments...) still
+ * apply their own active-membership checks, so the former member sees no more of it than a
+ * non-member who can see the group would.
+ */
+async function findGroupWithRetainedPaidAccess (userId, { id, slug }) {
+  if (!userId || (!slug && (id == null || id === ''))) return null
+  const group = await Group.where(slug ? { slug } : { id }).where({ active: true }).fetch()
+  if (!group || !group.get('paywall')) return null
+  if ([Group.Status.DRAFT, Group.Status.ARCHIVED].includes(group.get('status'))) return null
+
+  const membership = await GroupMembership.forPair(userId, group, { includeInactive: true }).fetch()
+  if (!membership || membership.get('active')) return null
+  if (!await UserScope.canAccess(userId, createGroupScope(group.id))) return null
+  return group
 }
 
 /**
@@ -436,10 +506,13 @@ export function makePublicQueries ({ fetchOne, fetchMany }) {
     },
     groups: (root, args) => fetchMany('Group', Object.assign(args, { visibility: Group.Visibility.PUBLIC })),
     platformAgreements: (root, args) => PlatformAgreement.fetchAll(args),
-    post: (root, { id }) => fetchOne('Post', id, 'id', { isPublic: true }),
+    person: (root, { id }) => isNumericId(id) ? fetchOne('Person', id, 'id') : null,
+    post: (root, { id }) => isNumericId(id) ? fetchOne('Post', id, 'id', { isPublic: true }) : null,
     posts: (root, args) => fetchMany('Post', Object.assign(args, { isPublic: true })),
     publicStripeOfferings: (root, { groupId }) => publicStripeOfferings(null, { groupId }),
-    publicStripeOffering: (root, { offeringId }) => publicStripeOffering(null, { offeringId })
+    publicStripeOffering: (root, { offeringId }) => publicStripeOffering(null, { offeringId }),
+    metricPeople: () => { throw new GraphQLError('Unauthorized') },
+    retentionExplore: () => { throw new GraphQLError('Unauthorized') }
   }
 }
 
@@ -471,6 +544,10 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
       if (!group) {
         group = await fetchOne('Group', slug || id, slug ? 'slug' : 'id')
       }
+      // A former member who still has paid access can load the group even if it is hidden/protected
+      if (!group) {
+        group = await findGroupWithRetainedPaidAccess(context.currentUserId, { id, slug })
+      }
       if (updateLastViewed && group) {
         // Side effect only — a badge-sync failure must not null out the group
         // (that rejects FETCH_POSTS and the stream looks empty).
@@ -483,7 +560,7 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
       return group
     },
     groupExists: (root, { slug }) => {
-      if (Group.isSlugValid(slug)) {
+      if (Group.isStoredSlugValid(slug)) {
         return Group.where(bookshelf.knex.raw('slug = ?', slug))
           .count()
           .then(count => {
@@ -502,6 +579,12 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
       await requireResponsibilityInGroups(context.currentUserId, args.groupId ? [args.groupId] : [], Responsibility.constants.RESP_ADD_MEMBERS)
       return fetchMany('JoinRequest', args)
     },
+    myApiKeys: (root, args, context) => myApiKeys(context.currentUserId),
+
+    myAuthorizedApps: (root, args, context) => listAuthorizedApps(context.currentUserId),
+
+    myDeveloperApps: (root, args, context) => listDeveloperApps(context.currentUserId),
+
     myDrafts: (root, args, context) =>
       Draft.where({ user_id: context.currentUserId }).orderBy('updated_at', 'desc').fetchAll(),
 
@@ -521,6 +604,13 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
       return fetchOne('MessageThread', id)
     },
     moderationActions: (root, args) => fetchMany('ModerationAction', args),
+    // Reports to Hylo staff about people and conversations, for Management
+    staffReports: async (root, { first = 20, offset = 0, status = 'active' }, context) => {
+      if (!(await Admin.isSuperAdmin(context.currentUserId))) {
+        throw new GraphQLError('Unauthorized: Admin access required')
+      }
+      return fetchMany('ModerationAction', { first, offset, queue: ModerationAction.QUEUE_STAFF, status })
+    },
     notifications: async (root, { first, offset, resetCount, order = 'desc' }, context) => {
       const notifications = await fetchMany('Notification', { first, offset, order })
       resetCount && await User.resetNewNotificationCount(context.currentUserId)
@@ -528,9 +618,16 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
     },
     people: (root, args) => fetchMany('Person', args),
     // you can query by id or email, with id taking preference
-    person: (root, { id, email }) => fetchOne('Person', id || email, id ? 'id' : 'email'),
+    person: (root, { id, email }) => {
+      if (id && !isNumericId(id)) return null
+      return fetchOne('Person', id || email, id ? 'id' : 'email')
+    },
     platformAgreements: (root, args) => PlatformAgreement.fetchAll(args),
-    post: (root, { id }) => fetchOne('Post', id),
+    platformMetrics: (root, args, context) => readPlatformMetrics(context.currentUserId, args),
+    metricPeople,
+    retentionExplore,
+    activityCounts: (root, args, context) => readActivityCounts(context.currentUserId, args),
+    post: (root, { id }) => isNumericId(id) ? fetchOne('Post', id) : null,
     posts: (root, args) => fetchMany('Post', args),
     responsibilities: (root, args) => Responsibility.fetchAll(args),
     savedSearches: (root, args) => fetchMany('SavedSearch', args),
@@ -583,7 +680,8 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
       }
       const banners = await SiteBanner.all()
       return banners.toModelArray ? banners.toModelArray() : banners
-    }
+    },
+    publicListingRequests: (root, { status }, context) => publicListingRequests(context.currentUserId, status)
   }
 }
 
@@ -594,6 +692,7 @@ export function makePublicMutations ({ fetchOne }) {
     sendEmailVerification,
     sendPasswordReset,
     register: register(fetchOne),
+    recordEvents,
     verifyEmail: verifyEmail(fetchOne),
     createStripeCheckoutSession: (root, { groupId, offeringId, quantity, adjustableQuantity, successUrl, cancelUrl, metadata }) => createStripeCheckoutSession(null, { groupId, offeringId, quantity, adjustableQuantity, successUrl, cancelUrl, metadata })
   }
@@ -631,7 +730,11 @@ export function makeMutations ({ fetchOne }) {
 
     allowGroupInvites: (root, { groupId, data }, context) => allowGroupInvites(context.currentUserId, groupId, data),
 
+    assignTask: (root, args, context) => assignTask(context.currentUserId, args),
+
     blockUser: (root, { blockedUserId }, context) => blockUser(context.currentUserId, blockedUserId),
+
+    cancelEmailChange: (root, args, context) => cancelEmailChange(context.currentUserId),
 
     cancelGroupRelationshipInvite: (root, { groupRelationshipInviteId }, context) => cancelGroupRelationshipInvite(context.currentUserId, groupRelationshipInviteId),
 
@@ -643,6 +746,12 @@ export function makeMutations ({ fetchOne }) {
 
     grantContentAccess: (root, args, context) => grantContentAccess(context.currentUserId, args),
 
+    revokeApiKey: (root, { id }, context) => revokeApiKey(context.currentUserId, id),
+
+    revokeAuthorizedApp: (root, { clientId }, context) => revokeAuthorizedApp(context.currentUserId, clientId),
+
+    rotateDeveloperAppSecret: (root, { id }, context) => rotateDeveloperAppSecret(context.currentUserId, id),
+
     revokeContentAccess: (root, args, context) => revokeContentAccess(context.currentUserId, args),
 
     refundContentAccess: (root, args, context) => refundContentAccess(context.currentUserId, args),
@@ -650,6 +759,12 @@ export function makeMutations ({ fetchOne }) {
     recordStripePurchase: (root, args, context) => recordStripePurchase(context.currentUserId, args),
 
     createAffiliation: (root, { data }, context) => createAffiliation(context.currentUserId, data),
+
+    createApiKey: (root, args, context) => createApiKey(context.currentUserId, args, context.req),
+
+    createDeveloperApp: (root, args, context) => createDeveloperApp(context.currentUserId, args),
+
+    createUserProfileLink: (root, { data }, context) => createUserProfileLink(context.currentUserId, data),
 
     createComment: (root, { data }, context) => createComment(context.currentUserId, data, context),
 
@@ -686,11 +801,11 @@ export function makeMutations ({ fetchOne }) {
 
     reorderViewPost: (root, { viewId, postId, order }, context) => reorderViewPost(context.currentUserId, viewId, postId, order),
 
-    createSpace: (root, { parentGroupId, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, purpose, location, locationId, viewTypes, bannerUrl, avatarUrl, paywall, addToMenu, status, autoAddMembers }, context) =>
-      createSpace(context.currentUserId, { parentGroupId, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, purpose, location, locationId, viewTypes, bannerUrl, avatarUrl, paywall, addToMenu, status, autoAddMembers }, context),
+    createSpace: (root, { parentGroupId, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, purpose, location, locationId, geoShape, viewTypes, bannerUrl, avatarUrl, paywall, addToMenu, status, autoAddMembers, taskStatuses }, context) =>
+      createSpace(context.currentUserId, { parentGroupId, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, purpose, location, locationId, geoShape, viewTypes, bannerUrl, avatarUrl, paywall, addToMenu, status, autoAddMembers, taskStatuses }, context),
 
-    updateSpace: (root, { id, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, location, locationId, purpose, bannerUrl, avatarUrl, paywall, status, autoAddMembers }, context) =>
-      updateSpace(context.currentUserId, { id, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, location, locationId, purpose, bannerUrl, avatarUrl, paywall, status, autoAddMembers }, context),
+    updateSpace: (root, { id, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, location, locationId, geoShape, purpose, bannerUrl, avatarUrl, paywall, status, autoAddMembers }, context) =>
+      updateSpace(context.currentUserId, { id, name, slug, acceptedPostTypes, visibility, accessibility, icon, description, requiredRoles, location, locationId, geoShape, purpose, bannerUrl, avatarUrl, paywall, status, autoAddMembers }, context),
 
     archiveSpace: (root, { id }, context) => archiveSpace(context.currentUserId, id, context),
 
@@ -701,6 +816,11 @@ export function makeMutations ({ fetchOne }) {
 
     convertGroupToSpace: (root, { id, parentGroupId }, context) =>
       convertGroupToSpace(context.currentUserId, { id, parentGroupId }, context),
+
+    convertChatSpaceToDiscussion: (root, { spaceId, title, dryRun }, context) =>
+      convertChatSpaceToDiscussion(context.currentUserId, { spaceId, title, dryRun }, context),
+
+    convertProjectToSpace: (root, args, context) => convertProjectToSpace(context.currentUserId, args, context),
 
     joinSpace: (root, { spaceId, accessCode, invitationToken }, context) =>
       joinSpace(context.currentUserId, spaceId, accessCode, invitationToken),
@@ -715,11 +835,12 @@ export function makeMutations ({ fetchOne }) {
 
     createPost: (root, { data }, context) => createPost(context.currentUserId, data, context),
 
-    createProject: (root, { data }, context) => createProject(context.currentUserId, data, context),
-
+    createProject: () => createProject(),
     createProjectRole: (root, { projectId, roleName }, context) => createProjectRole(context.currentUserId, projectId, roleName),
 
     createSavedSearch: (root, { data }, context) => createSavedSearch(context.currentUserId, data),
+
+    createTaskStatus: (root, args, context) => createTaskStatus(context.currentUserId, args),
 
     createTrack: (root, { data }, context) => createTrack(context.currentUserId, data),
 
@@ -733,7 +854,15 @@ export function makeMutations ({ fetchOne }) {
 
     deleteAffiliation: (root, { id }, context) => deleteAffiliation(context.currentUserId, id),
 
+    updateUserProfileLink: (root, { id, data }, context) => updateUserProfileLink(context.currentUserId, id, data),
+
+    reorderUserProfileLinks: (root, { ids }, context) => reorderUserProfileLinks(context.currentUserId, ids),
+
+    deleteUserProfileLink: (root, { id }, context) => deleteUserProfileLink(context.currentUserId, id),
+
     deleteComment: (root, { id }, context) => deleteComment(context.currentUserId, id),
+
+    deleteDeveloperApp: (root, { id }, context) => deleteDeveloperApp(context.currentUserId, id),
 
     deleteDraft: (root, { id }, context) => deleteDraft(context.currentUserId, id),
 
@@ -758,6 +887,8 @@ export function makeMutations ({ fetchOne }) {
     deleteReaction: (root, { entityId, data }, context) => deleteReaction(context.currentUserId, entityId, data, context),
 
     deleteSavedSearch: (root, { id }, context) => deleteSavedSearch(context.currentUserId, id),
+
+    deleteTaskStatus: (root, args, context) => deleteTaskStatus(context.currentUserId, args),
 
     deleteZapierTrigger: (root, { id }, context) => deleteZapierTrigger(context.currentUserId, id),
 
@@ -793,6 +924,8 @@ export function makeMutations ({ fetchOne }) {
 
     joinProject: (root, { id }, context) => joinProject(id, context.currentUserId),
 
+    rejoinGroup: (root, { groupId }, context) => rejoinGroup(context.currentUserId, groupId),
+
     leaveFundingRound: (root, { id }, context) => leaveFundingRound(context.currentUserId, id),
 
     leaveGroup: (root, { id }, context) => leaveGroup(context.currentUserId, id),
@@ -800,6 +933,12 @@ export function makeMutations ({ fetchOne }) {
     muteMessageThread: (root, { messageThreadId }, context) => muteMessageThread(context.currentUserId, messageThreadId),
 
     unmuteMessageThread: (root, { messageThreadId }, context) => unmuteMessageThread(context.currentUserId, messageThreadId),
+
+    leaveMessageThread: (root, { messageThreadId }, context) => leaveMessageThread(context.currentUserId, messageThreadId),
+
+    reportToStaff: (root, { data }, context) => reportToStaff({ userId: context.currentUserId, data }),
+
+    resolveStaffReport: (root, { id }, context) => resolveStaffReport({ userId: context.currentUserId, id }),
 
     leaveProject: (root, { id }, context) => leaveProject(id, context.currentUserId),
 
@@ -815,6 +954,8 @@ export function makeMutations ({ fetchOne }) {
 
     messageGroupStewards: (root, { groupId }, context) => messageGroupStewards(context.currentUserId, groupId),
 
+    moveTask: (root, args, context) => moveTask(context.currentUserId, args),
+
     pinPost: (root, { postId, viewId }, context) => pinPost(context.currentUserId, postId, viewId),
 
     peopleTyping,
@@ -827,7 +968,9 @@ export function makeMutations ({ fetchOne }) {
 
     recordClickthrough: (root, { postId }, context) => recordClickthrough({ userId: context.currentUserId, postId }),
 
-    regenerateAccessCode: (root, { groupId }, context) => regenerateAccessCode(context.currentUserId, groupId),
+    createGroupInviteLink: (root, { groupId, data }, context) => createGroupInviteLink(context.currentUserId, groupId, data),
+    updateGroupInviteLink: (root, { id, data }, context) => updateGroupInviteLink(context.currentUserId, id, data),
+    deleteGroupInviteLink: (root, { id }, context) => deleteGroupInviteLink(context.currentUserId, id),
 
     // DEPRECATED: This is no longer used, remove after 2025-08-26
     registerDevice: () => registerDevice(),
@@ -887,7 +1030,11 @@ export function makeMutations ({ fetchOne }) {
 
     swapProposalVote: (root, { postId, removeOptionId, addOptionId }, context) => swapProposalVote({ userId: context.currentUserId, postId, removeOptionId, addOptionId }),
 
+    unassignTask: (root, args, context) => unassignTask(context.currentUserId, args),
+
     unblockUser: (root, { blockedUserId }, context) => unblockUser(context.currentUserId, blockedUserId),
+
+    undoTaskDone: (root, args, context) => undoTaskDone(context.currentUserId, args),
 
     unfollowPost: (root, { postId }, context) => unfollowPost(context.currentUserId, postId),
 
@@ -915,7 +1062,7 @@ export function makeMutations ({ fetchOne }) {
 
     updateTopicFollow: (root, args, context) => updateTopicFollow(context.currentUserId, args),
 
-    updateMe: (root, { changes }, context) => updateMe(context.req.sessionID, context.currentUserId, changes),
+    updateMe: (root, { changes }, context) => updateMe(context.req.sessionID, context.currentUserId, changes, { ip: context.req?.ip }),
 
     updateMembership: (root, args, context) => updateMembership(context.currentUserId, args),
 
@@ -929,9 +1076,15 @@ export function makeMutations ({ fetchOne }) {
 
     updateComment: (root, args, context) => updateComment(context.currentUserId, args, context),
 
+    updateDeveloperApp: (root, args, context) => updateDeveloperApp(context.currentUserId, args.id, args),
+
     updateStripeAccount: (root, { accountId }, context) => updateStripeAccount(context.currentUserId, accountId),
 
+    updateTaskStatus: (root, args, context) => updateTaskStatus(context.currentUserId, args),
+
     updateTrack: (root, { trackId, data }, context) => updateTrack(context.currentUserId, trackId, data),
+
+    verifyEmailChange: (root, args, context) => verifyEmailChange(fetchOne)(context.currentUserId, args, { ip: context.req?.ip }),
 
     useInvitation: (root, { invitationToken, accessCode }, context) => useInvitation(context.currentUserId, invitationToken, accessCode),
 
@@ -949,24 +1102,10 @@ export function makeMutations ({ fetchOne }) {
 
     deleteSiteBanner: (root, { id }, context) => deleteSiteBanner(context.currentUserId, id),
 
-    dismissSiteBanner: (root, { id }, context) => dismissSiteBanner(context.currentUserId, id)
-  }
-}
+    dismissSiteBanner: (root, { id }, context) => dismissSiteBanner(context.currentUserId, id),
 
-export function makeApiQueries ({ fetchOne, fetchMany }) {
-  return {
-    // you can specify id or slug, but not both
-    group: async (root, { id, slug }) => fetchOne('Group', slug || id, slug ? 'slug' : 'id'),
-    groups: (root, args) => fetchMany('Group', args),
-    // you can query by id or email, with id taking preference
-    person: (root, { id, email }) => fetchOne('Person', id || email, id ? 'id' : 'email')
-  }
-}
+    requestPublicListing: (root, { groupId, message }, context) => requestPublicListing(context.currentUserId, groupId, message),
 
-export function makeApiMutations () {
-  return {
-    addMember: (root, { userId, groupId, assignAdministrator }) => addMember(userId, groupId, assignAdministrator),
-    createGroup: (root, { asUserId, data }) => createGroup(asUserId, data),
-    updateGroup: (root, { asUserId, id, changes }) => updateGroup(asUserId, id, changes)
+    reviewPublicListingRequest: (root, { groupId, approved, message }, context) => reviewPublicListingRequest(context.currentUserId, groupId, approved, message)
   }
 }

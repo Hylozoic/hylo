@@ -7,12 +7,14 @@ import './client/websockets.js'
 import './css/global/index.scss'
 import './i18n.mjs'
 import { isSandboxMode } from 'sandbox/isSandbox'
-import { listenForStaleChunks } from 'client/chunkReload'
+import { handleVitePreloadError } from 'client/chunkReload'
 
 // The boot loading screen's second milestone: the module graph has loaded
 window.HyloBootLoader?.milestone?.('modules')
 
-listenForStaleChunks()
+// Reload when Vite fails to fetch a dynamic import (stale chunks after deploy),
+// at most once per cooldown so a file that keeps failing can't loop the page
+window.addEventListener('vite:preloadError', handleVitePreloadError)
 
 async function boot () {
   // Install before React mounts so escape-hatch fetches never hit the real API.

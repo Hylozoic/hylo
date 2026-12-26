@@ -39,7 +39,7 @@ describe('MapDrawer', () => {
         { id: 1, slug: 'slug2', name: 'group one', avatarUrl: 'https://google.com', description: 'yo', memberCount: 1 }
       ],
       members: [
-        { id: 2, name: 'hello' }
+        { id: '2', name: 'hello' }
       ],
       posts: [
         { id: 1, title: 'Post', type: 'request', groups: [{ id: 1, name: 'group one', slug: 'slug2' }] }
@@ -62,6 +62,77 @@ describe('MapDrawer', () => {
 
     render(<MapDrawer {...defaultMinProps} context='all' routeParams={{ context: 'all' }} members={members} />)
     expect(screen.queryByText('hello')).not.toBeInTheDocument()
+  })
+
+  it('shows a space avatar in the drawer', () => {
+    render(
+      <MapDrawer
+        {...defaultMinProps}
+        group={{ id: 9, slug: 'river' }}
+        groups={[{
+          id: 2,
+          slug: 'oak-park',
+          name: 'Oak Park',
+          type: 'space',
+          avatarUrl: 'https://example.com/oak.jpg',
+          parentGroup: { id: 9, slug: 'river' }
+        }]}
+      />
+    )
+
+    const row = screen.getByRole('link', { name: /Oak Park/ })
+    expect(row.querySelector('div').style.backgroundImage).toContain('oak.jpg')
+  })
+
+  it('names the child group or space when the post is not also in the group being viewed', () => {
+    const parent = { id: 9, slug: 'river', name: 'River' }
+    render(
+      <MapDrawer
+        {...defaultMinProps}
+        group={parent}
+        posts={[
+          {
+            id: 1,
+            title: 'Only in the space',
+            type: 'discussion',
+            creator: { id: 3, name: 'Ada' },
+            groups: [{ id: 2, slug: 'oak-park', name: 'Oak Park', type: 'space' }]
+          },
+          {
+            id: 2,
+            title: 'Also in the parent',
+            type: 'discussion',
+            creator: { id: 3, name: 'Ada' },
+            groups: [
+              { id: 9, slug: 'river', name: 'River' },
+              { id: 4, slug: 'staff', name: 'Staff' }
+            ]
+          },
+          {
+            id: 3,
+            title: 'Only in the parent',
+            type: 'discussion',
+            creator: { id: 3, name: 'Ada' },
+            groups: [{ id: 9, slug: 'river', name: 'River' }]
+          }
+        ]}
+      />
+    )
+
+    expect(screen.getByText('in Oak Park')).toBeInTheDocument()
+    expect(screen.queryByText('in Staff')).not.toBeInTheDocument()
+    expect(screen.queryByText('in River')).not.toBeInTheDocument()
+  })
+
+  it('labels a legacy project post as a project', () => {
+    render(
+      <MapDrawer
+        {...defaultMinProps}
+        posts={[{ id: 1, title: 'Old project', type: 'project', creator: { id: 3, name: 'Ada' }, groups: [] }]}
+      />
+    )
+    // Without its own entry the pill falls back to the raw type, 'project'
+    expect(screen.getByText('Project')).toBeInTheDocument()
   })
 
   it('updates filters when searching', () => {

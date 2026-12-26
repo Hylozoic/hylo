@@ -22,7 +22,7 @@ export const PROPOSAL_STATUS_VOTING = 'voting'
 export const PROPOSAL_STATUS_CASUAL = 'casual'
 export const PROPOSAL_STATUS_COMPLETED = 'completed'
 
-export const POST_TYPES_SHOW_LOCATION_BY_DEFAULT = ['request', 'offer', 'resource', 'project', 'event']
+export const POST_TYPES_SHOW_LOCATION_BY_DEFAULT = ['request', 'offer', 'resource', 'project', 'task', 'event']
 
 export const POST_COMPLETION_ACTIONS = [
   'button',
@@ -42,6 +42,7 @@ export function getPostTypeIcon (type) {
     request: 'Heart',
     resource: 'Resource',
     project: 'Project',
+    task: 'Project',
     proposal: 'Proposal',
     event: 'Calendar',
     post: 'Post',
@@ -97,13 +98,16 @@ export default Post
 Post.modelName = 'Post'
 Post.fields = {
   id: attr(),
+  canEdit: attr(), // Whether the current user can edit (creator, or a group admin the creator allowed)
   commentersTotal: attr(),
   createdAt: attr(),
   details: attr(),
   donationsLink: attr(),
   endsAt: attr(),
   fulfilledAt: attr(),
+  groupAdminsCanEdit: attr(),
   groupsTotal: attr(),
+  isFollowing: attr(), // Whether the current user follows this post
   isPublic: attr(),
   linkPreviewFeatured: attr(),
   location: attr(),
@@ -114,6 +118,7 @@ Post.fields = {
   projectManagementLink: attr(),
   sortOrder: attr(),
   startsAt: attr(),
+  taskPlacements: attr(), // Tasks only: [{ groupId, taskStatusId, statusName, statusCategory, position }] per group
   timezone: attr(),
   title: attr(),
   tokensAllocated: attr(), // Tokens allocated by current user in a funding round
@@ -176,7 +181,8 @@ export const POST_TYPES = {
     backgroundColor: 'rgba(0, 163, 227, .2)', // $color-link-water
     map: true,
     label: 'Discussion',
-    description: 'Talk about what\'s important with others'
+    // Matches the existing translation key, which has no apostrophe
+    description: 'Talk about whats important with others'
   },
   event: {
     primaryColor: [254, 72, 80, 255], // $color-medium-purple
@@ -212,6 +218,13 @@ export const POST_TYPES = {
     map: true,
     label: 'Project',
     description: 'Create a project that people can help with'
+  },
+  task: {
+    primaryColor: [252, 128, 0, 255], // $color-fuchsia-pink;
+    backgroundColor: 'rgba(252, 128, 0, .2)', // $color-prim;
+    map: true,
+    label: 'Task',
+    description: 'Create a task that people can pick up'
   },
   proposal: {
     primaryColor: [0, 163, 227, 255], // $color-picton-blue

@@ -9,6 +9,7 @@ import { fetchFundingRound, FETCH_FUNDING_ROUND } from 'routes/FundingRounds/Fun
 import { formatUserDatePair } from 'util/dateFormat'
 import getFundingRound from 'store/selectors/getFundingRound'
 import getMe from 'store/selectors/getMe'
+import tokenAllocationLimits from 'util/tokenAllocationLimits'
 import getRolesForGroup from 'store/selectors/getRolesForGroup'
 import isPendingFor from 'store/selectors/isPendingFor'
 
@@ -17,7 +18,7 @@ function Info ({ label, value }) {
   if (value == null || value === '') return null
   return (
     <div className='border border-foreground/20 rounded-lg p-3'>
-      <div className='text-xs text-foreground/60 uppercase'>{label}</div>
+      <div className='text-xs text-foreground-muted uppercase'>{label}</div>
       <div className='text-base'>{value}</div>
     </div>
   )
@@ -97,6 +98,7 @@ export default function FundingRoundAboutInfo ({ fundingRoundId, roleGroupId }) 
     ? t('Equal Token Allocation')
     : t('Divide Total Tokens Equally')
 
+  const { minTokenAllocation, maxTokenAllocation } = tokenAllocationLimits(round)
   const submissionCount = typeof round.numSubmissions === 'number'
     ? round.numSubmissions
     : Array.isArray(round.submissions) ? round.submissions.length : 0
@@ -124,6 +126,7 @@ export default function FundingRoundAboutInfo ({ fundingRoundId, roleGroupId }) 
 
       <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
         <Info label={t('Show Budget Field')} value={round.requireBudget ? t('Yes') : t('No')} />
+        <Info label={t('Show all submissions')} value={round.showRealtimeSubmissions ? t('Yes') : t('No')} />
         <Info label={t('Show real-time votes')} value={round.showRealtimeVotes ? t('Yes') : t('No')} />
         <Info label={t('Voting Method')} value={votingMethodLabel} />
         <Info label={t('Token Type')} value={round.tokenType} />
@@ -131,12 +134,8 @@ export default function FundingRoundAboutInfo ({ fundingRoundId, roleGroupId }) 
           label={round.votingMethod === 'token_allocation_constant' ? t('Tokens per Voter') : t('Total Tokens')}
           value={round.totalTokens}
         />
-        {round.minTokenAllocation != null && (
-          <Info label={t('Minimum Tokens per Submission')} value={round.minTokenAllocation} />
-        )}
-        {round.maxTokenAllocation != null && (
-          <Info label={t('Maximum Tokens per Submission')} value={round.maxTokenAllocation} />
-        )}
+        <Info label={t('Minimum Tokens per Submission')} value={minTokenAllocation} />
+        <Info label={t('Maximum Tokens per Submission')} value={maxTokenAllocation} />
       </div>
 
       {criteriaText && (
@@ -148,11 +147,11 @@ export default function FundingRoundAboutInfo ({ fundingRoundId, roleGroupId }) 
 
       <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
         <div className='border border-foreground/20 rounded-lg p-3'>
-          <div className='text-xs text-foreground/60 uppercase mb-2'>{t('Who Can Submit')}</div>
+          <div className='text-xs text-foreground-muted uppercase mb-2'>{t('Who Can Submit')}</div>
           <RoleList roles={round.submitterRoles} t={t} />
         </div>
         <div className='border border-foreground/20 rounded-lg p-3'>
-          <div className='text-xs text-foreground/60 uppercase mb-2'>{t('Who Can Vote')}</div>
+          <div className='text-xs text-foreground-muted uppercase mb-2'>{t('Who Can Vote')}</div>
           <RoleList roles={round.voterRoles} t={t} />
         </div>
       </div>

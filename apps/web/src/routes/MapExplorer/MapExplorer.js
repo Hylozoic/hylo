@@ -23,6 +23,8 @@ import LocationInput from 'components/LocationInput'
 import Map from 'components/Map/Map'
 import { buildClusterLayerData, createIconLayerFromPostsAndMembers } from 'components/Map/layers/clusterLayer'
 import { createIconLayerFromGroups } from 'components/Map/layers/iconLayer'
+import { useCircularMarkerVersion } from 'components/Map/layers/iconLayer/circularMarkerDataUrl'
+import { useLucideIconsLoaded } from 'components/LucideIcon/lucideIconSet'
 import { createPolygonLayerFromGroups } from 'components/Map/layers/polygonLayer'
 import SwitchStyled from 'components/SwitchStyled'
 import Tooltip from 'components/Tooltip'
@@ -31,7 +33,8 @@ import { useViewHeader } from 'contexts/ViewHeaderContext'
 import useRouteParams from 'hooks/useRouteParams'
 import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
-import { locationObjectToViewport } from 'util/geo'
+import { locationObjectToViewport, shapeCenter, shapeIntersectsBox } from 'util/geo'
+import { getBrowserPosition } from 'util/browserPosition'
 import { isMobileDevice } from 'util/mobile'
 import { generateViewParams } from 'util/savedSearch'
 import { updateUserSettings } from 'routes/UserSettings/UserSettings.store'
@@ -50,6 +53,7 @@ import {
   FEATURE_TYPES,
   FETCH_POSTS_MAP,
   FETCH_POSTS_MAP_DRAWER,
+  approximateBoundingBox,
   fetchMembers,
   fetchPostsForDrawer,
   fetchPostsForMap,
@@ -115,6 +119,11 @@ function getLocationCenter (entity) {
   return entity.ref?.locationObject?.center || null
 }
 
+/** Location pin, or the center of the boundary when a group has no pin. */
+function getGroupMapCenter (entity) {
+  return getLocationCenter(entity) || shapeCenter(entity?.geoShape || entity?.ref?.geoShape)
+}
+
 /** True when a location center falls inside [west, south, east, north]. */
 function centerWithinBounds (locationObject, boundingBox) {
   if (!boundingBox) return false
@@ -128,6 +137,8 @@ function centerWithinBounds (locationObject, boundingBox) {
 
 function MapExplorer (props) {
   const { t } = useTranslation()
+  const lucideIconsLoaded = useLucideIconsLoaded()
+  const circularMarkerVersion = useCircularMarkerVersion()
 
   // First-visit tour of the map's floating controls, offered by invitation
   const mapTourStepList = useMemo(() => mapTourSteps(t), [t])
@@ -269,24 +280,21 @@ function MapExplorer (props) {
   useEffect(() => {
     if (!centerParam &&
         !(scopedMapState && reduxState.centerLocation) &&
-        !getLocationCenter(group) &&
+        !getGroupMapCenter(group) &&
         !getLocationCenter(currentUser)) {
-      navigator.geolocation.getCurrentPosition((position) => {
-        setBrowserLocation({
-          lat: position.coords.latitude,
-          lng: position.coords.longitude
-        })
+      getBrowserPosition(({ lat, lng }) => {
+        setBrowserLocation({ lat, lng })
         setViewport({
           ...viewport,
           zoom: 10,
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude
+          latitude: lat,
+          longitude: lng
         })
       })
     }
   }, [])
 
-  const groupCenter = getLocationCenter(group)
+  const groupCenter = getGroupMapCenter(group)
   const userCenter = getLocationCenter(currentUser)
   const centerParam = getQuerystringParam('center', location)
   const centerLocation = useMemo(() => {
@@ -295,8 +303,8 @@ function MapExplorer (props) {
       return { lat: parseFloat(decodedCenter[0]), lng: parseFloat(decodedCenter[1]) }
     }
 
-    // Prefer scoped redux center, then group location, so maps aren't stuck on
-    // a previous scope's pan or the Africa fallback (35.44, 7.92).
+    // Prefer a saved pan, then the group's pin or boundary center, so maps
+    // aren't stuck on a previous scope's pan or the Africa fallback (35.44, 7.92).
     return (scopedMapState && reduxState.centerLocation) ||
       groupCenter ||
       userCenter ||
@@ -326,8 +334,8 @@ function MapExplorer (props) {
 
   // Members can only be loaded for a single group
   const possibleFeatureTypes = useMemo(() => context === 'groups'
-    ? ['discussion', 'request', 'offer', 'resource', 'project', 'proposal', 'event', 'member', 'group']
-    : ['discussion', 'request', 'offer', 'resource', 'project', 'proposal', 'event', 'group'], [context])
+    ? ['discussion', 'request', 'offer', 'resource', 'project', 'task', 'proposal', 'event', 'member', 'group']
+    : ['discussion', 'request', 'offer', 'resource', 'project', 'task', 'proposal', 'event', 'group'], [context])
 
   const groupPending = useSelector(state => state.pending[FETCH_FOR_GROUP])
   const pendingPostsMap = useSelector(state => state.pending[FETCH_POSTS_MAP])
@@ -443,6 +451,18 @@ function MapExplorer (props) {
   }, [dispatch, currentUser, location])
 
   const updateBoundingBox = useCallback(bbox => dispatch(updateState({ totalBoundingBoxLoaded: bbox, mapScopeKey })), [dispatch, mapScopeKey])
+
+  // Ask for pins as soon as the center is known. Waiting for the map's load event left the pin
+  // query unsent whenever the Mapbox style had not loaded yet. Without a center in the URL,
+  // wait for the group so the box isn't the Africa fallback.
+  useEffect(() => {
+    if (totalBoundingBoxLoaded || !centerLocation) return
+    if (!centerParam && groupPending) return
+    const lat = parseFloat(centerLocation.lat)
+    const lng = parseFloat(centerLocation.lng)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(zoom)) return
+    updateBoundingBox(approximateBoundingBox({ lat, lng, zoom }))
+  }, [totalBoundingBoxLoaded, centerLocation, centerParam, groupPending, zoom, updateBoundingBox])
 
   const updateQueryParams = useCallback((params, replace) => updateUrlFromStore(params, replace), [updateUrlFromStore])
 
@@ -563,12 +583,8 @@ function MapExplorer (props) {
 
   const viewGroups = useMemo(() => {
     if (!currentBoundingBox) return withCurrentGroup([], group)
-    const [west, south, east, north] = currentBoundingBox
     return withCurrentGroup(groups.filter(mapGroup => {
-      if (mapGroup.geoShape) {
-        return mapGroup.geoShape.coordinates[0].some(([lng, lat]) =>
-          lng >= west && lng <= east && lat >= south && lat <= north)
-      }
+      if (shapeIntersectsBox(mapGroup.geoShape, currentBoundingBox)) return true
       return centerWithinBounds(mapGroup.locationObject, currentBoundingBox)
     }), group)
       .map(mapGroup => {
@@ -597,18 +613,21 @@ function MapExplorer (props) {
       groups: viewGroups,
       onHover: onMapHover,
       onClick: onMapClick,
-      boundingBox: currentBoundingBox
+      boundingBox: currentBoundingBox,
+      lucideIconsLoaded,
+      circularMarkerVersion
     })
-  }, [viewGroups, currentBoundingBox, onMapHover, onMapClick])
+  }, [viewGroups, currentBoundingBox, onMapHover, onMapClick, lucideIconsLoaded, circularMarkerVersion])
 
-  const polygonLayer = useMemo(() => {
-    if (!currentBoundingBox || context === 'public') return null
+  const polygonLayers = useMemo(() => {
+    if (!currentBoundingBox || context === 'public') return []
     return createPolygonLayerFromGroups({
       groups: viewGroups,
       onHover: onMapHover,
-      boundingBox: currentBoundingBox
+      boundingBox: currentBoundingBox,
+      t
     })
-  }, [viewGroups, currentBoundingBox, onMapHover, context])
+  }, [viewGroups, currentBoundingBox, onMapHover, context, t])
 
   const updateViewportWithBbox = useCallback((bbox, zoom = false) => {
     if (zoom) {
@@ -790,7 +809,7 @@ function MapExplorer (props) {
       }
 
       return (
-        <div className={cn(classes.postTip, classes[type])} style={{ left: pointerCoords[0] + 15, top: pointerCoords[1] }}>
+        <div data-testid='map-hover-tip' className={cn(classes.postTip, classes[type])} style={{ left: pointerCoords[0] + 15, top: pointerCoords[1] }}>
           {message}
         </div>
       )
@@ -839,11 +858,11 @@ function MapExplorer (props) {
 
       {/* isolate: the deck.gl overlay lives in a Mapbox control (z-index 2). Without a
           stacking context here that canvas paints over the map menus. */}
-      <div className='flex-1 h-full relative isolate' data-testid='map-container'>
+      <div className={cn('flex-1 h-full relative isolate', classes.mapZoomControls, { [classes.drawerOpen]: !hideDrawer })} data-testid='map-container'>
         {mapTourInvitation}
         <Map
           baseLayerStyle={baseLayerStyle}
-          hyloLayers={[polygonLayer, groupIconLayer, clusterLayer]}
+          hyloLayers={[...polygonLayers, groupIconLayer, clusterLayer]}
           isAddingItemToMap={isAddingItemToMap}
           otherLayers={Object.keys(otherLayers)}
           ref={mapRef}
@@ -896,7 +915,7 @@ function MapExplorer (props) {
           topics={topicsFromPosts}
         />
       )}
-      <div className='absolute top-5 left-[74px]'>
+      <div className='absolute top-5 left-[74px] w-80 max-w-[calc(100%-6rem)]'>
         <LocationInput saveLocationToDB={false} onChange={handleLocationInputSelection} className='bg-input rounded-md text-base h-9 text-foreground placeholder-foreground/40 w-full px-2 py-0 transition-all outline-none mb-0 border-2 border-foreground/20 hover:border-foreground/50 hover:text-foreground focus:border-focus hover:scale-105' />
       </div>
       <button className={cn('border-2 border-foreground/20 hover:border-foreground/50 hover:text-foreground rounded-md py-1.5 px-2 bg-background text-foreground transition-all scale-100 hover:scale-105 opacity-85 hover:opacity-100 flex items-center absolute bottom-2 sm:bottom-10 left-2 sm:left-5 gap-1 text-xs', classes.toggleFeatureFiltersButton, { [classes.open]: showFeatureFilters, [classes.withoutNav]: withoutNav })} data-tour='map-features' onClick={toggleFeatureFilters}>
@@ -976,7 +995,7 @@ function MapExplorer (props) {
         })}
       >
         <div className='flex flex-col pb-2 border-b-2 border-foreground/20 mb-2'>
-          <span className='text-sm font-medium text-foreground/60'>{t('Base Layer')}</span>
+          <span className='text-sm font-medium text-foreground-muted'>{t('Base Layer')}</span>
           <Dropdown
             id='map-explorer-base-layer-dropdown'
             className={classes.layersDropdown}
@@ -995,7 +1014,7 @@ function MapExplorer (props) {
         </div>
 
         <div>
-          <span className='text-sm gap-1 font-medium mb-2 text-foreground/60'>{t('Other Layers')}</span>
+          <span className='text-sm gap-1 font-medium mb-2 text-foreground-muted'>{t('Other Layers')}</span>
           <div className='flex flex-row gap-1'>
             <SwitchStyled
               backgroundColor='rgb(0, 163, 227)'

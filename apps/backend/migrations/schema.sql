@@ -257,6 +257,88 @@ ALTER SEQUENCE public.activity_id_seq OWNED BY public.activities.id;
 
 
 --
+-- Name: activity_days; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activity_days (
+    day date NOT NULL,
+    group_id bigint DEFAULT 0 NOT NULL,
+    user_id bigint NOT NULL,
+    platform text DEFAULT 'unknown'::text NOT NULL
+);
+
+
+--
+-- Name: activity_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activity_events (
+    id bigint NOT NULL,
+    occurred_at timestamp with time zone NOT NULL,
+    event_type text NOT NULL,
+    user_id bigint NOT NULL,
+    group_id bigint DEFAULT 0 NOT NULL,
+    object_type text,
+    object_id bigint,
+    target_user_id bigint,
+    post_type text,
+    platform text,
+    properties jsonb,
+    source text DEFAULT 'live'::text NOT NULL
+);
+
+
+--
+-- Name: activity_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.activity_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: activity_events_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.activity_events_id_seq OWNED BY public.activity_events.id;
+
+
+--
+-- Name: metric_snapshots; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.metric_snapshots (
+    group_id bigint NOT NULL,
+    metric text NOT NULL,
+    dimension text DEFAULT ''::text NOT NULL,
+    period text NOT NULL,
+    period_start date NOT NULL,
+    value numeric(18,4) NOT NULL,
+    computed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: activity_daily_counts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activity_daily_counts (
+    day date NOT NULL,
+    group_id bigint DEFAULT 0 NOT NULL,
+    event_type text NOT NULL,
+    post_type text DEFAULT ''::text NOT NULL,
+    platform text DEFAULT ''::text NOT NULL,
+    join_source text DEFAULT ''::text NOT NULL,
+    is_public text DEFAULT ''::text NOT NULL,
+    events integer NOT NULL
+);
+
+
+--
 -- Name: agreements; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -934,7 +1016,8 @@ CREATE TABLE public.funding_rounds (
     deactivated_at timestamp with time zone,
     hide_final_results_from_participants boolean DEFAULT false,
     allow_self_voting boolean DEFAULT false,
-    allow_late_joiners boolean DEFAULT false
+    allow_late_joiners boolean DEFAULT false,
+    show_realtime_votes boolean DEFAULT false
 );
 
 
@@ -1050,10 +1133,46 @@ CREATE TABLE public.group_invites (
     expired_by_id bigint,
     expired_at timestamp with time zone,
     group_id bigint NOT NULL,
-    group_role_id bigint,
-    inviter_access character varying(16) DEFAULT 'full'::character varying NOT NULL,
-    CONSTRAINT group_invites_inviter_access_check CHECK (((inviter_access)::text = ANY (ARRAY['full'::text, 'limited'::text])))
+    group_role_id bigint
 );
+
+
+--
+-- Name: group_invite_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.group_invite_links (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    access_code character varying(255) NOT NULL,
+    name character varying(255),
+    grant_access boolean DEFAULT true NOT NULL,
+    granted_roles jsonb DEFAULT '[]'::jsonb NOT NULL,
+    num_joined_users integer DEFAULT 0 NOT NULL,
+    created_by_id bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted_at timestamp with time zone,
+    deleted_by_id bigint
+);
+
+
+--
+-- Name: group_invite_links_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.group_invite_links_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: group_invite_links_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.group_invite_links_id_seq OWNED BY public.group_invite_links.id;
 
 
 --
@@ -1118,7 +1237,8 @@ CREATE TABLE public.group_memberships (
     updated_at timestamp with time zone,
     new_post_count integer DEFAULT 0,
     project_role_id bigint,
-    nav_order integer
+    nav_order integer,
+    group_invite_link_id bigint
 );
 
 
@@ -1423,6 +1543,7 @@ CREATE TABLE public.groups (
     accessibility integer DEFAULT 1,
     created_by_id bigint,
     access_code character varying(255),
+    lift_admin_invite_limits boolean DEFAULT false NOT NULL,
     settings jsonb,
     num_members integer,
     num_open_join_requests integer DEFAULT 0 NOT NULL,
@@ -1430,7 +1551,7 @@ CREATE TABLE public.groups (
     slack_team text,
     slack_configure_url text,
     type text,
-    geo_shape public.geometry(Polygon,4326),
+    geo_shape public.geometry(Geometry,4326),
     type_descriptor character varying(255) DEFAULT NULL::character varying,
     type_descriptor_plural character varying(255) DEFAULT NULL::character varying,
     steward_descriptor character varying(255) DEFAULT NULL::character varying,
@@ -1537,7 +1658,9 @@ ALTER SEQUENCE public.groups_id_seq OWNED BY public.groups.id;
 CREATE TABLE public.groups_posts (
     post_id bigint NOT NULL,
     id integer NOT NULL,
-    group_id bigint NOT NULL
+    group_id bigint NOT NULL,
+    task_status_id bigint,
+    task_position double precision
 );
 
 
@@ -1711,8 +1834,7 @@ CREATE TABLE public.join_requests (
     updated_at timestamp with time zone,
     status integer,
     group_id bigint NOT NULL,
-    processed_by_id bigint,
-    invitation_id bigint
+    processed_by_id bigint
 );
 
 
@@ -1882,6 +2004,25 @@ ALTER SEQUENCE public.locations_id_seq OWNED BY public.locations.id;
 
 
 --
+-- Name: group_member_effective_roles; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.group_member_effective_roles AS
+ SELECT group_memberships_group_roles.user_id,
+    group_memberships_group_roles.group_id,
+    group_memberships_group_roles.group_role_id
+   FROM public.group_memberships_group_roles
+  WHERE (group_memberships_group_roles.active IS NOT FALSE)
+UNION
+ SELECT gm.user_id,
+    gm.group_id,
+    gr.id AS group_role_id
+   FROM (public.group_memberships gm
+     JOIN public.groups_roles gr ON (((gr.group_id = gm.group_id) AND ((gr.type)::text = 'all_members'::text) AND (gr.active = true))))
+  WHERE (gm.active = true);
+
+
+--
 -- Name: lock_monitor; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -1960,12 +2101,20 @@ CREATE TABLE public.moderation_actions (
     id integer NOT NULL,
     text text,
     reporter_id bigint NOT NULL,
-    post_id bigint NOT NULL,
+    post_id bigint,
     status text,
     anonymous text,
     created_at timestamp with time zone,
     updated_at timestamp with time zone,
-    group_id bigint
+    group_id bigint,
+    comment_id bigint,
+    reported_user_id bigint,
+    message_thread_id bigint,
+    queue character varying(16) DEFAULT 'group'::character varying NOT NULL,
+    category character varying(32),
+    resolved_by_id bigint,
+    resolved_at timestamp with time zone,
+    CONSTRAINT moderation_actions_queue_check CHECK (((queue)::text = ANY (ARRAY['group'::text, 'staff'::text])))
 );
 
 
@@ -2249,7 +2398,8 @@ CREATE TABLE public.posts (
     budget character varying(255),
     ical_sequence integer,
     tag_names text[] DEFAULT '{}'::text[] NOT NULL,
-    notice_data jsonb
+    notice_data jsonb,
+    group_admins_can_edit boolean DEFAULT false
 );
 
 
@@ -2497,9 +2647,6 @@ CREATE TABLE public.users (
     date_deactivated timestamp with time zone,
     bio text,
     banner_url character varying(255),
-    twitter_name character varying(255),
-    linkedin_url character varying(255),
-    facebook_url character varying(255),
     work text,
     intention text,
     extra_info text,
@@ -2507,14 +2654,89 @@ CREATE TABLE public.users (
     updated_at timestamp with time zone,
     settings jsonb DEFAULT '{}'::jsonb,
     location character varying(255),
-    url character varying(255),
     tagline character varying(255),
     location_id bigint,
     contact_email character varying(255),
     contact_phone character varying(255),
     last_active_at timestamp with time zone,
-    calendar_token character varying(255)
+    calendar_token character varying(255),
+    is_profile_public boolean DEFAULT false
 );
+
+
+--
+-- Name: user_profile_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.api_keys (
+    id serial PRIMARY KEY,
+    user_id bigint NOT NULL,
+    name character varying(80) NOT NULL,
+    token_hash character varying(64) NOT NULL UNIQUE,
+    last_four character varying(4) NOT NULL,
+    scope character varying(16) NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    last_used_at timestamp with time zone,
+    last_used_ip character varying(45),
+    revoked_at timestamp with time zone,
+    expiry_reminder_sent_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+CREATE TABLE public.user_profile_links (
+    id integer NOT NULL,
+    user_id bigint NOT NULL,
+    url character varying(255) NOT NULL,
+    title character varying(255),
+    icon_url character varying(255),
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: user_profile_links_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.user_profile_links_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: user_profile_links_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.user_profile_links_id_seq OWNED BY public.user_profile_links.id;
+
+
+--
+-- Name: user_profile_links id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profile_links ALTER COLUMN id SET DEFAULT nextval('public.user_profile_links_id_seq'::regclass);
+
+
+--
+-- Name: user_profile_links user_profile_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profile_links
+    ADD CONSTRAINT user_profile_links_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: user_profile_links_user_id_sort_order_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX user_profile_links_user_id_sort_order_index ON public.user_profile_links USING btree (user_id, sort_order);
 
 
 --
@@ -3165,6 +3387,74 @@ ALTER SEQUENCE public.tags_id_seq OWNED BY public.tags.id;
 
 
 --
+-- Name: task_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.task_events (
+    id bigint NOT NULL,
+    post_id bigint NOT NULL,
+    group_id bigint,
+    actor_id bigint,
+    type character varying(255) NOT NULL,
+    meta jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: task_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.task_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: task_events_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.task_events_id_seq OWNED BY public.task_events.id;
+
+
+--
+-- Name: task_statuses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.task_statuses (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    name character varying(255) NOT NULL,
+    category character varying(255) DEFAULT 'active'::character varying NOT NULL,
+    "order" integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: task_statuses_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.task_statuses_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: task_statuses_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.task_statuses_id_seq OWNED BY public.task_statuses.id;
+
+
+--
 -- Name: thank_you_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -3568,6 +3858,13 @@ ALTER TABLE ONLY public.activities ALTER COLUMN id SET DEFAULT nextval('public.a
 
 
 --
+-- Name: activity_events id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_events ALTER COLUMN id SET DEFAULT nextval('public.activity_events_id_seq'::regclass);
+
+
+--
 -- Name: agreements id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3806,6 +4103,13 @@ ALTER TABLE ONLY public.invitation_sends ALTER COLUMN id SET DEFAULT nextval('pu
 
 
 --
+-- Name: group_invite_links id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.group_invite_links ALTER COLUMN id SET DEFAULT nextval('public.group_invite_links_id_seq'::regclass);
+
+
+--
 -- Name: join_requests id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4016,6 +4320,20 @@ ALTER TABLE ONLY public.tags ALTER COLUMN id SET DEFAULT nextval('public.tags_id
 
 
 --
+-- Name: task_events id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_events ALTER COLUMN id SET DEFAULT nextval('public.task_events_id_seq'::regclass);
+
+
+--
+-- Name: task_statuses id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_statuses ALTER COLUMN id SET DEFAULT nextval('public.task_statuses_id_seq'::regclass);
+
+
+--
 -- Name: tracks id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4080,6 +4398,14 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: user_profile_links user_profile_links_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_profile_links
+    ADD CONSTRAINT user_profile_links_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: search_index; Type: MATERIALIZED VIEW; Schema: public; Owner: -
 --
 
@@ -4092,7 +4418,7 @@ CREATE MATERIALIZED VIEW public.search_index AS
     ((setweight(to_tsvector('english'::regconfig, p.name), 'B'::"char") || setweight(to_tsvector('english'::regconfig, COALESCE(p.description, ''::text)), 'C'::"char")) || setweight(to_tsvector('english'::regconfig, (u.name)::text), 'D'::"char")) AS document
    FROM (public.posts p
      JOIN public.users u ON ((u.id = p.user_id)))
-  WHERE ((p.active = true) AND (u.active = true) AND ((p.type)::text <> ALL ((ARRAY['welcome'::character varying, 'chat_activity'::character varying])::text[])))
+  WHERE ((p.active = true) AND (u.active = true))
 UNION
  SELECT ('user-'::text || (u.id)::text) AS row_key,
     NULL::bigint AS post_id,
@@ -4101,9 +4427,9 @@ UNION
     COALESCE(( SELECT max(gm.created_at) AS max
            FROM public.group_memberships gm
           WHERE ((gm.user_id = u.id) AND (gm.active = true))), u.last_active_at, u.updated_at, u.created_at) AS sort_ts,
-    ((setweight(to_tsvector('english'::regconfig, (u.name)::text), 'A'::"char") || setweight(to_tsvector('english'::regconfig, COALESCE(string_agg(replace((s.name)::text, '-'::text, ' '::text), ' '::text), ''::text)), 'C'::"char")) || setweight(to_tsvector('english'::regconfig, COALESCE(u.bio, ''::text)), 'C'::"char")) AS document
+    (((setweight(to_tsvector('english'::regconfig, (u.name)::text), 'A'::"char") || setweight(to_tsvector('english'::regconfig, COALESCE(string_agg(replace((s.name)::text, '-'::text, ' '::text), ' '::text) FILTER (WHERE (su.type = 0)), ''::text)), 'C'::"char")) || setweight(to_tsvector('english'::regconfig, COALESCE(string_agg(replace((s.name)::text, '-'::text, ' '::text), ' '::text) FILTER (WHERE (su.type = 1)), ''::text)), 'D'::"char")) || setweight(to_tsvector('english'::regconfig, COALESCE(u.bio, ''::text)), 'C'::"char")) AS document
    FROM ((public.users u
-     LEFT JOIN public.skills_users su ON (((u.id = su.user_id) AND (su.type = 0))))
+     LEFT JOIN public.skills_users su ON ((u.id = su.user_id)))
      LEFT JOIN public.skills s ON ((su.skill_id = s.id)))
   WHERE (u.active = true)
   GROUP BY u.id
@@ -4126,6 +4452,38 @@ UNION
 
 ALTER TABLE ONLY public.activities
     ADD CONSTRAINT activity_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: activity_days activity_days_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_days
+    ADD CONSTRAINT activity_days_pkey PRIMARY KEY (day, group_id, user_id);
+
+
+--
+-- Name: activity_events activity_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_events
+    ADD CONSTRAINT activity_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: metric_snapshots metric_snapshots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.metric_snapshots
+    ADD CONSTRAINT metric_snapshots_pkey PRIMARY KEY (group_id, metric, period, period_start, dimension);
+
+
+--
+-- Name: activity_daily_counts activity_daily_counts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_daily_counts
+    ADD CONSTRAINT activity_daily_counts_pkey PRIMARY KEY (day, group_id, event_type, post_type, platform, join_source, is_public);
 
 
 --
@@ -4577,6 +4935,14 @@ ALTER TABLE ONLY public.comments
 
 
 --
+-- Name: group_invite_links group_invite_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.group_invite_links
+    ADD CONSTRAINT group_invite_links_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: group_invites pk_community_invite; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4881,6 +5247,22 @@ ALTER TABLE ONLY public.tags
 
 
 --
+-- Name: task_events task_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_events
+    ADD CONSTRAINT task_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: task_statuses task_statuses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_statuses
+    ADD CONSTRAINT task_statuses_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: tracks tracks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5022,6 +5404,41 @@ ALTER TABLE ONLY public.zapier_triggers_groups
 
 ALTER TABLE ONLY public.zapier_triggers
     ADD CONSTRAINT zapier_triggers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: activity_days_user_id_day_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX activity_days_user_id_day_index ON public.activity_days USING btree (user_id, day);
+
+
+--
+-- Name: activity_events_dedupe_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX activity_events_dedupe_index ON public.activity_events USING btree (event_type, object_id, user_id, group_id, occurred_at);
+
+
+--
+-- Name: activity_events_group_id_occurred_at_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX activity_events_group_id_occurred_at_index ON public.activity_events USING btree (group_id, occurred_at);
+
+
+--
+-- Name: activity_events_occurred_at_event_type_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX activity_events_occurred_at_event_type_index ON public.activity_events USING btree (occurred_at, event_type);
+
+
+--
+-- Name: activity_events_user_id_occurred_at_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX activity_events_user_id_occurred_at_index ON public.activity_events USING btree (user_id, occurred_at);
 
 
 --
@@ -5179,6 +5596,27 @@ CREATE INDEX group_extensions_group_id_index ON public.group_extensions USING bt
 
 
 --
+-- Name: group_invite_links_access_code_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX group_invite_links_access_code_unique ON public.group_invite_links USING btree (lower((access_code)::text));
+
+
+--
+-- Name: group_invite_links_group_id_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX group_invite_links_group_id_active ON public.group_invite_links USING btree (group_id) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: group_invite_links_group_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX group_invite_links_group_id_index ON public.group_invite_links USING btree (group_id);
+
+
+--
 -- Name: group_invites_email_index; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5211,6 +5649,13 @@ CREATE INDEX group_memberships_group_roles_user_id_group_id_index ON public.grou
 --
 
 CREATE INDEX group_memberships_user_id_active_index ON public.group_memberships USING btree (user_id, active);
+
+
+--
+-- Name: group_memberships_group_invite_link_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX group_memberships_group_invite_link_id_index ON public.group_memberships USING btree (group_invite_link_id) WHERE (group_invite_link_id IS NOT NULL);
 
 
 --
@@ -5270,6 +5715,13 @@ CREATE INDEX group_to_group_join_request_question_answers_join_request_id_in ON 
 
 
 --
+-- Name: groups_posts_task_status_id_task_position_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX groups_posts_task_status_id_task_position_index ON public.groups_posts USING btree (task_status_id, task_position);
+
+
+--
 -- Name: groups_roles_group_id_index; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5277,10 +5729,10 @@ CREATE INDEX groups_roles_group_id_index ON public.groups_roles USING btree (gro
 
 
 --
--- Name: groups_roles_one_member_role; Type: INDEX; Schema: public; Owner: -
+-- Name: groups_roles_one_all_members_role; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX groups_roles_one_member_role ON public.groups_roles USING btree (group_id) WHERE ((type)::text = 'member'::text);
+CREATE UNIQUE INDEX groups_roles_one_all_members_role ON public.groups_roles USING btree (group_id) WHERE ((type)::text = 'all_members'::text);
 
 
 --
@@ -5372,6 +5824,20 @@ CREATE INDEX idx_gvu_user_id_view_id ON public.group_views_users USING btree (us
 --
 
 CREATE INDEX idx_gvu_updated_at_unread ON public.group_views_users USING btree (updated_at) WHERE (new_post_count > 0);
+
+
+--
+-- Name: moderation_actions_comment_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX moderation_actions_comment_id_index ON public.moderation_actions USING btree (comment_id) WHERE (comment_id IS NOT NULL);
+
+
+--
+-- Name: moderation_actions_staff_queue_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX moderation_actions_staff_queue_index ON public.moderation_actions USING btree (status, created_at) WHERE ((queue)::text = 'staff'::text);
 
 
 --
@@ -5565,13 +6031,6 @@ CREATE INDEX join_request_question_answers_join_request_id_index ON public.group
 
 
 --
--- Name: join_requests_invitation_id_index; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX join_requests_invitation_id_index ON public.join_requests USING btree (invitation_id) WHERE (invitation_id IS NOT NULL);
-
-
---
 -- Name: location_center_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5604,6 +6063,13 @@ CREATE INDEX posts_proposal_status_index ON public.posts USING btree (proposal_s
 --
 
 CREATE INDEX public_posts_idx ON public.posts USING btree (is_public);
+
+
+--
+-- Name: posts_created_at_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX posts_created_at_index ON public.posts USING btree (created_at);
 
 
 --
@@ -5674,6 +6140,34 @@ CREATE INDEX subscription_change_events_stripe_subscription_id_index ON public.s
 --
 
 CREATE INDEX subscription_change_events_user_id_group_id_index ON public.subscription_change_events USING btree (user_id, group_id);
+
+
+--
+-- Name: task_events_group_id_created_at_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX task_events_group_id_created_at_index ON public.task_events USING btree (group_id, created_at);
+
+
+--
+-- Name: task_events_post_id_created_at_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX task_events_post_id_created_at_index ON public.task_events USING btree (post_id, created_at);
+
+
+--
+-- Name: task_statuses_group_id_order_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX task_statuses_group_id_order_index ON public.task_statuses USING btree (group_id, "order");
+
+
+--
+-- Name: user_connections_other_user_id_user_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX user_connections_other_user_id_user_id_index ON public.user_connections USING btree (other_user_id, user_id);
 
 
 --
@@ -6299,6 +6793,30 @@ ALTER TABLE ONLY public.group_extensions
 
 
 --
+-- Name: group_invite_links group_invite_links_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.group_invite_links
+    ADD CONSTRAINT group_invite_links_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
+-- Name: group_invite_links group_invite_links_created_by_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.group_invite_links
+    ADD CONSTRAINT group_invite_links_created_by_id_foreign FOREIGN KEY (created_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: group_invite_links group_invite_links_deleted_by_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.group_invite_links
+    ADD CONSTRAINT group_invite_links_deleted_by_id_foreign FOREIGN KEY (deleted_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: group_invites group_invites_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6368,6 +6886,14 @@ ALTER TABLE ONLY public.group_memberships
 
 ALTER TABLE ONLY public.group_memberships
     ADD CONSTRAINT group_memberships_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: group_memberships group_memberships_group_invite_link_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.group_memberships
+    ADD CONSTRAINT group_memberships_group_invite_link_id_foreign FOREIGN KEY (group_invite_link_id) REFERENCES public.group_invite_links(id) ON DELETE SET NULL;
 
 
 --
@@ -6587,6 +7113,14 @@ ALTER TABLE ONLY public.groups_posts
 
 
 --
+-- Name: groups_posts groups_posts_task_status_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.groups_posts
+    ADD CONSTRAINT groups_posts_task_status_id_foreign FOREIGN KEY (task_status_id) REFERENCES public.task_statuses(id) ON DELETE SET NULL;
+
+
+--
 -- Name: groups_roles groups_roles_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6672,14 +7206,6 @@ ALTER TABLE ONLY public.group_join_questions_answers
 
 ALTER TABLE ONLY public.join_requests
     ADD CONSTRAINT join_requests_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) DEFERRABLE INITIALLY DEFERRED;
-
-
---
--- Name: join_requests join_requests_invitation_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.join_requests
-    ADD CONSTRAINT join_requests_invitation_id_foreign FOREIGN KEY (invitation_id) REFERENCES public.group_invites(id) ON DELETE SET NULL;
 
 
 --
@@ -6784,6 +7310,38 @@ ALTER TABLE ONLY public.moderation_actions
 
 ALTER TABLE ONLY public.moderation_actions
     ADD CONSTRAINT moderation_actions_reporter_id_foreign FOREIGN KEY (reporter_id) REFERENCES public.users(id);
+
+
+--
+-- Name: moderation_actions moderation_actions_comment_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_comment_id_foreign FOREIGN KEY (comment_id) REFERENCES public.comments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: moderation_actions moderation_actions_message_thread_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_message_thread_id_foreign FOREIGN KEY (message_thread_id) REFERENCES public.posts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: moderation_actions moderation_actions_reported_user_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_reported_user_id_foreign FOREIGN KEY (reported_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: moderation_actions moderation_actions_resolved_by_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moderation_actions
+    ADD CONSTRAINT moderation_actions_resolved_by_id_foreign FOREIGN KEY (resolved_by_id) REFERENCES public.users(id) ON DELETE SET NULL;
 
 
 --
@@ -7123,6 +7681,38 @@ ALTER TABLE ONLY public.tag_follows
 
 
 --
+-- Name: task_events task_events_actor_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_events
+    ADD CONSTRAINT task_events_actor_id_foreign FOREIGN KEY (actor_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: task_events task_events_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_events
+    ADD CONSTRAINT task_events_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
+-- Name: task_events task_events_post_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_events
+    ADD CONSTRAINT task_events_post_id_foreign FOREIGN KEY (post_id) REFERENCES public.posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: task_statuses task_statuses_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_statuses
+    ADD CONSTRAINT task_statuses_group_id_foreign FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
 -- Name: tracks tracks_group_id_foreign; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7225,6 +7815,135 @@ ALTER TABLE ONLY public.zapier_triggers_groups
 ALTER TABLE ONLY public.zapier_triggers
     ADD CONSTRAINT zapier_triggers_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) DEFERRABLE INITIALLY DEFERRED;
 
+
+--
+-- Analytics tables added after this dump. The test database loads this file
+-- instead of running migrations, so account deletion can clear these rows.
+--
+
+ALTER TABLE public.activity_events ADD COLUMN post_id bigint;
+
+CREATE INDEX activity_events_post_id_index ON public.activity_events USING btree (post_id);
+
+ALTER TABLE public.metric_snapshots ADD COLUMN definition_version integer DEFAULT 1 NOT NULL;
+
+ALTER TABLE public.users ADD COLUMN analytics_anonymous_id text;
+
+CREATE UNIQUE INDEX users_analytics_anonymous_id_index ON public.users USING btree (analytics_anonymous_id) WHERE (analytics_anonymous_id IS NOT NULL);
+
+CREATE TABLE public.anonymous_events (
+    id bigint NOT NULL,
+    anonymous_id text NOT NULL,
+    event_type text NOT NULL,
+    occurred_at timestamp with time zone NOT NULL,
+    platform text,
+    properties jsonb,
+    user_id bigint,
+    linked_at timestamp with time zone
+);
+
+CREATE SEQUENCE public.anonymous_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.anonymous_events_id_seq OWNED BY public.anonymous_events.id;
+
+ALTER TABLE ONLY public.anonymous_events ALTER COLUMN id SET DEFAULT nextval('public.anonymous_events_id_seq'::regclass);
+
+ALTER TABLE ONLY public.anonymous_events
+    ADD CONSTRAINT anonymous_events_pkey PRIMARY KEY (id);
+
+CREATE INDEX anonymous_events_anonymous_id_occurred_at_index ON public.anonymous_events USING btree (anonymous_id, occurred_at);
+
+CREATE TABLE public.user_day_activity (
+    day date NOT NULL,
+    group_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    posts integer DEFAULT 0 NOT NULL,
+    comments integer DEFAULT 0 NOT NULL,
+    reactions integer DEFAULT 0 NOT NULL,
+    rsvps integer DEFAULT 0 NOT NULL,
+    votes integer DEFAULT 0 NOT NULL,
+    project_joins integer DEFAULT 0 NOT NULL,
+    invites_sent integer DEFAULT 0 NOT NULL,
+    connections integer DEFAULT 0 NOT NULL,
+    received_connections integer DEFAULT 0 NOT NULL,
+    connections_beyond_reaction integer DEFAULT 0 NOT NULL,
+    received_beyond_reaction integer DEFAULT 0 NOT NULL,
+    coordinating integer DEFAULT 0 NOT NULL,
+    received_coordinating integer DEFAULT 0 NOT NULL
+);
+
+ALTER TABLE ONLY public.user_day_activity
+    ADD CONSTRAINT user_day_activity_pkey PRIMARY KEY (day, group_id, user_id);
+
+CREATE INDEX user_day_activity_user_id_day_index ON public.user_day_activity USING btree (user_id, day);
+
+CREATE INDEX user_day_activity_group_id_day_index ON public.user_day_activity USING btree (group_id, day);
+
+CREATE TABLE public.user_milestones (
+    user_id bigint NOT NULL,
+    milestone text NOT NULL,
+    group_id bigint DEFAULT 0 NOT NULL,
+    occurred_on date NOT NULL
+);
+
+ALTER TABLE ONLY public.user_milestones
+    ADD CONSTRAINT user_milestones_pkey PRIMARY KEY (user_id, milestone, group_id);
+
+CREATE INDEX user_milestones_milestone_occurred_on_index ON public.user_milestones USING btree (milestone, occurred_on);
+
+CREATE TABLE public.group_activity_weeks (
+    group_id bigint NOT NULL,
+    week_start date NOT NULL,
+    voices_28d integer DEFAULT 0 NOT NULL,
+    connections_28d integer DEFAULT 0 NOT NULL
+);
+
+ALTER TABLE ONLY public.group_activity_weeks
+    ADD CONSTRAINT group_activity_weeks_pkey PRIMARY KEY (group_id, week_start);
+
+CREATE TABLE public.post_outcomes (
+    post_id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    author_id bigint NOT NULL,
+    post_type text,
+    created_at timestamp with time zone NOT NULL,
+    is_first_post boolean DEFAULT false NOT NULL,
+    author_newcomer boolean DEFAULT false NOT NULL,
+    first_response_hours numeric(12,2),
+    first_comment_hours numeric(12,2),
+    responder_count integer DEFAULT 0 NOT NULL,
+    chat_reply_24h boolean DEFAULT false NOT NULL,
+    event_start timestamp with time zone,
+    other_rsvps integer DEFAULT 0 NOT NULL,
+    proposal_status text,
+    voting_end timestamp with time zone,
+    voter_count integer DEFAULT 0 NOT NULL,
+    project_self_joins integer DEFAULT 0 NOT NULL,
+    project_author_adds integer DEFAULT 0 NOT NULL,
+    group_was_live boolean DEFAULT false NOT NULL,
+    refreshed_at timestamp with time zone NOT NULL
+);
+
+ALTER TABLE ONLY public.post_outcomes
+    ADD CONSTRAINT post_outcomes_pkey PRIMARY KEY (post_id, group_id);
+
+CREATE INDEX post_outcomes_created_at_index ON public.post_outcomes USING btree (created_at);
+
+CREATE INDEX post_outcomes_group_id_created_at_index ON public.post_outcomes USING btree (group_id, created_at);
+
+CREATE TABLE public.retention_cache (
+    cache_key text NOT NULL,
+    result jsonb NOT NULL,
+    computed_at timestamp with time zone NOT NULL
+);
+
+ALTER TABLE ONLY public.retention_cache
+    ADD CONSTRAINT retention_cache_pkey PRIMARY KEY (cache_key);
 
 --
 -- PostgreSQL database dump complete

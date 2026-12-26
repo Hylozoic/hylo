@@ -7,30 +7,58 @@ import {
   assertCanFulfillPost,
   notifyAuthorOfModeratorFulfillment
 } from '../../models/post/postFulfillmentPermissions'
-import { deletePostDraftForCreate } from './draft'
+import {
+  assertCanAllowGroupAdminEdits,
+  assertCanEditPost,
+  isPostCreator
+} from '../../models/post/postEditPermissions'
+import { deleteDraftAfterCreate, deletePostDraftForCreate } from './draft'
+import { pushTaskUpdated } from '../../models/task/liveUpdates'
+import { assertTaskPlacements } from '../../models/task/placement'
+import { setTaskDone } from './task'
 
 export async function completePost (userId, postId, completionResponse) {
   const post = await Post.find(postId)
   if (!post) throw new GraphQLError('Post not found')
 
-  const jsonResponse = typeof completionResponse === 'string'
-    ? completionResponse
-    : JSON.stringify(completionResponse)
+  let response = completionResponse
+  if (typeof completionResponse === 'string') {
+    try {
+      response = JSON.parse(completionResponse)
+    } catch (e) {
+      // Not JSON (the column is jsonb, so it can't be stored as is): treat it as a single response
+      response = [completionResponse]
+    }
+  }
+
+  // Text responses are rich text editor HTML, which clients render as HTML
+  const jsonResponse = JSON.stringify(Post.sanitizeCompletionResponse(post.get('completion_action'), response))
 
   await post.complete(userId, jsonResponse)
   return Post.find(postId)
 }
 
+// The old createProject mutation still refuses (see mutations/project.js). createPost allows a
+// project when the destination groups accept that type.
+export const NO_NEW_PROJECTS_MESSAGE = 'Projects can no longer be created. Create a task, or a space for a larger project.'
+
 export function createPost (userId, data) {
   return convertGraphqlPostData(data)
     .tap(convertedData => validatePostData(userId, convertedData))
+    .tap(convertedData => convertedData.groupAdminsCanEdit && assertCanAllowGroupAdminEdits(userId, convertedData.group_ids))
+    .tap(convertedData => assertTaskPlacements(userId, {
+      groupIds: convertedData.group_ids,
+      placements: convertedData.taskPlacements,
+      type: convertedData.type
+    }))
     .then(async validatedData => {
       const createdPost = await underlyingCreatePost(userId, validatedData)
-      await deletePostDraftForCreate(userId, {
+      if (createdPost.get('type') === Post.Type.TASK) await pushTaskUpdated(createdPost.id, userId)
+      await deleteDraftAfterCreate(() => deletePostDraftForCreate(userId, {
         groupId: validatedData.group_ids?.[0],
         topicName: validatedData.type === 'chat' ? validatedData.topicNames?.[0] : null,
         postType: validatedData.type || null
-      })
+      }))
       return createdPost
     })
 }
@@ -45,7 +73,17 @@ export function deletePost (userId, postId) {
         throw new GraphQLError("You don't have permission to modify this post")
       }
       const isEvent = post.isEvent()
-      return Post.deactivate(postId).then(() => isEvent)
+      const isChat = post.get('type') === Post.Type.CHAT
+      const isTask = post.get('type') === Post.Type.TASK
+      // Rebuild the hour card before the response, so a refresh does not bring
+      // back a notice whose only chats are already deleted. The queued job is
+      // a backup when this request never reaches the rebuild.
+      return Post.deactivate(postId).then(async () => {
+        // The task leaves its boards; its groups_posts rows stay, so its boards can still be found
+        if (isTask) await pushTaskUpdated(postId, userId)
+        if (!isChat) return isEvent
+        return Post.upsertChatActivityNotice({ postId }).then(() => isEvent)
+      })
     })
     .then(isEvent => {
       isEvent && Queue.classMethod('Post', 'processEventDeleted', { postId })
@@ -53,14 +91,32 @@ export function deletePost (userId, postId) {
     })
 }
 
-export function updatePost (userId, { id, data }) {
-  return convertGraphqlPostData(data)
-    .tap(convertedData => validatePostData(userId, convertedData))
-    .then(validatedData => underlyingUpdatePost(userId, id, validatedData))
+export async function updatePost (userId, { id, data }) {
+  const post = id && await Post.find(id)
+  await assertCanEditPost(userId, post)
+  const convertedData = await convertGraphqlPostData(data)
+  if (isPostCreator(userId, post)) {
+    await validatePostData(userId, convertedData)
+    if (convertedData.groupAdminsCanEdit && !post.get('group_admins_can_edit')) {
+      await assertCanAllowGroupAdminEdits(userId, convertedData.group_ids)
+    }
+  } else {
+    // Other editors can change the content, but only the creator decides where it is
+    // posted and who else can edit it. The post stays in its groups, so they don't need
+    // to be a member of every one of them.
+    await post.load('groups')
+    convertedData.group_ids = post.relations.groups.pluck('id')
+    delete convertedData.groupAdminsCanEdit
+    await validatePostData(userId, convertedData, { skipMembershipCheck: true })
+  }
+  const updated = await underlyingUpdatePost(userId, id, convertedData)
+  if (post.get('type') === Post.Type.TASK) await pushTaskUpdated(post.id, userId)
+  return updated
 }
 
 export async function fulfillPost (userId, postId) {
   const post = await Post.find(postId)
+  if (post?.get('type') === Post.Type.TASK) return setTaskDone(userId, { postId, done: true })
   await assertCanFulfillPost(userId, post)
   const isModeratorAction = post.get('user_id') !== userId
   await post.fulfill()
@@ -73,6 +129,7 @@ export async function fulfillPost (userId, postId) {
 
 export async function unfulfillPost (userId, postId) {
   const post = await Post.find(postId)
+  if (post?.get('type') === Post.Type.TASK) return setTaskDone(userId, { postId, done: false })
   await assertCanFulfillPost(userId, post)
   const isModeratorAction = post.get('user_id') !== userId
   await post.unfulfill()
@@ -115,8 +172,7 @@ export async function removeProposalVote ({ userId, postId, optionId }) {
 
 export async function setProposalOptions ({ userId, postId, options }) {
   if (!userId || !postId || !options) throw new GraphQLError(`Missing required parameters: ${JSON.stringify({ userId, postId, options })}`)
-  const authorized = await Post.isVisibleToUser(postId, userId)
-  if (!authorized) throw new GraphQLError("You don't have permission to modify this post")
+  await assertCanEditPost(userId, await Post.find(postId))
   return Post.find(postId)
     .then(post => {
       if (post.get('proposal_status') !== Post.Proposal_Status.DISCUSSION) throw new GraphQLError("Proposal options cannot be changed unless the proposal is in 'discussion'")
@@ -128,8 +184,7 @@ export async function setProposalOptions ({ userId, postId, options }) {
 
 export async function updateProposalOptions ({ userId, postId, options }) {
   if (!userId || !postId || !options) throw new GraphQLError(`Missing required parameters: ${JSON.stringify({ userId, postId, options })}`)
-  const authorized = await Post.isVisibleToUser(postId, userId)
-  if (!authorized) throw new GraphQLError("You don't have permission to modify this post")
+  await assertCanEditPost(userId, await Post.find(postId))
   return Post.find(postId)
     .then(post => {
       if (post.get('proposal_status') === Post.Proposal_Status.COMPLETED && post.get('proposal_status') !== Post.Proposal_Status.CASUAL) throw new GraphQLError("Proposal options cannot be changed once a proposal is complete'")
@@ -158,15 +213,11 @@ export async function swapProposalVote ({ userId, postId, removeOptionId, addOpt
   }
 }
 
-export function updateProposalOutcome ({ userId, postId, proposalOutcome }) {
-  return Post.find(postId)
-    .then(post => {
-      if (post.get('user_id') !== userId) {
-        throw new GraphQLError("You don't have permission to modify this post")
-      }
-      return post.updateProposalOutcome(proposalOutcome)
-    })
-    .then(() => ({ success: true }))
+export async function updateProposalOutcome ({ userId, postId, proposalOutcome }) {
+  const post = await Post.find(postId)
+  await assertCanEditPost(userId, post)
+  await post.updateProposalOutcome(proposalOutcome)
+  return { success: true }
 }
 
 async function findPostToFollow (userId, postId) {

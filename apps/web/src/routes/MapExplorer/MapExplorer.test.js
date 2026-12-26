@@ -46,6 +46,17 @@ describe('MapExplorer', () => {
     expect(screen.getByPlaceholderText('Search for a location...')).toBeInTheDocument()
   })
 
+  it('renders without a center when the browser has no geolocation', () => {
+    const originalGeolocation = navigator.geolocation
+    navigator.geolocation = undefined
+    try {
+      render(<MapExplorer {...defaultProps} />)
+      expect(screen.getByTestId('map-container')).toBeInTheDocument()
+    } finally {
+      navigator.geolocation = originalGeolocation
+    }
+  })
+
   it('renders the feature filters button', () => {
     render(
       <MapExplorer {...defaultProps} />
@@ -103,6 +114,7 @@ describe('MapExplorer', () => {
 
     expect(screen.getByTestId('map-drawer-close')).toBeInTheDocument()
     expect(screen.queryByTestId('drawer-toggle-button')).not.toBeInTheDocument()
+    expect(screen.getByTestId('map-container').className).toContain('drawerOpen')
   })
 
   it('renders the MapDrawer when hideDrawer is false', () => {
@@ -126,5 +138,6 @@ describe('MapExplorer', () => {
     )
 
     expect(screen.queryByTestId('map-drawer')).not.toBeInTheDocument()
+    expect(screen.getByTestId('map-container').className).not.toContain('drawerOpen')
   })
 })

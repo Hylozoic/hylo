@@ -1,6 +1,17 @@
 import { DateTime } from 'luxon'
 import { expectEqualQuery } from '../../setup/helpers'
 import setup from '../../setup'
+import factories from '../../setup/factories'
+import { RECENT_ACTIVITY_WINDOW_DAYS } from '../../../api/services/Search/util'
+
+const DAY = 24 * 60 * 60 * 1000
+
+async function addGroupPost (group, user, daysAgo, attrs = {}) {
+  const createdAt = new Date(Date.now() - daysAgo * DAY)
+  const post = await factories.post({ user_id: user.id, type: 'discussion', created_at: createdAt, updated_at: createdAt, ...attrs }).save()
+  await bookshelf.knex('groups_posts').insert({ group_id: group.id, post_id: post.id })
+  return post
+}
 
 describe('Search', function () {
   describe('.forPosts', function () {
@@ -142,6 +153,77 @@ describe('Search', function () {
       }).query().toString()
       expect(query).to.contain('SELECT group_id, COUNT(group_id) as size from group_memberships GROUP BY group_id')
     })
+
+    describe('with farmQuery', () => {
+      let farm, otherFarm
+
+      before(async () => {
+        const extension = await Extension.find('farm-onboarding') || await new Extension({ type: 'farm-onboarding' }).save()
+        farm = await factories.group({ name: 'Veggie Farm' }).save()
+        otherFarm = await factories.group({ name: 'Dairy Farm' }).save()
+        await new GroupExtension({ group_id: farm.id, extension_id: extension.id, data: { types: ['vegetable_farm'], certifications_current_detail: ['organic'] } }).save()
+        await new GroupExtension({ group_id: otherFarm.id, extension_id: extension.id, data: { types: ['dairy_farm'] } }).save()
+      })
+
+      const search = farmQuery => Search.forGroups({
+        groupIds: [farm.id, otherFarm.id],
+        limit: 10,
+        farmQuery: { farmType: '', productCategories: '', certOrManagementPlan: '', ...farmQuery }
+      }).fetchAll()
+
+      it('filters by farm type', async () => {
+        const groups = await search({ farmType: 'vegetable_farm' })
+        expect(groups.map(g => g.id)).to.deep.equal([farm.id])
+      })
+
+      it('filters by certification or management plan', async () => {
+        const groups = await search({ certOrManagementPlan: 'organic' })
+        expect(groups.map(g => g.id)).to.deep.equal([farm.id])
+      })
+
+      it('treats SQL in farmQuery values as data', async () => {
+        const injection = 'nomatch"]}\' OR 1=1 OR \'x\'=\'x'
+        expect((await search({ farmType: injection })).length).to.equal(0)
+        expect((await search({ productCategories: injection })).length).to.equal(0)
+        expect((await search({ certOrManagementPlan: injection })).length).to.equal(0)
+      })
+    })
+
+    describe('sorted by recent activity', () => {
+      let busy, lively, quiet, dormant
+
+      before(async () => {
+        const author = await factories.user().save()
+        busy = await factories.group({ name: 'Zinnia Growers' }).save()
+        lively = await factories.group({ name: 'Yarrow Circle' }).save()
+        quiet = await factories.group({ name: 'Aster Friends' }).save()
+        dormant = await factories.group({ name: 'Bramble Club' }).save()
+
+        await addGroupPost(busy, author, 1)
+        await addGroupPost(busy, author, 5)
+        await addGroupPost(lively, author, 10)
+        // Welcome posts, removed posts and posts before the window don't count
+        await addGroupPost(lively, author, 0, { type: 'welcome' })
+        await addGroupPost(quiet, author, 2, { active: false })
+        await addGroupPost(dormant, author, RECENT_ACTIVITY_WINDOW_DAYS + 3)
+        await addGroupPost(dormant, author, RECENT_ACTIVITY_WINDOW_DAYS + 30)
+      })
+
+      it('puts groups with the most posts in the window first, then the rest by name', async () => {
+        const groups = await Search.forGroups({
+          sort: 'recent',
+          groupIds: [dormant.id, quiet.id, lively.id, busy.id],
+          limit: 10
+        }).fetchAll()
+        expect(groups.map(g => g.get('name'))).to.deep.equal(['Zinnia Growers', 'Yarrow Circle', 'Aster Friends', 'Bramble Club'])
+      })
+
+      it('counts posts only inside the window', () => {
+        const query = Search.forGroups({ limit: 10, sort: 'recent' }).query().toString()
+        expect(query).to.contain(`make_interval(days => ${RECENT_ACTIVITY_WINDOW_DAYS})`)
+        expect(query).to.contain('left join "recent_activity"')
+      })
+    })
   })
 
   describe('.forUsers', () => {
@@ -205,6 +287,27 @@ describe('Search', function () {
           })
       })
 
+      it('sorts members with no name last, in either name order', async () => {
+        const sortGroup = await new Group({ name: 'SortGroup', slug: 'sort-group' }).save()
+        const named = ['Bea', 'alex', 'Cy']
+        const blank = [null, '', '   ']
+        for (const [i, name] of [...named, ...blank].entries()) {
+          const user = await new User({ name, email: `sort${i}@example.org`, active: true }).save()
+          await user.joinGroup(sortGroup)
+        }
+
+        const names = async order => (await Search.forUsers({ groups: [sortGroup.id], sort: 'name', order }).fetchAll())
+          .map(u => u.get('name'))
+
+        const asc = await names('asc')
+        expect(asc.slice(0, 3)).to.deep.equal(['alex', 'Bea', 'Cy'])
+        expect(asc.slice(3)).to.have.members(blank)
+
+        const desc = await names('desc')
+        expect(desc.slice(0, 3)).to.deep.equal(['Cy', 'Bea', 'alex'])
+        expect(desc.slice(3)).to.have.members(blank)
+      })
+
       it('excludes inactive members', async () => {
         await cat.leaveGroup(house)
         const users = await Search.forUsers({
@@ -212,6 +315,16 @@ describe('Search', function () {
         }).fetchAll()
         expect(users.length).to.equal(0)
       })
+    })
+
+    it('omits active members of an excluded group and returns a non-member', async () => {
+      const users = await Search.forUsers({
+        term: 'mister',
+        excludeGroupId: mouseGroup.id
+      }).fetchAll()
+      const names = users.map(user => user.get('name'))
+      expect(names).to.include('Mister Dog')
+      expect(names).to.not.include('Mister Mouse')
     })
   })
 })

@@ -25,6 +25,8 @@ export default class ScrollListener extends React.Component {
     if (isNaN(padding)) padding = 250
 
     const element = this.element()
+    // The throttled handler can fire after the element has been removed
+    if (!element) return
     const isNowAtBottom = isAtBottom(padding, element)
     const scrollTop = element.scrollTop !== undefined ? element.scrollTop : element.scrollY
     const isNowAtTop = scrollTop === 0
@@ -62,6 +64,7 @@ export default class ScrollListener extends React.Component {
   }
 
   componentWillUnmount () {
+    this.throttledScroll.cancel()
     const element = this.element()
     if (!element) return
     element.removeEventListener('scroll', this.throttledScroll)

@@ -1,6 +1,5 @@
 import React, { Suspense, useEffect } from 'react'
 import ErrorBoundary from 'components/ErrorBoundary'
-import { clearChunkReloadFlag } from 'client/chunkReload'
 
 const App = React.lazy(() => import('./index'))
 const HyloEditorMobile = React.lazy(() => import('routes/HyloEditorMobile'))
@@ -17,7 +16,6 @@ function RootFallback () {
 function BootReady ({ children }) {
   useEffect(() => {
     window.HyloBootLoader?.ready?.()
-    clearChunkReloadFlag()
   }, [])
   return children
 }

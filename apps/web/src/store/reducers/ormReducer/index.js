@@ -3,6 +3,7 @@ import {
   ACCEPT_GROUP_RELATIONSHIP_INVITE,
   ACCEPT_JOIN_REQUEST,
   ADD_PROPOSAL_VOTE_PENDING,
+  ASSIGN_TASK,
   CANCEL_GROUP_RELATIONSHIP_INVITE,
   CANCEL_JOIN_REQUEST,
   CLEAR_MODERATION_ACTION_PENDING,
@@ -15,7 +16,6 @@ import {
   CREATE_MODERATION_ACTION,
   CREATE_MODERATION_ACTION_PENDING,
   CREATE_POST_PENDING,
-  CREATE_PROJECT_PENDING,
   CREATE_GROUP_VIEW,
   DECLINE_JOIN_REQUEST,
   DELETE_DRAFT,
@@ -24,6 +24,8 @@ import {
   DELETE_GROUP_RELATIONSHIP,
   DELETE_POST_PENDING,
   PIN_POST_PENDING,
+  CREATE_USER_PROFILE_LINK,
+  DELETE_USER_PROFILE_LINK,
   FETCH_GROUP_DETAILS_PENDING,
   FETCH_GROUP_VIEWS,
   FETCH_MESSAGES_PENDING,
@@ -35,10 +37,13 @@ import {
   INVITE_PEER_RELATIONSHIP,
   JOIN_PROJECT_PENDING,
   LEAVE_GROUP,
+  LEAVE_GROUP_PENDING,
   LEAVE_PROJECT_PENDING,
   PROCESS_STRIPE_TOKEN_PENDING,
   REACT_ON_POST_PENDING,
+  REACT_ON_COMMENT,
   REACT_ON_COMMENT_PENDING,
+  REACT_ON_POST,
   RECORD_CLICKTHROUGH_PENDING,
   REJECT_GROUP_RELATIONSHIP_INVITE,
   REMOVE_REACT_ON_COMMENT_PENDING,
@@ -74,7 +79,8 @@ import {
   MARK_VIEW_AS_READ_PENDING,
   MARK_GROUP_AS_READ_PENDING,
   UPDATE_SPACE_PENDING,
-  CONVERT_GROUP_TO_SPACE_PENDING
+  CONVERT_GROUP_TO_SPACE_PENDING,
+  UNASSIGN_TASK
 } from 'store/constants'
 import {
   UPDATE_ALL_MEMBERSHIP_SETTINGS_PENDING,
@@ -100,6 +106,7 @@ import {
 } from 'routes/CreateGroup/CreateGroup.store'
 import { JOIN_SPACE } from 'store/actions/joinSpace'
 import { FETCH_GROUP_WELCOME_DATA } from 'routes/GroupWelcomeModal/GroupWelcomeModal.store'
+import { ALLOCATE_TOKENS_TO_SUBMISSION, undoFailedVote } from 'routes/FundingRounds/FundingRounds.store'
 
 import {
   DELETE_GROUP_TOPIC_PENDING
@@ -113,18 +120,23 @@ import {
 } from 'components/SocketListener/SocketListener.store'
 
 import orm from 'store/models'
-import { DEFAULT_AVATAR } from 'store/models/Group'
+import { DEFAULT_AVATAR, normalizeAcceptedPostTypes } from 'store/models/Group'
 import clearCacheFor from './clearCacheFor'
-import { find, get, values } from 'lodash/fp'
+import { find, findLastIndex, get, isEqual, values } from 'lodash/fp'
 import extractModelsFromAction from '../ModelExtractor/extractModelsFromAction'
 import { isPromise } from 'util/index'
 import { applyGroupViewsOrder, appendGroupViewToMenu, preserveViewLoadedPosts, removeGroupViewFromAllMenus, setGroupViewHiddenInAllMenus, syncAcceptedPostTypesInMenus, updateGroupViewInMenu, updateGroupViewInAllMenus } from 'store/util/groupViewsOrder'
 import {
   confirmOptimisticChatInNotice,
+  deleteChatActivityNotice,
+  isClearedChatActivityNotice,
+  reapplyRemovedChats,
   reconcileChatActivityNoticesAfterFetch,
+  removeChatFromActivityNotices,
   replaceOptimisticChatActivityNotice,
   snapshotChatActivityNotices,
-  upsertOptimisticChatActivityNotice
+  upsertOptimisticChatActivityNotice,
+  withdrawOptimisticChatFromNotice
 } from 'store/util/chatActivityNotice'
 import { membershipBadgeCountFromViews } from '@hylo/shared'
 import { findViewsForGroupBadge } from 'util/viewUnreadBadges'
@@ -237,10 +249,53 @@ function snapshotPinnedPost (post) {
   }
 }
 
+/** Takes back the reaction REACT_ON_POST_PENDING / REACT_ON_COMMENT_PENDING added, after the server refused it. */
+function undoFailedReaction (session, type, { postId, commentId, data }) {
+  const me = session.Me.first()
+  const emojiFull = data?.emojiFull
+  if (!me || !emojiFull) return
+  // Only the last match: the one the pending action appended
+  const withoutIt = (reactions = []) => {
+    const index = findLastIndex(r => r.emojiFull === emojiFull && r.user?.id === me.id, reactions)
+    return index === -1 ? reactions : [...reactions.slice(0, index), ...reactions.slice(index + 1)]
+  }
+
+  if (type === REACT_ON_COMMENT) {
+    const comment = session.Comment.withId(commentId)
+    if (comment) comment.update({ commentReactions: withoutIt(comment.commentReactions) })
+    const message = session.Message.withId(commentId)
+    if (message) message.update({ commentReactions: withoutIt(message.commentReactions) })
+    return
+  }
+
+  const post = session.Post.withId(postId)
+  if (!post) return
+  post.update({ postReactions: withoutIt(post.postReactions) })
+  // The pending action completed a not yet completed "react to complete" action post
+  if (post.completionAction === 'reaction' && post.completedAt && isEqual(post.completionResponse, [emojiFull])) {
+    post.update({ completedAt: null, completionResponse: null })
+  }
+}
+
 export default function ormReducer (state = orm.getEmptyState(), action) {
   const session = orm.session(state)
   const { payload, type, meta, error } = action
-  if (error) return state
+  if (error) {
+    // CREATE_POST_PENDING added the chat to its hour notice
+    if (type === CREATE_POST && meta?.type === 'chat') {
+      withdrawOptimisticChatFromNotice(session, { localId: meta.graphql?.variables?.localId })
+      return session.state
+    }
+    if (type === ALLOCATE_TOKENS_TO_SUBMISSION) {
+      undoFailedVote(session, meta)
+      return session.state
+    }
+    if (type === REACT_ON_POST || type === REACT_ON_COMMENT) {
+      undoFailedReaction(session, type, meta)
+      return session.state
+    }
+    return state
+  }
 
   const {
     Comment,
@@ -261,7 +316,8 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     PostCommenter,
     ProjectMember,
     Skill,
-    Topic
+    Topic,
+    UserProfileLink
   } = session
 
   if (payload && !isPromise(payload) && meta && meta.extractModel) {
@@ -597,7 +653,6 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       break
     }
 
-    case CREATE_PROJECT_PENDING:
     case CREATE_POST_PENDING: {
       const postType = meta?.type
       if (!postType) break
@@ -671,6 +726,11 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       if (!newView || !meta.groupId) break
       group = Group.withId(meta.groupId)
       appendGroupViewToMenu(group, newView)
+      // A Tasks view makes a group with limited post types accept tasks (as the server does)
+      if (newView.type === 'tasks' && group) {
+        const accepted = normalizeAcceptedPostTypes(group.acceptedPostTypes)
+        if (Array.isArray(accepted) && !accepted.includes('task')) group.update({ acceptedPostTypes: [...accepted, 'task'] })
+      }
       break
     }
 
@@ -894,6 +954,8 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     }
 
     case DELETE_POST_PENDING:
+      // Take the chat off activity cards before the post row itself is removed.
+      removeChatFromActivityNotices(session, { chatId: meta.id })
       // Posts sourced from a view's raw collectionPosts (e.g. TrackActionsView)
       // aren't normalized into the Post table, so they may not exist here.
       post = Post.idExists(meta.id) ? Post.withId(meta.id) : null
@@ -1002,6 +1064,14 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       break
     }
 
+    // The Assign picker's response replaced the task's members (see taskActions); only the
+    // members join changed, which the post's cached selectors don't notice by themselves
+    case ASSIGN_TASK:
+    case UNASSIGN_TASK: {
+      if (meta?.postId) clearCacheFor(Post, meta.postId)
+      break
+    }
+
     case JOIN_PROJECT_PENDING: {
       me = Me.first()
       ProjectMember.create({ post: meta.id, member: me.id })
@@ -1009,12 +1079,33 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       break
     }
 
+    case CREATE_USER_PROFILE_LINK: {
+      const link = payload?.data?.createUserProfileLink
+      const me = Me.first()
+      if (me && link?.id && !me.profileLinks.filter({ id: link.id }).exists()) {
+        me.profileLinks.add(link.id)
+      }
+      break
+    }
+
+    case DELETE_USER_PROFILE_LINK: {
+      const linkId = payload?.data?.deleteUserProfileLink || meta?.id
+      if (linkId) {
+        const link = UserProfileLink.withId(linkId)
+        if (link) link.delete()
+      }
+      break
+    }
+
+    case LEAVE_GROUP_PENDING:
     case LEAVE_GROUP: {
       me = Me.first()
       membership = find(m => m.group.id === meta.id, me.memberships.toModelArray())
       if (membership) membership.delete()
       membership = Membership.safeGet({ group: meta.id, person: me.id })
       if (membership) membership.delete()
+      group = Group.safeGet({ id: meta.id })
+      if (group) group.update({ currentUserMembershipActive: false })
       break
     }
 
@@ -1042,7 +1133,13 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
     case RECEIVE_POST: {
       if (payload.data?.post?.type === 'chat_activity') {
-        replaceOptimisticChatActivityNotice(session, payload.data.post)
+        const incoming = payload.data.post
+        if (isClearedChatActivityNotice(incoming)) {
+          deleteChatActivityNotice(session, incoming)
+        } else {
+          replaceOptimisticChatActivityNotice(session, incoming)
+          reapplyRemovedChats(session)
+        }
         break
       }
       const post = Post.withId(payload.data?.post?.id)
@@ -1400,7 +1497,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
     case UPDATE_POST: {
       // This is needed right now to make sure posts update in real time on the landing page
-      if (payload.data.updatePost.groups) {
+      if (payload.data?.updatePost?.groups) {
         payload.data.updatePost.groups.forEach(g => clearCacheFor(Group, g.id))
       }
       break
@@ -1409,6 +1506,10 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     case UPDATE_POST_PENDING: {
       // deleting all attachments and removing topics here because we restore them from the result of the UPDATE_POST action
       post = Post.withId(meta.id)
+      // The chat room edits its own copies of posts, which can outlive (or never
+      // have) a Post row here, e.g. a chat still waiting for its createPost
+      // result. Skip the optimistic update; UPDATE_POST extracts the saved post.
+      if (!post) break
       post.attachments.toModelArray().map(a => a.delete())
       const updates = { ...(meta.data || {}) }
       if (meta.topicNames !== undefined) {
@@ -1419,11 +1520,19 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     }
 
     case UPDATE_THREAD_READ_TIME: {
-      me = Me.first()
-      me.update({
-        unseenThreadCount: Math.max(0, me.unseenThreadCount - 1)
-      })
-      MessageThread.withId(meta.id).markAsRead()
+      if (meta?.skipped) break
+      const thread = MessageThread.withId(meta.id)
+      if (!thread) break
+      // Only a thread that was unread counts towards unseenThreadCount
+      if (thread.unreadCount > 0) {
+        me = Me.first()
+        if (me) {
+          me.update({
+            unseenThreadCount: Math.max(0, (me.unseenThreadCount || 0) - 1)
+          })
+        }
+      }
+      thread.markAsRead()
       break
     }
 
@@ -1526,7 +1635,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
       if (comment) {
         const commentReactions = comment.commentReactions.filter(reaction => {
-          if (reaction.emojiFull === emojiFull && reaction.user.id === me.id) return false
+          if (reaction.emojiFull === emojiFull && reaction.user?.id === me.id) return false
           return true
         })
         comment.update({ commentReactions })
@@ -1536,7 +1645,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       const message = session.Message.withId(meta.commentId)
       if (message) {
         const commentReactions = (message.commentReactions || []).filter(reaction => {
-          if (reaction.emojiFull === emojiFull && reaction.user.id === me.id) return false
+          if (reaction.emojiFull === emojiFull && reaction.user?.id === me.id) return false
           return true
         })
         message.update({ commentReactions })
@@ -1554,8 +1663,8 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
 
       post.update(optimisticUpdate)
 
-      // Mark post as complete if the completion action is to add a reaction
-      if (post.completionAction === 'reaction') {
+      // Mark post as complete if the completion action is to add a reaction (as the server does, only once)
+      if (post.completionAction === 'reaction' && !post.completedAt) {
         post.update({ completedAt: new Date().toISOString(), completionResponse: [emojiFull] })
       }
 
@@ -1567,7 +1676,7 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
       const emojiFull = meta.data.emojiFull
       me = Me.first()
       const postReactions = (post.postReactions || []).filter(reaction => {
-        if (reaction.emojiFull === emojiFull && reaction.user.id === me.id) return false
+        if (reaction.emojiFull === emojiFull && reaction.user?.id === me.id) return false
         return true
       })
       post.update({ postReactions })

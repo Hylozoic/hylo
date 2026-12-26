@@ -97,7 +97,7 @@ export default function PaywallOfferingsSection ({ group, sellingGroup }) {
     if (!currentUser) {
       const returnToUrl = location.pathname + location.search
       dispatch(setReturnToPath(returnToUrl))
-      navigate('/login?returnToUrl=' + encodeURIComponent(returnToUrl))
+      navigate('/signup?returnToUrl=' + encodeURIComponent(returnToUrl))
       return
     }
 
@@ -297,7 +297,7 @@ function OfferingCard ({ offering, group, isSpace, checkoutLoading, onPurchase, 
               {stripHtml(offering.description)}
             </div>
           )}
-          <div className='flex items-center gap-4 text-sm text-foreground/60'>
+          <div className='flex items-center gap-4 text-sm text-foreground-muted'>
             {slidingScaleDisplay && (
               <span>{slidingScaleDisplay}</span>
             )}

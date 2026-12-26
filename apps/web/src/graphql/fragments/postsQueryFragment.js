@@ -14,6 +14,7 @@ posts(
   first: $first,
   forCollection: $forCollection,
   groupSlugs: $groupSlugs,
+  hasDueDate: $hasDueDate,
   interactedWithBy: $interactedWithBy,
   mentionsOf: $mentionsOf,
   isFulfilled: $isFulfilled,
@@ -25,6 +26,7 @@ posts(
   search: $search,
   topic: $topic,
   topics: $topics,
+  rsvpResponse: $rsvpResponse,
   types: $types
 ) {
   hasMore

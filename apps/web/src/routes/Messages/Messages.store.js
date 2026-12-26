@@ -290,12 +290,37 @@ export const getParticipantsFromQuerystring = ormCreateSelector(
   }
 )
 
+/**
+ * People the new-message picker may offer, the same rule as the backend's
+ * findOrCreateThread (User.messageableIdsFor): members of the current user's groups
+ * (Group.members holds active members only) and the user's connections in both
+ * directions (people they have messaged or who have messaged them, loaded by
+ * fetchRecentContacts; the server leaves out anyone blocked). The picker must not fall
+ * back to every Person in the store: that also holds people loaded elsewhere with looser
+ * visibility (thread participants, public post authors, public profiles, project
+ * members), whom the server rejects.
+ * @param {Object} session - redux-orm session
+ * @returns {Array} Person models
+ */
+export function getMessageablePeople ({ Me, Membership, Group, PersonConnection }) {
+  const me = Me.first()
+  if (!me) return []
+  const myGroupIds = Membership.filter({ person: me.id }).toRefArray().map(m => m.group)
+  const groupMembers = Group.all()
+    .filter(group => myGroupIds.includes(group.id))
+    .toModelArray()
+    .flatMap(group => group.members.toModelArray())
+  const connections = PersonConnection.all()
+    .toModelArray()
+    .map(connection => connection.person)
+    .filter(Boolean)
+  return uniqBy('id', connections.concat(groupMembers))
+    .filter(person => person.id !== me.id && filterDeletedUsers(person))
+}
+
 export const getAllContacts = ormCreateSelector(
   orm,
-  session => session.Person
-    .all()
-    .filter(filterDeletedUsers)
-    .toRefArray()
+  session => getMessageablePeople(session).map(person => person.ref)
 )
 
 export const getRecentContacts = ormCreateSelector(
@@ -314,12 +339,9 @@ export const getRecentContacts = ormCreateSelector(
 export const getMatchingContacts = ormCreateSelector(
   orm,
   getContactsSearch,
-  ({ Person }, contactsSearch) => {
+  (session, contactsSearch) => {
     if (!contactsSearch) return null
-    const matchingContacts = Person
-      .all()
-      .filter(filterDeletedUsers)
-      .toModelArray()
+    const matchingContacts = getMessageablePeople(session)
       .filter(person =>
         person.name.toLowerCase().includes(contactsSearch.toLowerCase())
       )

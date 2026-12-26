@@ -1,7 +1,5 @@
 /* globals _, ProjectContribution */
 
-import data from '@emoji-mart/data'
-import { init, getEmojiDataFromNative } from 'emoji-mart'
 import { difference, filter, get, omitBy, uniq, uniqBy, isEmpty, intersection, isUndefined, pick } from 'lodash/fp'
 import { DateTime } from 'luxon'
 import format from 'pg-format'
@@ -21,8 +19,24 @@ import ProjectMixin from './project/mixin'
 import EventMixin, { eventClassMethods } from './event/mixin'
 import { defaultTimezone, wherePostedInGroups } from '../../lib/group/digest2/util'
 import { publishPostUpdate } from '../../lib/postSubscriptionPublisher'
+import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
+import { groupIdsForPost, track as recordActivity } from '../../lib/analytics/track'
+import emojiLabel from '../../lib/emojiLabel'
 
-init({ data })
+/** Records a proposal vote after it has been saved. */
+function recordProposalVote (post, userId, vote) {
+  groupIdsForPost(post.id).then(groupIds => {
+    recordActivity({
+      type: EVENT_TYPES.PROPOSAL_VOTE,
+      userId,
+      groupIds,
+      object: { type: 'proposal_vote', id: vote.id },
+      targetUserId: post.get('user_id'),
+      postType: 'proposal',
+      occurredAt: vote.get('created_at') || new Date()
+    })
+  }).catch(() => {})
+}
 
 export const POSTS_USERS_ATTR_UPDATE_WHITELIST = [
   'project_role_id',
@@ -229,8 +243,9 @@ module.exports = bookshelf.Model.extend(Object.assign({
     return type ? relation.query({ where: { type } }) : relation
   },
 
+  // Reports about the post itself; reports about one of its comments are left out
   moderationActions: function () {
-    return this.hasMany(ModerationAction)
+    return this.hasMany(ModerationAction).query(q => q.whereNull('moderation_actions.comment_id'))
   },
 
   postMemberships: function () {
@@ -414,7 +429,8 @@ module.exports = bookshelf.Model.extend(Object.assign({
   async completionResponseForUser (userId) {
     if (!userId || this.get('type') !== Post.Type.ACTION) return null
     const pu = await this.loadPostInfoForUser(userId)
-    return (pu && pu.get('completion_response')) || null
+    const response = (pu && pu.get('completion_response')) || null
+    return Post.sanitizeCompletionResponse(this.get('completion_action'), response)
   },
 
   async savedAtForUser (userId) {
@@ -501,8 +517,18 @@ module.exports = bookshelf.Model.extend(Object.assign({
   },
 
   async addProposalVote ({ userId, optionId }) {
-    const result = await ProposalVote.forge({ post_id: this.id, user_id: userId, option_id: optionId, created_at: new Date() }).save()
+    // A repeat of the same vote (e.g. a double click) is a no-op: keep the existing vote
+    // and don't record the vote event twice.
+    const [row] = await bookshelf.knex('proposal_votes')
+      .insert({ post_id: this.id, user_id: userId, option_id: optionId, created_at: new Date() })
+      .onConflict(['option_id', 'user_id']).ignore()
+      .returning('*')
+    if (!row) {
+      return ProposalVote.query({ where: { user_id: userId, option_id: optionId } }).fetch()
+    }
+    const result = ProposalVote.forge(row)
     Post.afterRelatedMutation(this.id, { changeContext: 'vote' })
+    recordProposalVote(this, userId, result)
     return result
   },
 
@@ -736,6 +762,17 @@ module.exports = bookshelf.Model.extend(Object.assign({
     }))
     activitiesToCreate = activitiesToCreate.concat(invitees)
 
+    // You can't mention or invite to an event someone who has left all of this post's groups
+    // (inactive membership), so drop those activities. New-post and chat activities only go to
+    // active members already. Activity.generateNotificationMedia applies the same rule to every
+    // other post and comment notification.
+    const formerMemberIds = await Activity.formerMemberIds(
+      uniq(activitiesToCreate.map(activity => activity.reader_id)),
+      groups.map(group => group.id),
+      trx
+    )
+    activitiesToCreate = activitiesToCreate.filter(activity => !formerMemberIds.has(String(activity.reader_id)))
+
     activitiesToCreate = filter(r => r.reader_id !== this.get('user_id'), activitiesToCreate)
 
     return Activity.saveForReasons(activitiesToCreate, trx)
@@ -778,8 +815,6 @@ module.exports = bookshelf.Model.extend(Object.assign({
       const reactionsSummary = this.get('reactions_summary') || {}
       const reactionCount = reactionsSummary[emojiFull] || 0
 
-      const emojiObject = await getEmojiDataFromNative(emojiFull)
-
       await new Reaction({
         date_reacted: new Date(),
         entity_id: this.id,
@@ -787,7 +822,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
         emoji_base: emojiFull,
         emoji_full: emojiFull,
         entity_type: 'post',
-        emoji_label: emojiObject.shortcodes
+        emoji_label: emojiLabel(emojiFull)
       }).save({}, { transacting: trx })
 
       await this.addFollowers([userId])
@@ -856,6 +891,15 @@ module.exports = bookshelf.Model.extend(Object.assign({
   // Class Methods
   ...eventClassMethods,
 
+  /**
+   * Text completion responses are rich text HTML that clients render as HTML, so they are
+   * sanitized when written and again when read (older rows were stored unsanitized).
+   */
+  sanitizeCompletionResponse (completionAction, response) {
+    if (completionAction !== 'text' || !Array.isArray(response)) return response
+    return response.map(r => typeof r === 'string' ? RichText.sanitizeHTML(r) : r)
+  },
+
   Type: {
     ACTION: 'action',
     CHAT: 'chat',
@@ -868,6 +912,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
     REQUEST: 'request',
     RESOURCE: 'resource',
     SUBMISSION: 'submission',
+    TASK: 'task',
     THREAD: 'thread',
     WELCOME: 'welcome'
   },
@@ -1009,7 +1054,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
     const startingSoon = await Post.collection().query(function (qb) {
       wherePostedInGroups(qb, groupIds)
       qb.whereRaw('(posts.start_time between ? and ?)', [startTime, endTime])
-      qb.whereIn('posts.type', ['event', 'offer', 'project', 'proposal', 'resource', 'request'])
+      qb.whereIn('posts.type', ['event', 'offer', 'project', 'task', 'proposal', 'resource', 'request'])
       qb.where('posts.fulfilled_at', null)
       qb.where('posts.active', true)
       qb.orderBy('posts.start_time', 'asc')
@@ -1124,21 +1169,20 @@ module.exports = bookshelf.Model.extend(Object.assign({
     }
   },
 
-  // Background task to increment new_post_count when a post is created
+  // Background task to increment new_post_count when a post is created.
+  // Throws when the post is not committed yet so the queue retries.
 
   incrementNewPostCountForCreatedPost: async ({ postId }) => {
     const post = await Post.find(postId, { withRelated: ['groups', 'tags'] })
-    if (!post) return
+    if (!post) {
+      throw new Error(`Post ${postId} is not visible yet; retrying unread increment`)
+    }
 
     if (process.env.NODE_ENV === 'development') {
       console.log(`📈 Background job: Incrementing new_post_count for created post ${postId}`)
     }
 
-    try {
-      await incrementNewPostCount(post)
-    } catch (error) {
-      console.error('❌ Error incrementing new_post_count in background job:', error)
-    }
+    await incrementNewPostCount(post)
   },
 
   createActivities: (opts) =>
@@ -1194,6 +1238,12 @@ module.exports = bookshelf.Model.extend(Object.assign({
 
       // Completion roles and steward notifications live on the parent group
       const notifyGroupId = spaceGroup.get('parent_id') || spaceGroup.id
+      recordActivity({
+        type: EVENT_TYPES.TRACK_COMPLETED,
+        userId,
+        groupIds: [notifyGroupId],
+        object: { type: 'track', id: track.id }
+      })
       const notifyGroup = spaceGroup.get('parent_id')
         ? await Group.find(spaceGroup.get('parent_id'), { transacting: trx })
         : spaceGroup
@@ -1387,7 +1437,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
     Queue.classMethod('Post', 'publishPostUpdates', { postId, options }, 0)
   },
 
-  processEventCreated: async function ({ postId, eventInviteeIds, userId, params }) {
+  processEventCreated: async function ({ postId, eventInviteeIds, userId, params, silent }) {
     const post = await Post.find(postId)
     if (!post) return
 
@@ -1406,7 +1456,9 @@ module.exports = bookshelf.Model.extend(Object.assign({
     await post.updateEventInvitees({ eventInviteeIds: inviteeIds, inviterId: userId, params })
     await post.createGroupEventCalendarSubscriptions()
     const ownerInvitation = await EventInvitation.find({ userId, eventId: postId }) || eventInvitation
-    await post.sendUserRsvp({ eventInvitationId: ownerInvitation.id, eventChanges: { new: true } })
+    if (!silent) {
+      await post.sendUserRsvp({ eventInvitationId: ownerInvitation.id, eventChanges: { new: true } })
+    }
     Queue.classMethod('User', 'createRsvpCalendarSubscription', { userId })
   },
 
