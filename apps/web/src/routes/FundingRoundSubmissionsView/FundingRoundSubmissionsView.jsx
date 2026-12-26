@@ -39,19 +39,23 @@ import { getRoundPhaseMeta } from './phaseUtils'
 // changed selection and rerenders on every store event.
 const EMPTY_POSTS = []
 
+// Sorts a copy: the submissions can be the round's own array in the store
+export function sortSubmissions (posts, sortByTokens) {
+  return [...posts].sort((a, b) => {
+    if (sortByTokens) {
+      return (b.totalTokensAllocated || 0) - (a.totalTokensAllocated || 0) || b.id - a.id
+    }
+    return b.id - a.id
+  })
+}
+
 const getPosts = ormCreateSelector(
   orm,
   (session, round, sortByTokens) => round.submissions,
   (session, round, sortByTokens) => sortByTokens,
   (session, posts, sortByTokens) => {
     if (isEmpty(posts)) return []
-    const sorted = posts.sort((a, b) => {
-      if (sortByTokens) {
-        return (b.totalTokensAllocated || 0) - (a.totalTokensAllocated || 0) || b.id - a.id
-      }
-      return b.id - a.id
-    })
-    return sorted.map(p => presentPost(p))
+    return sortSubmissions(posts, sortByTokens).map(p => presentPost(p))
   }
 )
 

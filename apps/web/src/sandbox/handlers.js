@@ -263,6 +263,12 @@ function defaultQuery (rootField, variables, seed, query) {
     case 'allSiteBanners':
     case 'platformAgreements':
     case 'emailEnabledTesters':
+    case 'myAuthorizedApps':
+    case 'myApiKeys':
+    case 'myDeveloperApps':
+    case 'publicListingRequests':
+    case 'platformMetrics':
+    case 'activityCounts':
       return { data: { [rootField]: [] } }
     default:
       return { data: rootField ? { [rootField]: emptyForField(rootField) } : {} }
@@ -427,6 +433,16 @@ function presentFundingRound (seed, id) {
   }
 }
 
+/**
+ * The funding round as nested in a group. Group queries don't select its submissions
+ * (a PostQuerySet); the view falls back to this object until the round itself is fetched
+ * and expects submissions to be missing or an array there.
+ */
+function presentGroupFundingRound (seed) {
+  const { submissions, ...round } = presentFundingRound(seed, seed.fundingRound.id)
+  return round
+}
+
 function presentTrack (seed, id) {
   if (!id || String(id) !== String(seed.track.id)) return null
   const trackSpace = seed.groups.spaces.track
@@ -475,7 +491,7 @@ function presentSpaceLinkedGroup (seed, linkedGroup) {
       ? presentTrack(seed, seed.track.id)
       : (linkedGroup.track || null),
     fundingRound: String(space.id) === String(seed.groups.spaces.funding.id)
-      ? presentFundingRound(seed, seed.fundingRound.id)
+      ? presentGroupFundingRound(seed)
       : (linkedGroup.fundingRound || null)
   }
 }
@@ -526,7 +542,7 @@ function presentGroup (seed, group) {
     // The staff group is a child group of main (see buildMemberships)
     childGroups: { items: group.id === seed.groups.main.id ? [seed.groups.staff] : [] },
     parentGroups: { items: group.id === seed.groups.staff.id ? [seed.groups.main] : [] },
-    fundingRound: group.id === seed.groups.spaces.funding.id ? presentFundingRound(seed, seed.fundingRound.id) : group.fundingRound || null,
+    fundingRound: group.id === seed.groups.spaces.funding.id ? presentGroupFundingRound(seed) : group.fundingRound || null,
     track: group.id === seed.groups.spaces.track.id ? presentTrack(seed, seed.track.id) : group.track || null
   }
 }

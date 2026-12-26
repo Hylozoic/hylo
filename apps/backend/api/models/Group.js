@@ -755,6 +755,17 @@ module.exports = bookshelf.Model.extend(merge({
   // includes direct posts to this group + posts to child groups (group_relationships)
   // and child spaces (groups.parent_id) the user is an active member of
   viewPosts (userId) {
+    // Logged-out visitors (e.g. a public group page) have no memberships, so they
+    // only get this group's own public posts — the same as the public group.posts path
+    if (!userId) {
+      return Post.collection().query(q => {
+        q.join('users', 'posts.user_id', 'users.id')
+        q.where('users.active', true)
+        q.where('groups_posts.group_id', this.id)
+        q.where('posts.is_public', true)
+      })
+    }
+
     const treeOfGroupsForMember = this.allChildGroups().query(q => {
       q.select('groups.id')
       q.join('group_memberships', 'group_memberships.group_id', 'groups.id')

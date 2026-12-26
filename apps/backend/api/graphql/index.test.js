@@ -842,9 +842,59 @@ describe('graphql request handler', () => {
     })
   })
 
+  describe('with a malformed id', () => {
+    it('returns null for post and person instead of a database error', async () => {
+      const { executionResult } = await handler.inject({
+        document: `{
+          post(id: "${post.id}View") { id }
+          person(id: "${user.id}View") { id }
+        }`,
+        serverContext: { req, res }
+      })
+
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data).to.deep.equal({ post: null, person: null })
+    })
+  })
+
   describe('without a logged-in user', () => {
     beforeEach(() => {
       req.session = {}
+    })
+
+    it('returns null for a malformed post or person id', async () => {
+      const { executionResult } = await handler.inject({
+        document: `{
+          post(id: "56667View") { id }
+          person(id: "56667View") { id }
+        }`,
+        serverContext: { req, res }
+      })
+
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data).to.deep.equal({ post: null, person: null })
+    })
+
+    it('returns only the public posts of a public group from viewPosts', async () => {
+      const publicGroup = await factories.group({ visibility: Group.Visibility.PUBLIC }).save()
+      const author = await factories.user().save()
+      await publicGroup.addMembers([author.id])
+      const publicPost = await factories.post({ type: Post.Type.DISCUSSION, user_id: author.id, is_public: true }).save()
+      await publicPost.groups().attach(publicGroup.id)
+      const privatePost = await factories.post({ type: Post.Type.DISCUSSION, user_id: author.id, is_public: false }).save()
+      await privatePost.groups().attach(publicGroup.id)
+
+      const { executionResult } = await handler.inject({
+        document: `{
+          group(id: ${publicGroup.id}) {
+            viewPosts(first: 10) { items { id } }
+          }
+        }`,
+        serverContext: { req, res }
+      })
+
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data.group.viewPosts.items).to.deep.equal([{ id: String(publicPost.id) }])
     })
 
     it('shows "not logged in" errors for most queries', async () => {

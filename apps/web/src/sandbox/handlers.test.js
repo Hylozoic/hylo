@@ -6,6 +6,8 @@ import { ME_ID } from './seed/en/people'
 import { MAIN_GROUP_ID, MAIN_ADMINISTRATOR_ROLE_ID, MAIN_MODERATOR_ROLE_ID, SIMPLE_GROUP_ID, STAFF_GROUP_ID } from './seed/en/groups'
 import { MAIN_GROUP_SLUG, SIMPLE_GROUP_SLUG } from './seed/constants'
 import { fulfillPost, unfulfillPost } from 'components/PostCard/PostHeader/PostHeader.store'
+import { fetchAuthorizedApps } from 'routes/DeveloperPortal/developer.store'
+import fetchForGroup from 'store/actions/fetchForGroup'
 import {
   assignTask,
   createTask,
@@ -312,6 +314,15 @@ describe('sandbox GraphQL handlers', () => {
     expect(result.data.fundingRound.submissions.items.length).toBe(5)
   })
 
+  it('nests the funding round in its space without submissions, like a group query', () => {
+    // FundingRoundSubmissionsView sorts group.fundingRound.submissions until the round loads
+    const fundingSpace = seed.groups.spaces.funding
+    const { group } = handleGraphql(fetchForGroup(fundingSpace.slug).graphql, seed).data
+
+    expect(group.fundingRound.id).toBe(seed.fundingRound.id)
+    expect(group.fundingRound.submissions).toBeUndefined()
+  })
+
   it('resolves chat and requests views to icons the menu can draw', () => {
     const views = [
       seed.groups.spaces.chat.id,
@@ -435,6 +446,12 @@ describe('sandbox GraphQL handlers', () => {
 
     expect(Array.isArray(result.data.siteBanners)).toBe(true)
     expect(result.data.siteBanners).toEqual([])
+  })
+
+  it('returns myAuthorizedApps as a plain array, not a QuerySet', () => {
+    const result = handleGraphql(fetchAuthorizedApps().graphql, seed)
+
+    expect(result.data.myAuthorizedApps).toEqual([])
   })
 
   it('updates toursSeen on me via updateMe', () => {
