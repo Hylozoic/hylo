@@ -617,7 +617,7 @@ describe('group assistant', () => {
       const agreementId = await assistantAgreementRowId()
       expect(await groupAssistantAgreementId(group.id)).to.equal(agreementId)
       const changedAt = (await Group.find(group.id)).getSetting('agreements_last_updated_at')
-      expect(GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS).to.have.length(2)
+      expect(GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS).to.have.length(3)
       for (const earlier of GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS) {
         // As stored before the wording changed
         await bookshelf.knex('agreements').where('id', agreementId).update({ description: earlier })
