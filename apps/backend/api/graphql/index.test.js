@@ -1571,6 +1571,12 @@ describe('makeAuthenticatedQueries', () => {
       return queries.groupExists(null, { slug: 'sofadogtotherescue' })
         .then(result => expect(result.exists).to.be.false)
     })
+
+    it('accepts a space slug longer than 40 characters', () => {
+      const slug = 'a-forty-character-parent-group-handle-xx-a-forty-character-local-space-handle-xx'
+      return queries.groupExists(null, { slug })
+        .then(result => expect(result.exists).to.be.false)
+    })
   })
 
   describe('notifications', () => {

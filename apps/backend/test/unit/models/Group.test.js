@@ -191,6 +191,22 @@ describe('Group', function () {
     })
   })
 
+  describe('.isStoredSlugValid', function () {
+    it('accepts a space slug made of two 40 character slugs', function () {
+      const forty = 'abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd'
+      expect(Group.isStoredSlugValid(`${forty}-${forty}`)).to.be.true
+      expect(Group.isStoredSlugValid('my-group')).to.be.true
+    })
+
+    it('rejects invalid slugs', function () {
+      expect(Group.isStoredSlugValid('a b')).to.be.false
+      expect(Group.isStoredSlugValid('IAM')).to.be.false
+      expect(Group.isStoredSlugValid('uh_')).to.be.false
+      expect(Group.isStoredSlugValid('a')).to.be.false
+      expect(Group.isStoredSlugValid('a'.repeat(82))).to.be.false
+    })
+  })
+
   describe('.deactivate', function () {
     it('sets active to false and calls Group.deactivate', async function () {
       const group = await factories.group({ active: true }).save()
