@@ -854,6 +854,28 @@ describe('Group', function () {
     })
   })
 
+  describe('toMurmurationsObject', function () {
+    const publishedDescription = async description => {
+      const group = await factories.group({ description }).save()
+      return (await group.toMurmurationsObject()).description
+    }
+
+    it('publishes an HTML description as plain text', async function () {
+      const sentence = 'We grow food together and share it. '.repeat(4).trim()
+      const html = `<h2>Our Work</h2><p>${sentence}</p><p>Seeds &amp; <strong>soil</strong><br><a href="https://hylo.com">Join us</a></p><img src="https://hylo.com/a.png">`
+      expect(await publishedDescription(html)).to.equal(`Our Work\n\n${sentence}\n\nSeeds & soil\nJoin us`)
+    })
+
+    it('publishes a plain text description as stored', async function () {
+      const text = 'We <3 this.\n\nWrite to <hi@example.org>\nor drop in.'
+      expect(await publishedDescription(text)).to.equal(text)
+    })
+
+    it('publishes an empty string when there is no description', async function () {
+      expect(await publishedDescription(null)).to.equal('')
+    })
+  })
+
   describe('Murmurations publishing', function () {
     const murmurationsPosts = groupId => Queue.classMethod.__spy.calls
       .filter(([model, method, data]) => model === 'Group' && method === 'publishToMurmurations' && String(data.groupId) === String(groupId))
