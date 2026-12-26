@@ -164,7 +164,7 @@ export const makeMutations = () => ({})
 
 export const makeAuthenticatedQueries = (currentUserId, fetchOne, fetchMany) => ({
   groupExists: (_root, { slug }) => {
-    if (Group.isSlugValid(slug)) {
+    if (Group.isStoredSlugValid(slug)) {
       return Group.where({ slug }).fetch().then(group => ({ exists: !!group }))
     }
     throw new GraphQLError('Slug is invalid')

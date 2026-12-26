@@ -376,7 +376,8 @@ const CreateGroupForm = forwardRef(function CreateGroupForm ({ onClose, bodyClas
 
   useEffect(() => {
     if (!slug || !slugValidatorRegex.test(slug)) return
-    const timeout = setTimeout(() => dispatch(fetchGroupExists(slug)), SLUG_CHECK_DEBOUNCE)
+    // A failed check is not shown to the user: the reducer ignores it and the format check covers invalid handles
+    const timeout = setTimeout(() => Promise.resolve(dispatch(fetchGroupExists(slug))).catch(() => {}), SLUG_CHECK_DEBOUNCE)
     return () => clearTimeout(timeout)
   }, [slug, dispatch])
 
