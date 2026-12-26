@@ -517,7 +517,16 @@ module.exports = bookshelf.Model.extend(Object.assign({
   },
 
   async addProposalVote ({ userId, optionId }) {
-    const result = await ProposalVote.forge({ post_id: this.id, user_id: userId, option_id: optionId, created_at: new Date() }).save()
+    // A repeat of the same vote (e.g. a double click) is a no-op: keep the existing vote
+    // and don't record the vote event twice.
+    const [row] = await bookshelf.knex('proposal_votes')
+      .insert({ post_id: this.id, user_id: userId, option_id: optionId, created_at: new Date() })
+      .onConflict(['option_id', 'user_id']).ignore()
+      .returning('*')
+    if (!row) {
+      return ProposalVote.query({ where: { user_id: userId, option_id: optionId } }).fetch()
+    }
+    const result = ProposalVote.forge(row)
     Post.afterRelatedMutation(this.id, { changeContext: 'vote' })
     recordProposalVote(this, userId, result)
     return result
