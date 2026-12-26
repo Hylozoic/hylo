@@ -223,18 +223,27 @@ const fetchThreadRows = async (groupId, beforeId) => (await threadQuery(groupId)
   .limit(HISTORY_FOR_MODEL)).reverse()
 
 /**
- * Rows from fetchThreadRows as the model is given them. Axl's messages are stored with the names
- * of members who do not share put back in (member_refs lists them), so those names, and any full
- * name of such a member a steward typed, become aliases again here.
+ * Rows from fetchThreadRows as the model is given them. Messages are stored with real names, as
+ * the stewards see them; here every name becomes this request's alias again: the author, the
+ * people whose names were put back in Axl's answer (member_refs), the people a part names (the
+ * steward a note was offered to, who posted a draft), and typed full names of members.
  */
 function threadForModel (rows, aliases) {
   return rows.map(row => {
-    const refs = Array.isArray(row.member_refs) ? row.member_refs : []
+    const parts = Array.isArray(row.parts) ? row.parts : []
+    const refs = [
+      ...(Array.isArray(row.member_refs) ? row.member_refs : []),
+      ...(row.user_id ? [{ id: String(row.user_id), name: row.author_name || '' }] : []),
+      ...parts.flatMap(part => [
+        ...(part.forUserId ? [{ id: String(part.forUserId), name: part.forName || '' }] : []),
+        ...(part.posted?.by ? [{ id: String(part.posted.by), name: part.posted.byName || '' }] : [])
+      ])
+    ]
     return {
       authorType: row.author_type,
       author: aliases.person(row.user_id, row.author_name || ''),
       text: aliases.forModel(row.text, refs),
-      parts: mapPartTexts(Array.isArray(row.parts) ? row.parts : [], text => aliases.forModel(text, refs))
+      parts: mapPartTexts(parts, text => aliases.forModel(text, refs))
     }
   })
 }
@@ -484,7 +493,7 @@ export async function runAssistantTurn ({ stewardMessageId, answerMessageId }, {
     // The only content the model sees: what the stewards chose, selected in the database
     const abilities = { followUps: settings.followUps, shareLoad: settings.shareLoad }
     const content = await (deps.fetchContent || fetchAssistantContent)({ group, readableGroupIds: settings.readableGroupIds, includeMembers: settings.readMembers, abilities })
-    // Members who do not share are named by an alias in everything the model is given (A-10)
+    // Everyone, the steward asking included, is named by an alias in everything the model is given (A-10)
     const aliases = content.aliases || memberAliases()
     const earlier = threadForModel(earlierRows, aliases)
 
@@ -500,8 +509,8 @@ export async function runAssistantTurn ({ stewardMessageId, answerMessageId }, {
         allowedGroupIds,
         thread: earlier,
         steward: aliases.person(userId, asker?.name || ''),
-        voice: aliases.names(await stewardVoice(userId, group.id)),
-        message: aliases.names(stewardRow.text),
+        voice: aliases.forModel(await stewardVoice(userId, group.id), [{ id: String(userId), name: asker?.name || '' }]),
+        message: aliases.forModel(stewardRow.text, [{ id: String(userId), name: asker?.name || '' }]),
         abilities
       })
     } catch (err) {

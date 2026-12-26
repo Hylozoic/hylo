@@ -164,7 +164,10 @@ describe('group assistant', () => {
       await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { readMembers: true } })
       await askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'Who is new?' }, deps({ text: 'x', parts: [] }, seen))
       expect(seen.request.contentSummary).to.contain('Members in total: 2')
-      expect(seen.request.contentSummary).to.contain('Ned Member: joined')
+      // Listed by alias, never by name
+      expect(seen.request.contentSummary).to.match(/Member \d+: joined/)
+      expect(seen.request.contentSummary).not.to.contain('Ned Member')
+      expect(seen.request.contentSummary).not.to.contain('Maria Steward')
     })
 
     it('counts members by how long they have been here and when they last posted or replied', async () => {
@@ -226,7 +229,9 @@ describe('group assistant', () => {
       expect(seen.request.allowedGroupIds).to.deep.equal([String(space.id)])
       expect(seen.request.contentSummary).to.contain('Tool library hours')
       expect(seen.request.contentSummary).not.to.contain('Seed swap question')
-      expect(seen.request.steward).to.equal('Maria Steward')
+      // The steward asking is named by an alias too
+      expect(seen.request.steward).to.match(/^Member \d+$/)
+      expect(seen.request.contentSummary).not.to.contain('Ned Member')
 
       const [asked, answered] = result.messages
       expect(asked.authorType).to.equal('steward')
@@ -315,7 +320,8 @@ describe('group assistant', () => {
       // On the other steward's next turn the model is told an offer was made, not what the note says
       await askGroupAssistant({ userId: second.id, groupId: group.id, text: 'Anything open?' }, deps({ text: 'No.', parts: [] }, seen))
       const history = formatThreadForModel(seen.request.thread)
-      expect(history).to.contain('[offered Maria Steward a change to their "How I write" note, which they saved]')
+      expect(history).to.match(/\[offered Member \d+ a change to their "How I write" note, which they saved\]/)
+      expect(history).not.to.contain('Maria')
       expect(history).not.to.contain('exclamation')
       await updateGroupAssistantVoice({ userId: steward.id, groupId: group.id, text: '' })
     })
@@ -503,44 +509,74 @@ describe('group assistant', () => {
       expect(content.members.total).to.equal(2)
     })
 
-    it('names a member who does not share by an alias for the model, and by name for the stewards (A-10)', async () => {
+    it('names everyone by an alias for the model, whether they share or not, and by name for the stewards (A-10)', async () => {
       await setAssistantConsent(other.id, group.id, false)
+      expect(await assistantConsentFor(member.id, group.id)).to.equal('accepted')
       await turnOn([group.id])
       const mention = person => `<a class="mention" data-type="mention" data-id="${person.id}" data-label="${person.get('name')}">${person.get('name')}</a>`
-      const post = await makePost('Garden rota', [group], { description: `<p>${mention(other)} and ${mention(steward)} can water. Thanks olive  OTHER!</p>` })
-      await factories.comment({ post_id: post.id, user_id: member.id, text: `<p>Ask ${mention(other)} first</p>` }).save()
+      const post = await makePost('Garden rota', [group], {
+        description: `<p>${mention(other)} and ${mention(steward)} can water. Thanks olive  OTHER and ned MEMBER! Mail ned@example.org or see https://www.hylo.com/members/${member.id}</p>`
+      })
+      await factories.comment({ post_id: post.id, user_id: member.id, text: `<p>Ask ${mention(other)} first, then ${mention(member)}</p>` }).save()
+      // The real model turn with a fake client, so the test sees exactly what would be sent to the model
+      const client = {
+        beta: {
+          messages: {
+            create: async request => {
+              client.requests.push(request)
+              return { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text: JSON.stringify(client.answer(request)) }] }
+            }
+          }
+        },
+        requests: []
+      }
+      const aliasIn = (text, pattern) => text.match(pattern)[1]
+      const modelDeps = answer => ({ ...deps(null), assistantTurn: request => { client.answer = answer; return assistantTurn(request, { client }) } })
+      const sent = () => JSON.stringify(client.requests[client.requests.length - 1])
       try {
-        const seen = {}
-        const result = await askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'Who waters? Is Olive Other around?' }, deps(request => ({
-          text: 'Member 1 and Maria Steward can water.',
-          parts: [{ type: 'bullets', items: ['Thank Member 1'] }, { type: 'draft', text: 'Thanks Member 1!', replyToPostId: String(post.id) }]
-        }), seen))
+        let olive, maria, ned
+        const result = await askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'Who waters? Is Olive Other around? I am Maria Steward.' }, modelDeps(request => {
+          const prompt = request.messages[0].content
+          olive = aliasIn(prompt, /Is (Member \d+) around/)
+          maria = aliasIn(prompt, /New message from steward (Member \d+)/)
+          ned = aliasIn(prompt, /Reply by (Member \d+)/)
+          return { text: `${olive} and ${maria} can water, ${ned} offered.`, parts: [{ type: 'bullets', items: [`Thank ${ned}`] }, { type: 'draft', text: `Thanks ${olive}!`, title: '', groupId: '', replyToPostId: String(post.id) }] }
+        }))
 
-        // The model never gets the name, and the same person has the same alias throughout
-        expect(seen.request.contentSummary).not.to.match(/olive/i)
-        expect(seen.request.contentSummary).to.contain('Member 1 and Maria Steward can water. Thanks Member 1!')
-        expect(seen.request.contentSummary).to.contain('says: Ask Member 1 first')
-        expect(seen.request.contentSummary).not.to.contain('Member 2')
-        expect(seen.request.message).to.equal('Who waters? Is Member 1 around?')
-        // Never the user id
-        expect(seen.request.contentSummary).not.to.contain(`data-id="${other.id}"`)
+        // Nobody's name, mention, user id, email or profile link reaches the model, consenting or not
+        const payload = sent()
+        for (const name of [/olive/i, /maria/i, /ned member/i, /steward maria/i]) expect(payload).not.to.match(name)
+        expect(payload).not.to.contain('ned@example.org')
+        expect(payload).to.contain('[email address]')
+        expect(payload).not.to.contain(`members/${member.id}`)
+        expect(payload).not.to.contain('data-id')
+        expect(payload).not.to.contain('data-type')
+        // Each person keeps one alias throughout the request
+        expect(new Set([olive, maria, ned]).size).to.equal(3)
+        expect(payload).to.contain(`${olive} and ${maria} can water. Thanks ${olive} and ${ned}! Mail [email address] or see ${ned}`)
+        expect(payload).to.contain(`says: Ask ${olive} first, then ${ned}`)
+        expect(payload).to.contain(`I am ${maria}.`)
 
-        // The stewards see the name
+        // The stewards see the names
         const answered = result.messages[1]
-        expect(answered.text).to.equal('Olive Other and Maria Steward can water.')
-        expect(answered.parts[0].items).to.deep.equal(['Thank Olive Other'])
+        expect(answered.text).to.equal('Olive Other and Maria Steward can water, Ned Member offered.')
+        expect(answered.parts[0].items).to.deep.equal(['Thank Ned Member'])
         expect(answered.parts[1].text).to.equal('Thanks Olive Other!')
-        expect(answered.memberRefs).to.be.undefined
         const stored = await bookshelf.knex('group_assistant_messages').where('id', answered.id).first('text', 'member_refs')
-        expect(stored.text).to.equal('Olive Other and Maria Steward can water.')
-        expect(stored.member_refs).to.deep.equal([{ id: String(other.id), name: 'Olive Other' }])
+        expect(stored.text).to.equal('Olive Other and Maria Steward can water, Ned Member offered.')
+        expect(stored.member_refs.map(ref => ref.name).sort()).to.deep.equal(['Maria Steward', 'Ned Member', 'Olive Other'])
 
-        // The stored names go back to the model as aliases on the next turn
-        await askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'Thanks' }, deps({ text: 'Any time.', parts: [] }, seen))
-        const history = formatThreadForModel(seen.request.thread)
-        expect(history).not.to.match(/olive/i)
-        expect(history).to.contain('Member 1 and Maria Steward can water.')
-        expect(history).to.contain('Is Member 1 around?')
+        // The stored names go back to the model as this request's aliases on the next turn
+        await askGroupAssistant({ userId: steward.id, groupId: group.id, text: 'Thanks' }, modelDeps(request => {
+          const prompt = request.messages[0].content
+          const history = prompt.slice(prompt.indexOf('The thread so far'))
+          const asker = aliasIn(prompt, /New message from steward (Member \d+)/)
+          expect(history).to.contain(`Steward ${asker}: Who waters? Is `)
+          expect(history).to.match(/Axl \(you\): Member \d+ and Member \d+ can water, Member \d+ offered\./)
+          expect(history).to.contain(`and ${asker} can water`)
+          return { text: 'Any time.', parts: [] }
+        }))
+        expect(sent()).not.to.match(/olive|maria|ned member/i)
       } finally {
         await bookshelf.knex('comments').where('post_id', post.id).del()
         await bookshelf.knex('groups_posts').where('post_id', post.id).del()
@@ -580,16 +616,19 @@ describe('group assistant', () => {
     it('keeps the same agreement, and members\' answers, when its wording changes', async () => {
       const agreementId = await assistantAgreementRowId()
       expect(await groupAssistantAgreementId(group.id)).to.equal(agreementId)
-      // As stored before the wording changed
-      await bookshelf.knex('agreements').where('id', agreementId).update({ description: GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS[0] })
       const changedAt = (await Group.find(group.id)).getSetting('agreements_last_updated_at')
+      expect(GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS).to.have.length(2)
+      for (const earlier of GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS) {
+        // As stored before the wording changed
+        await bookshelf.knex('agreements').where('id', agreementId).update({ description: earlier })
 
-      expect(await groupAssistantAgreementId(group.id)).to.equal(agreementId)
-      expect((await bookshelf.knex('agreements').where('id', agreementId).first('description')).description).to.equal(GROUP_ASSISTANT_AGREEMENT.description)
-      expect(await bookshelf.knex('agreements').where({ title: GROUP_ASSISTANT_AGREEMENT.title }).count('id as n').first()).to.deep.equal({ n: '1' })
-      expect(await assistantConsentFor(member.id, group.id)).to.equal('accepted')
-      // Not an agreements change: no one is asked again
-      expect((await Group.find(group.id)).getSetting('agreements_last_updated_at')).to.equal(changedAt)
+        expect(await groupAssistantAgreementId(group.id)).to.equal(agreementId)
+        expect((await bookshelf.knex('agreements').where('id', agreementId).first('description')).description).to.equal(GROUP_ASSISTANT_AGREEMENT.description)
+        expect(await bookshelf.knex('agreements').where({ title: GROUP_ASSISTANT_AGREEMENT.title }).count('id as n').first()).to.deep.equal({ n: '1' })
+        expect(await assistantConsentFor(member.id, group.id)).to.equal('accepted')
+        // Not an agreements change: no one is asked again
+        expect((await Group.find(group.id)).getSetting('agreements_last_updated_at')).to.equal(changedAt)
+      }
     })
 
     it('only members can answer, and only while the group has the agreement', async () => {
@@ -749,54 +788,61 @@ describe('group assistant', () => {
     })
   })
 
-  describe('aliases for members who do not share (A-10)', () => {
-    const consenting = new Set(['1'])
-    const notSharing = [{ id: '5', name: 'Julia Pope' }, { id: '6', name: 'Rose' }, { id: '7', name: 'Ann Lee' }]
+  describe('aliases for everyone (A-10)', () => {
+    const members = [{ id: '1', name: 'Ned Member' }, { id: '5', name: 'Julia Pope' }, { id: '6', name: 'Rose' }, { id: '7', name: 'Ann Lee' }]
     const mention = (id, name, tag = 'a') => `<${tag} class="mention" data-type="mention" data-id="${id}" data-label="${name}">${name}</${tag}>`
 
-    it('replaces mentions of anyone who has not agreed, and leaves the others', () => {
-      const aliases = memberAliases({ consenting, notSharing })
+    it('replaces every mention, of members who share, who do not, and former members', () => {
+      const aliases = memberAliases({ members })
       expect(aliases.plain(`<p>Hi ${mention(5, 'Julia Pope')}, ${mention(1, 'Ned Member', 'span')} and ${mention(42, 'Former Person', 'span')}!</p>`))
-        .to.equal('Hi Member 1, Ned Member and Member 2!')
+        .to.equal('Hi Member 1, Member 2 and Member 3!')
+      expect(aliases.restore('Member 1, Member 2, Member 3')).to.equal('Julia Pope, Ned Member, Former Person')
       // A topic is not a person
       expect(aliases.plain('<a data-type="topic" data-id="woo" data-label="#woo">#woo</a>')).to.equal('#woo')
     })
 
     it('replaces typed full names in any case, but not a first name or a one-word name alone', () => {
-      const aliases = memberAliases({ consenting, notSharing })
+      const aliases = memberAliases({ members })
       expect(aliases.names('thanks JULIA  pope, Julia, Rose and Ann Leeds')).to.equal('thanks Member 1, Julia, Rose and Ann Leeds')
-      expect(aliases.names('Ann Lee was here')).to.equal('Member 2 was here')
+      expect(aliases.names('Ann Lee and ned member were here')).to.equal('Member 2 and Member 3 were here')
+    })
+
+    it('replaces profile links with the alias and email addresses with a placeholder', () => {
+      const aliases = memberAliases({ members })
+      expect(aliases.names('see https://www.hylo.com/members/5/about or /members/1, mail julia.pope+x@mail.example.com'))
+        .to.equal('see Member 1 or Member 2, mail [email address]')
+      expect(aliases.restore('Member 1')).to.equal('Julia Pope')
     })
 
     it('gives the same person the same alias throughout one request, never their user id', () => {
-      const aliases = memberAliases({ consenting, notSharing })
+      const aliases = memberAliases({ members })
       const first = aliases.plain(`${mention(7, 'Ann Lee')} met Julia Pope`)
       const second = aliases.plain(`Julia Pope thanked ann lee and ${mention(5, 'Julia Pope')}`)
       expect(first).to.equal('Member 1 met Member 2')
       expect(second).to.equal('Member 2 thanked Member 1 and Member 2')
+      expect(aliases.person('7', 'Ann Lee')).to.equal('Member 1')
       expect(first).not.to.contain('7')
       expect(second).not.to.contain('5')
       // Another request numbers afresh
-      expect(memberAliases({ consenting, notSharing }).names('Julia Pope')).to.equal('Member 1')
+      expect(memberAliases({ members }).names('Julia Pope')).to.equal('Member 1')
     })
 
     it('puts names back in what the model wrote, and records whose', () => {
-      const aliases = memberAliases({ consenting, notSharing })
+      const aliases = memberAliases({ members })
       aliases.plain(`${mention(6, 'Rose')} and Julia Pope`)
       expect(aliases.restore('Thank Member 1 and Member 2, not Member 3 or Member 12.')).to.equal('Thank Rose and Julia Pope, not Member 3 or Member 12.')
       expect(aliases.referencedIn(['Thank Member 2'])).to.deep.equal([{ id: '5', name: 'Julia Pope' }])
       // Stored text with the names put back goes to the model as aliases again, one-word names included
-      const next = memberAliases({ consenting, notSharing })
-      expect(next.forModel('Thank Rose and Julia Pope', [{ id: '6', name: 'Rose' }])).to.equal('Thank Member 1 and Member 2')
-      // Unless they have since agreed to share
-      expect(memberAliases({ consenting: new Set(['6']), notSharing: [] }).forModel('Thank Rose', [{ id: '6', name: 'Rose' }])).to.equal('Thank Rose')
+      const next = memberAliases({ members })
+      expect(next.forModel('Thank Rose and Julia Pope and Ned', [{ id: '6', name: 'Rose' }])).to.equal('Thank Member 1 and Member 2 and Ned')
     })
 
-    it('changes nothing when there is nobody to protect', () => {
+    it('names a person by an alias even when the group has no member list', () => {
       const aliases = memberAliases()
-      expect(aliases.plain(`Hi ${mention(5, 'Julia Pope')}`)).to.equal('Hi Julia Pope')
-      expect(aliases.person('5', 'Julia Pope')).to.equal('Julia Pope')
-      expect(aliases.restore('Member 1')).to.equal('Member 1')
+      expect(aliases.plain(`Hi ${mention(5, 'Julia Pope')}`)).to.equal('Hi Member 1')
+      expect(aliases.person('5', 'Julia Pope')).to.equal('Member 1')
+      expect(aliases.person(null, 'Nobody')).to.equal('')
+      expect(aliases.restore('Member 1 and Member 2')).to.equal('Julia Pope and Member 2')
     })
   })
 
