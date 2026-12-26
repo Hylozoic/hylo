@@ -4,6 +4,11 @@ import orm from 'store/models'
 import errorReporter from 'client/errorReporter'
 import SocketListener from './SocketListener'
 import { getSocket, setSocket } from 'client/websockets'
+import { refreshBadgeCounts } from 'util/badgeRefresh'
+
+jest.mock('util/badgeRefresh', () => ({
+  refreshBadgeCounts: jest.fn()
+}))
 
 jest.mock('client/errorReporter', () => ({
   __esModule: true,
@@ -129,4 +134,35 @@ it('reports only unexpected subscribe failures', () => {
     'Failed to connect SocketListener: Unauthorized (status 401)',
     { statusCode: 401, body: 'Unauthorized' }
   )
+})
+
+describe('on socket reconnect', () => {
+  let handlersByEvent
+
+  beforeEach(() => {
+    handlersByEvent = {}
+    setSocket({
+      post: jest.fn(),
+      on: jest.fn((event, handler) => { handlersByEvent[event] = handler }),
+      off: jest.fn()
+    })
+    refreshBadgeCounts.mockClear()
+  })
+
+  it('refetches the badge counts that pushes would have updated', () => {
+    render(<SocketListener />, {}, loggedIn())
+
+    handlersByEvent.reconnect()
+
+    expect(refreshBadgeCounts).toHaveBeenCalledTimes(1)
+    expect(getSocket().post).toHaveBeenCalledWith(expect.stringContaining('/noo/user/subscribe'), expect.any(Function))
+  })
+
+  it('does not refetch on the first connect', () => {
+    render(<SocketListener />, {}, loggedIn())
+
+    handlersByEvent.connect()
+
+    expect(refreshBadgeCounts).not.toHaveBeenCalled()
+  })
 })
