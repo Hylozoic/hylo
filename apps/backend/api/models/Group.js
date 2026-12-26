@@ -1,21 +1,25 @@
 /* global GroupToGroupJoinQuestion, Location, Slack, FundingRound */
 /* eslint-disable camelcase */
-import knexPostgis from 'knex-postgis'
 import { GraphQLError } from 'graphql'
-import { clone, defaults, difference, flatten, intersection, isEmpty, mapValues, merge, sortBy, pick, omit, omitBy, isNull, isUndefined, trim, xor } from 'lodash'
+import { clone, defaults, difference, escape, flatten, intersection, isEmpty, mapValues, merge, sortBy, pick, omit, omitBy, isUndefined, trim, xor } from 'lodash'
 import { v4 as uuidv4 } from 'uuid'
 import mbxGeocoder from '@mapbox/mapbox-sdk/services/geocoding'
 import fetch from 'node-fetch'
 import randomstring from 'randomstring'
 import wkx from 'wkx'
 import ical from 'ical-generator'
+import { withStandardConference } from './event/mixin'
 import { writeStringToS3 } from '../../lib/uploader/storage'
 import { safeFetch } from '../../lib/safeFetch'
 
 import mixpanel from '../../lib/mixpanel'
+import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
+import { track } from '../../lib/analytics/track'
 import { AnalyticsEvents, LocationHelpers, POST_TYPE_TO_TYPED_VIEW } from '@hylo/shared'
 import HasSettings from './mixins/HasSettings'
+import { lockProjectPostType, withoutNewProjectType } from './post/validatePostData'
 import findOrCreateThread from './post/findOrCreateThread'
+import { finishQueuedChatSpaceConversion } from './space/convertChatSpaceToDiscussion'
 import { groupFilter } from '../graphql/filters'
 import { inviteGroupToGroup } from '../graphql/mutations/group'
 import { findOrCreateLocation } from '../graphql/mutations/location'
@@ -32,17 +36,153 @@ export const GROUP_MEMBERSHIP_ATTR_UPDATE_WHITELIST = [
   'nav_order'
 ]
 
+// Notification prefs to copy from a parent membership onto an auto-added space membership.
+// addMembers replaces its default settings when callers pass settings, so these must be included.
+// Missing keys fall back to the same defaults a normal join would get.
+/**
+ * People who join a funding-round space during voting get their tokens here.
+ * The join button uses addMembers, which previously skipped the late-joiner grant.
+ */
+async function grantLateJoinerTokens (group, userIds, memberships, { transacting } = {}) {
+  const roundId = group.get('funding_round_id')
+  const joinedIds = new Set((userIds || []).map(id => String(id)))
+  if (!roundId || joinedIds.size === 0) return
+
+  const round = await FundingRound.where({ id: roundId })
+    .query(q => q.whereNull('deactivated_at'))
+    .fetch({ transacting })
+  if (!round) return
+
+  for (const membership of memberships) {
+    const memberId = String(membership.get('user_id'))
+    if (!joinedIds.has(memberId)) continue
+    await FundingRound.grantLateJoinerTokens(round, memberId, membership, { transacting })
+  }
+}
+
+function notificationSettingsFromMembership (membership) {
+  const settings = (membership && membership.get('settings')) || {}
+  return {
+    postNotifications: settings.postNotifications != null ? settings.postNotifications : 'all',
+    digestFrequency: settings.digestFrequency || 'daily',
+    sendEmail: settings.sendEmail !== false,
+    sendPushNotifications: settings.sendPushNotifications !== false
+  }
+}
+
 // For files in the public directory, reference them with the base URL
 const DEFAULT_BANNER = '/default-group-banner.svg'
 const DEFAULT_AVATAR = '/default-group-avatar.svg'
 
-// GroupInput.invitePolicy after convertGraphqlData
-function invitePolicyFromData (policy) {
-  return {
-    mode: policy.mode,
-    roleIds: policy.role_ids,
-    systemRoleNames: policy.system_role_names
+/** Properties stored on a group_joined event. Joins without a label are direct. */
+function joinEventProperties (source, extra, reactivated) {
+  const properties = { source: source || 'direct', ...(extra || {}) }
+  if (reactivated) properties.reactivated = true
+  for (const key of Object.keys(properties)) {
+    if (properties[key] == null) delete properties[key]
   }
+  return properties
+}
+
+/** Records new and returning members. A return uses the current time so it is not the same row as the original join. */
+function recordJoins (groupId, newMemberships, existingMemberships, reactivatedUserIds, source, extra) {
+  for (const membership of newMemberships) {
+    track({
+      type: EVENT_TYPES.GROUP_JOINED,
+      userId: membership.get('user_id'),
+      groupIds: [groupId],
+      object: { type: 'group_membership', id: membership.id },
+      occurredAt: membership.get('created_at') || new Date(),
+      properties: joinEventProperties(source, extra, false)
+    })
+  }
+  const reactivated = new Set(reactivatedUserIds.map(id => String(id)))
+  for (const membership of existingMemberships.models || existingMemberships) {
+    if (!reactivated.has(String(membership.get('user_id')))) continue
+    track({
+      type: EVENT_TYPES.GROUP_JOINED,
+      userId: membership.get('user_id'),
+      groupIds: [groupId],
+      object: { type: 'group_membership', id: membership.id },
+      occurredAt: new Date(),
+      properties: joinEventProperties(source, extra, true)
+    })
+  }
+}
+
+/** Records people leaving a group. */
+function recordLeaves (groupId, userIds) {
+  for (const userId of userIds) {
+    track({
+      type: EVENT_TYPES.GROUP_LEFT,
+      userId,
+      groupIds: [groupId],
+      object: { type: 'group', id: groupId },
+      occurredAt: new Date()
+    })
+  }
+}
+
+// GroupInput.invitePolicy is 'everyone' or 'stewards'
+function invitePolicyFromData (policy) {
+  if (policy && typeof policy === 'object') return policy.mode
+  return policy
+}
+
+/** Repeat the first position when a ring was exported unclosed. */
+function closeRing (ring) {
+  if (!Array.isArray(ring) || ring.length === 0) return ring
+  const first = ring[0]
+  const last = ring[ring.length - 1]
+  if (!Array.isArray(first) || !Array.isArray(last)) return ring
+  const closed = first.length === last.length && first.every((value, index) => value === last[index])
+  if (closed) return ring
+  return ring.concat([first])
+}
+
+/** Collect Polygon coordinate arrays from a GeoJSON geometry, Feature, or FeatureCollection. */
+function collectPolygons (node, polygons) {
+  if (!node || typeof node !== 'object') return
+  if (node.type === 'FeatureCollection') {
+    for (const feature of node.features || []) collectPolygons(feature, polygons)
+    return
+  }
+  if (node.type === 'Feature') {
+    collectPolygons(node.geometry, polygons)
+    return
+  }
+  if (node.type === 'GeometryCollection') {
+    for (const geometry of node.geometries || []) collectPolygons(geometry, polygons)
+    return
+  }
+  if (node.type === 'Polygon' && Array.isArray(node.coordinates)) {
+    polygons.push(node.coordinates.map(closeRing))
+    return
+  }
+  if (node.type === 'MultiPolygon' && Array.isArray(node.coordinates)) {
+    for (const polygon of node.coordinates) polygons.push(polygon.map(closeRing))
+  }
+}
+
+/** Turn pasted GeoJSON into one Polygon, or a MultiPolygon when it contains several. */
+function boundaryGeometry (geoJSON) {
+  let value = geoJSON
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch (e) {
+      throw new GraphQLError('Boundary must be valid GeoJSON')
+    }
+  }
+  const polygons = []
+  collectPolygons(value, polygons)
+  if (polygons.length === 0) {
+    throw new GraphQLError('Boundary must include a polygon')
+  }
+  if (polygons.length === 1) {
+    return { type: 'Polygon', coordinates: polygons[0] }
+  }
+  return { type: 'MultiPolygon', coordinates: polygons }
 }
 
 module.exports = bookshelf.Model.extend(merge({
@@ -581,6 +721,17 @@ module.exports = bookshelf.Model.extend(merge({
   // includes direct posts to this group + posts to child groups (group_relationships)
   // and child spaces (groups.parent_id) the user is an active member of
   viewPosts (userId) {
+    // Logged-out visitors (e.g. a public group page) have no memberships, so they
+    // only get this group's own public posts — the same as the public group.posts path
+    if (!userId) {
+      return Post.collection().query(q => {
+        q.join('users', 'posts.user_id', 'users.id')
+        q.where('users.active', true)
+        q.where('groups_posts.group_id', this.id)
+        q.where('posts.is_public', true)
+      })
+    }
+
     const treeOfGroupsForMember = this.allChildGroups().query(q => {
       q.select('groups.id')
       q.join('group_memberships', 'group_memberships.group_id', 'groups.id')
@@ -645,18 +796,12 @@ module.exports = bookshelf.Model.extend(merge({
   // if a group membership doesn't exist for a user id, create it.
   // make sure the group memberships have the passed-in role and settings
   // (merge on top of existing settings).
-  // joinSource (a GroupMembership.JoinSource), invitationId and invitedById are
-  // recorded in settings on new and reactivated memberships only.
+  // analyticsSource (a GroupMembership.JoinSource) and analyticsProperties are
+  // written onto the group_joined event for new and reactivated memberships only.
   async addMembers (usersOrIds, attrs = {}, { transacting } = {}) {
     const groupSettings = this.get('settings') || {}
     const defaultDigestFrequency = groupSettings.default_digest_frequency === 'weekly' ? 'weekly' : 'daily'
-    const { assignAdministrator, joinSource, invitationId, invitedById, ...membershipAttrs } = attrs
-    // Nulls on a reactivated membership clear the attribution left from its earlier join
-    const joinAttribution = {
-      joinSource: joinSource || null,
-      invitationId: invitationId || null,
-      invitedById: invitedById || null
-    }
+    const { assignAdministrator, analyticsSource, analyticsProperties, ...membershipAttrs } = attrs
 
     const updatedAttribs = Object.assign(
       {},
@@ -683,11 +828,7 @@ module.exports = bookshelf.Model.extend(merge({
     const reactivatedUserIds = existingMemberships.filter(m => !m.get('active')).map(m => String(m.get('user_id')))
     const existingUserIds = existingMemberships.pluck('user_id').map(id => String(id))
     const newUserIds = difference(userIds, existingUserIds)
-    const updatedMemberships = await this.updateMembers(difference(existingUserIds, reactivatedUserIds), updatedAttribs, { transacting })
-    if (reactivatedUserIds.length > 0) {
-      const reactivatedAttribs = { ...updatedAttribs, settings: { ...updatedAttribs.settings, ...joinAttribution } }
-      updatedMemberships.push(...await this.updateMembers(reactivatedUserIds, reactivatedAttribs, { transacting }))
-    }
+    const updatedMemberships = await this.updateMembers(existingUserIds, updatedAttribs, { transacting })
 
     const newMemberships = []
     const defaultTagIds = (await GroupTag.defaults(this.id, transacting)).models.map(t => t.get('tag_id'))
@@ -702,8 +843,7 @@ module.exports = bookshelf.Model.extend(merge({
             agreementsAcceptedAt: id === this.get('created_by_id') ? new Date() : null,
             joinQuestionsAnsweredAt: id === this.get('created_by_id') ? new Date() : null,
             showJoinForm: id !== this.get('created_by_id'),
-            ...updatedAttribs.settings,
-            ...omitBy(joinAttribution, isNull)
+            ...updatedAttribs.settings
           }
         }), { transacting })
       newMemberships.push(membership)
@@ -732,7 +872,12 @@ module.exports = bookshelf.Model.extend(merge({
       reactivatedUserIds
     })
 
-    return updatedMemberships.concat(newMemberships)
+    recordJoins(this.id, newMemberships, existingMemberships, reactivatedUserIds, analyticsSource, analyticsProperties)
+
+    const memberships = updatedMemberships.concat(newMemberships)
+    await grantLateJoinerTokens(this, newUserIds.concat(reactivatedUserIds), memberships, { transacting })
+
+    return memberships
   },
 
   // TODO: remove this, we are not using it right now
@@ -792,8 +937,6 @@ module.exports = bookshelf.Model.extend(merge({
       await Promise.map(userIds, userId =>
         GroupMembership.revokeAllGroupRoles(userId, roleScopeId, { transacting })
       )
-      // Someone who has left no longer vouches for the people they invited as a member
-      await Invitation.expirePendingLimited({ groupId: this.id, invitedByIds: userIds }, { transacting })
       const agreementsQuery = bookshelf.knex('users_groups_agreements')
         .whereIn('user_id', userIds)
         .where('group_id', this.id)
@@ -813,6 +956,7 @@ module.exports = bookshelf.Model.extend(merge({
       })
     }
 
+    recordLeaves(this.id, userIds)
     return this.save({ num_members: Math.max(0, (this.get('num_members') || 0) - usersOrIds.length) }, { transacting })
   },
 
@@ -830,6 +974,17 @@ module.exports = bookshelf.Model.extend(merge({
       this.get('funding_round_id') && { table: 'funding_rounds', column: 'num_participants', id: this.get('funding_round_id'), setting: 'tokensRemaining' }
     ].filter(Boolean)
     if (participation.length === 0) return
+
+    // Lock the leavers' memberships before touching their votes, the same order allocations lock in,
+    // so an allocation in flight finishes first and a later one finds the membership inactive
+    const lockQuery = bookshelf.knex('group_memberships')
+      .where({ group_id: this.id, active: true })
+      .whereIn('user_id', userIds)
+      .orderBy('id')
+      .forUpdate()
+      .select('id')
+    if (transacting) lockQuery.transacting(transacting)
+    await lockQuery
 
     const memberships = await GroupMembership.forIds(userIds, this.id, { multiple: true }).fetch({ transacting })
     if (memberships.length === 0) return
@@ -853,10 +1008,11 @@ module.exports = bookshelf.Model.extend(merge({
       }
     }
 
-    await Promise.map(memberships.models, async membership => {
-      participation.forEach(({ setting }) => membership.removeSetting(setting))
-      await membership.save({ settings: membership.get('settings') }, { patch: true, transacting })
-    })
+    const settingsQuery = bookshelf.knex('group_memberships')
+      .whereIn('id', memberships.pluck('id'))
+      .update({ settings: bookshelf.knex.raw(`settings${participation.map(() => ' - ?::text').join('')}`, participation.map(({ setting }) => setting)) })
+    if (transacting) settingsQuery.transacting(transacting)
+    await settingsQuery
 
     await Promise.map(participation, async ({ table, column, id }) => {
       const query = bookshelf.knex(table)
@@ -941,11 +1097,17 @@ module.exports = bookshelf.Model.extend(merge({
 
     const attributes = mapValues(pick(changes, whitelist), (v, k) => trimAttrs.includes(k) ? trim(v) : v)
     const saneAttrs = clone(attributes)
+    // Project can stay on, or be turned off, but a group that does not already accept it cannot add it
+    if (Object.prototype.hasOwnProperty.call(saneAttrs, 'accepted_post_types')) {
+      saneAttrs.accepted_post_types = lockProjectPostType(this.get('accepted_post_types'), saneAttrs.accepted_post_types)
+    }
     const wasAutoAdd = this.get('type') === 'space' && !!this.getSetting('auto_add_members')
     const hadMurmurationsProfile = this.hasMurmurationsProfile()
 
     if (attributes.settings) {
-      saneAttrs.settings = merge({}, this.get('settings'), attributes.settings)
+      // The commons request is only changed through requestPublicListing / reviewPublicListingRequest
+      const { public_listing_request: _ignored, ...settingsChanges } = attributes.settings
+      saneAttrs.settings = merge({}, this.get('settings'), settingsChanges)
     }
 
     // If location_id is explicitly set to something empty then set it to null
@@ -954,8 +1116,7 @@ module.exports = bookshelf.Model.extend(merge({
 
     // Make sure geometry column goes into the database correctly, converting from GeoJSON
     if (!isEmpty(attributes.geo_shape)) {
-      const st = knexPostgis(bookshelf.knex)
-      saneAttrs.geo_shape = st.geomFromGeoJSON(attributes.geo_shape)
+      saneAttrs.geo_shape = Group.geoShapeFromGeoJSON(attributes.geo_shape)
     } else if (Object.prototype.hasOwnProperty.call(saneAttrs, 'geo_shape')) {
       // if geo_shape is explicitly set to an empty value then unset it
       saneAttrs.geo_shape = null
@@ -1189,13 +1350,10 @@ module.exports = bookshelf.Model.extend(merge({
             bio: m.get('bio'),
             contactEmail: m.get('contact_email'),
             contactPhone: m.get('contact_phone'),
-            facebookUrl: m.get('facebook_url'),
-            linkedinUrl: m.get('linkedin_url'),
             location: m.get('location'),
             name: m.get('name'),
             profileUrl: Frontend.Route.profile(m, group),
             tagline: m.get('tagline'),
-            twitterName: m.get('twitter_name'),
             url: m.get('url'),
             // Whether this user was previously in the group and is being reactivated
             reactivated: reactivatedUserIds.includes(m.id),
@@ -1238,7 +1396,8 @@ module.exports = bookshelf.Model.extend(merge({
    * Add parent-group members to a space with autoAddMembers. Skips people who
    * already belong and people who left the space (leftSpace). Inactive memberships
    * from leaving the parent group are reactivated. When userIds is omitted, all
-   * current parent members are considered.
+   * current parent members are considered. Each new space membership gets the
+   * same notification settings as that person's parent-group membership.
    */
   async addEligibleMembersToSpace ({ spaceId, userIds } = {}) {
     const space = await Group.find(spaceId)
@@ -1271,15 +1430,33 @@ module.exports = bookshelf.Model.extend(merge({
     const toAdd = candidateIds.filter(id => !skipIds.has(String(id)))
     if (toAdd.length === 0) return
 
-    await space.addMembers(toAdd, {
-      lastReadAt: new Date(),
-      joinSource: GroupMembership.JoinSource.AUTO_ADD,
-      settings: {
-        showJoinForm: false,
-        agreementsAcceptedAt: new Date(),
-        joinQuestionsAnsweredAt: new Date()
-      }
-    })
+    const parentMemberships = await GroupMembership.forIds(toAdd, parentId, { multiple: true }).fetch()
+    const notificationSettingsByUserId = {}
+    for (const membership of parentMemberships.models) {
+      notificationSettingsByUserId[String(membership.get('user_id'))] = notificationSettingsFromMembership(membership)
+    }
+
+    const usersBySettings = {}
+    for (const userId of toAdd) {
+      const notificationSettings = notificationSettingsByUserId[String(userId)] || notificationSettingsFromMembership(null)
+      const key = JSON.stringify(notificationSettings)
+      if (!usersBySettings[key]) usersBySettings[key] = { notificationSettings, userIds: [] }
+      usersBySettings[key].userIds.push(userId)
+    }
+
+    const joinedAt = new Date()
+    for (const { notificationSettings, userIds: ids } of Object.values(usersBySettings)) {
+      await space.addMembers(ids, {
+        lastReadAt: joinedAt,
+        analyticsSource: GroupMembership.JoinSource.AUTO_ADD,
+        settings: {
+          showJoinForm: false,
+          agreementsAcceptedAt: joinedAt,
+          joinQuestionsAnsweredAt: joinedAt,
+          ...notificationSettings
+        }
+      })
+    }
 
     await Group.ensureSpaceViewUsers(spaceId, toAdd)
   },
@@ -1314,7 +1491,7 @@ module.exports = bookshelf.Model.extend(merge({
 
     // Write the combined calendar file to S3
     await writeStringToS3(
-      cal.toString(),
+      withStandardConference(cal.toString()),
       group.getEventCalendarPath(), {
         ContentType: 'text/calendar'
       }
@@ -1338,6 +1515,12 @@ module.exports = bookshelf.Model.extend(merge({
     }))
 
     Activity.saveForReasons(activities)
+  },
+
+  /** Convert GeoJSON (geometry, Feature, or FeatureCollection) into a value for the geo_shape column. */
+  geoShapeFromGeoJSON (geoJSON) {
+    // geomFromGeoJSON runs geojsonhint, which rejects clockwise rings. GIS town boundaries are usually clockwise.
+    return bookshelf.knex.raw('ST_GeomFromGeoJSON(?)', [JSON.stringify(boundaryGeometry(geoJSON))])
   },
 
   async create (userId, data) {
@@ -1364,6 +1547,16 @@ module.exports = bookshelf.Model.extend(merge({
       }
     )
 
+    // Convert the GeoJSON boundary into the geometry column's format
+    if (!isEmpty(data.geo_shape)) {
+      attrs.geo_shape = Group.geoShapeFromGeoJSON(data.geo_shape)
+    }
+
+    // New groups do not get the project post type, even if the client sends it
+    if (attrs.accepted_post_types != null) {
+      attrs.accepted_post_types = withoutNewProjectType(attrs.accepted_post_types)
+    }
+
     // XXX: for now groups by default cannot post to public on production
     attrs.allow_in_public = process.env.NODE_ENV === 'development'
 
@@ -1378,7 +1571,7 @@ module.exports = bookshelf.Model.extend(merge({
     const homeRoute = defaultSettings.homeView === 'CHAT' ? '/chat/general' : defaultSettings.homeView === 'MAP' ? '/map' : '/all'
 
     // eslint-disable-next-line camelcase
-    const access_code = attrs.access_code || await Group.getNewAccessCode()
+    const access_code = attrs.access_code || await GroupInviteLink.generateCode()
     const group = new Group(merge(attrs, {
       access_code,
       created_at: new Date(),
@@ -1392,6 +1585,12 @@ module.exports = bookshelf.Model.extend(merge({
       await group.save(null, { transacting: trx })
 
       await GroupRole.setupSystemRoles(group.id, { transacting: trx })
+      await GroupInviteLink.createForGroup(group.id, {
+        userId,
+        accessCode: group.get('access_code'),
+        grantAccess: true,
+        system: true
+      }, { transacting: trx })
 
       if (data.invite_policy) {
         await GroupRole.setInvitePolicy(group.id, invitePolicyFromData(data.invite_policy), { transacting: trx })
@@ -1416,7 +1615,7 @@ module.exports = bookshelf.Model.extend(merge({
       await Group.setupSpaceViews(group.id, attrs.accepted_post_types, data.view_types, { transacting: trx })
 
       // Set lastReadAt when creating a new group to mark creator as having viewed the group already
-      await group.addMembers([userId], { assignAdministrator: true, lastReadAt: new Date(), joinSource: GroupMembership.JoinSource.CREATOR }, { transacting: trx })
+      await group.addMembers([userId], { assignAdministrator: true, lastReadAt: new Date(), analyticsSource: GroupMembership.JoinSource.CREATOR }, { transacting: trx })
 
       // Have to add/request add to parent group after admin has been added to the group
       if (data.parent_ids) {
@@ -1444,11 +1643,22 @@ module.exports = bookshelf.Model.extend(merge({
       }
     })
 
+    track({
+      type: EVENT_TYPES.GROUP_CREATED,
+      userId,
+      groupIds: [group.id],
+      object: { type: 'group', id: group.id },
+      occurredAt: group.get('created_at') || new Date()
+    })
+
     if (data.location && !data.location_id) {
       await Queue.classMethod('Group', 'geocodeLocation', { groupId: group.id })
     }
 
-    await Queue.classMethod('Group', 'notifyAboutCreate', { groupId: group.id })
+    // Internal alert to NEW_GROUP_EMAIL. Spaces are not new top-level groups.
+    if (group.get('type') !== 'space') {
+      await Queue.classMethod('Group', 'notifyAboutCreate', { groupId: group.id })
+    }
 
     // Send email to creator
     await Queue.classMethod('Group', 'sendGroupCreatedEmail', { groupId: group.id })
@@ -1694,10 +1904,11 @@ module.exports = bookshelf.Model.extend(merge({
     if (group) {
       const stewards = await group.stewards().fetch()
       if (stewards.length > 0) {
-        // HACK: add user_connection row so that the people can see each other even though they are not in the same group
-        stewards.forEach(async (m) => {
-          await UserConnection.create(fromUserId, m.id, UserConnection.Type.MESSAGE)
-        })
+        // HACK: add user_connection rows so that the people can see and message each other even though
+        // they are not in the same group. Wait for them: findOrCreateThread checks for them.
+        await Promise.all(stewards
+          .filter(m => String(m.id) !== String(fromUserId))
+          .map(m => UserConnection.createOrUpdate(fromUserId, m.id, UserConnection.Type.MESSAGE)))
         const thread = await findOrCreateThread(fromUserId, stewards.map(m => m.id))
         return thread.id
       }
@@ -1708,6 +1919,7 @@ module.exports = bookshelf.Model.extend(merge({
   notifyAboutCreate: function (opts) {
     return Group.find(opts.groupId, { withRelated: ['creator'] })
       .then(g => {
+        if (!g || g.get('type') === 'space') return
         const creator = g.relations.creator
         const recipient = process.env.NEW_GROUP_EMAIL
         const L = getLocaleStrings(creator.getLocale())
@@ -1731,6 +1943,108 @@ module.exports = bookshelf.Model.extend(merge({
           }
         })
       })
+  },
+
+  // Tells the Hylo team (NEW_GROUP_EMAIL) that a group wants to be added to the commons.
+  // Runs as its own job, separate from messageAdminsAboutPublicListingRequest, so a
+  // retry after a failed send can't repeat the admins' in-app message.
+  notifyAboutPublicListingRequest: async function ({ groupId }) {
+    const recipient = process.env.NEW_GROUP_EMAIL
+    if (!recipient) {
+      sails.log.warn(`Group.notifyAboutPublicListingRequest: NEW_GROUP_EMAIL is not set, no email sent for group ${groupId}`)
+      return false
+    }
+    const { group, request } = await Group.findPublicListingRequest(groupId, 'notifyAboutPublicListingRequest')
+    if (!request) return false
+    const requester = await User.find(request.requested_by_id)
+    const sent = await Email.sendRawEmail({
+      email: recipient,
+      data: {
+        subject: `Commons request: ${group.get('name')}`,
+        body: [
+          `Group: ${escape(group.get('name'))}`,
+          `URL: ${Frontend.Route.group(group)}`,
+          requester && `Requested by: ${escape(requester.get('name'))} (${escape(requester.get('email'))})`,
+          request.message && `Message: ${escape(request.message)}`,
+          '',
+          `Review requests: ${Frontend.Route.managementCommonsRequests()}`
+        ].filter(line => typeof line === 'string').join('<br/>\n')
+      },
+      extraOptions: {
+        sender: {
+          name: 'Hylobot',
+          address: 'dev+bot@hylo.com'
+        }
+      }
+    })
+    // sendRawEmail swallows SendWithUs errors; throw so the job is retried and reported
+    if (!sent) throw new Error(`Group.notifyAboutPublicListingRequest: email for group ${groupId} failed to send`)
+    return sent
+  },
+
+  // Sends every Hylo admin (HYLO_ADMINS) one Axolotl direct message about a new commons
+  // request, in a single thread like flagged-content alerts (flaggedItem/notifyUtils)
+  messageAdminsAboutPublicListingRequest: async function ({ groupId }) {
+    const adminIds = (process.env.HYLO_ADMINS || '').split(',').map(id => Number(id.trim())).filter(id => id > 0)
+    if (adminIds.length === 0) {
+      sails.log.warn(`Group.messageAdminsAboutPublicListingRequest: HYLO_ADMINS is not set, no message sent for group ${groupId}`)
+      return false
+    }
+    const { group, request } = await Group.findPublicListingRequest(groupId, 'messageAdminsAboutPublicListingRequest')
+    if (!request) return false
+    const requester = await User.find(request.requested_by_id)
+    const text = [
+      `${escape(requester ? requester.get('name') : 'Someone')} asked to add ${escape(group.get('name'))} to the commons.`,
+      request.message && `Message: ${escape(request.message)}`,
+      `Review requests: ${Frontend.Route.managementCommonsRequests()}`
+    ].filter(Boolean).join('\n')
+    return MessagingService.sendMessageFromAxolotl(adminIds, text)
+  },
+
+  // Loads a group's commons request for a notification job, warning when it's gone
+  findPublicListingRequest: async function (groupId, jobName) {
+    const group = await Group.find(groupId)
+    const request = group && group.getSetting('public_listing_request')
+    if (!request) {
+      sails.log.warn(`Group.${jobName}: no commons request found for group ${groupId}`)
+    }
+    return { group, request }
+  },
+
+  // Emails the steward who asked to join the commons whether they were approved or denied
+  sendPublicListingDecision: async function ({ groupId }) {
+    const { group, request } = await Group.findPublicListingRequest(groupId, 'sendPublicListingDecision')
+    if (!request) return false
+    if (!['approved', 'denied'].includes(request.status)) {
+      sails.log.warn(`Group.sendPublicListingDecision: commons request for group ${groupId} is ${request.status}, not reviewed`)
+      return false
+    }
+    const requester = await User.find(request.requested_by_id)
+    if (!requester || !requester.get('email')) {
+      sails.log.warn(`Group.sendPublicListingDecision: requester ${request.requested_by_id} for group ${groupId} has no email`)
+      return false
+    }
+    const L = getLocaleStrings(requester.getLocale())
+    const approved = request.status === 'approved'
+    const groupName = escape(group.get('name'))
+    const body = [
+      approved ? L.publicListingApprovedBody(groupName) : L.publicListingDeniedBody(groupName),
+      request.review_message && `<br/>\n${L.publicListingReviewerNote()}<br/>\n${escape(request.review_message)}`,
+      `<br/>\n${Frontend.Route.groupSettings(group)}/privacy`
+    ].filter(Boolean).join('<br/>\n')
+    const sent = await Email.sendRawEmail({
+      email: requester.get('email'),
+      data: {
+        subject: approved ? L.publicListingApprovedSubject(group.get('name')) : L.publicListingDeniedSubject(group.get('name')),
+        body
+      },
+      extraOptions: {
+        sender: { name: L.theTeamAtHylo }
+      }
+    })
+    // sendRawEmail swallows SendWithUs errors; throw so the job is retried and reported
+    if (!sent) throw new Error(`Group.sendPublicListingDecision: email for group ${groupId} failed to send`)
+    return sent
   },
 
   sendGroupCreatedEmail: function (opts) {
@@ -1825,6 +2139,51 @@ module.exports = bookshelf.Model.extend(merge({
   },
 
   /**
+   * Ids of the groups in the Commons: the one definition used for making a post
+   * public (setupPostAttrs), the Commons listing and search. A group is in the
+   * Commons when allow_in_public is set, and a group's presence in the Commons is
+   * transitive to its spaces: a space is in the Commons when its parent group is.
+   * The web uses the same rule (isInCommons in @hylo/shared).
+   */
+  selectIdsInCommons () {
+    const commonsIds = bookshelf.knex('groups').select('id').where({ active: true, allow_in_public: true })
+    return bookshelf.knex('groups').select('groups.id').where('groups.active', true).where(q => {
+      q.whereIn('groups.id', commonsIds)
+        .orWhere(q2 => q2.where('groups.type', 'space').whereIn('groups.parent_id', commonsIds))
+    })
+  },
+
+  /**
+   * Ids of hidden groups and spaces, and of spaces whose parent group is hidden.
+   * A post in any of them can't be made public (setupPostAttrs) and isn't listed
+   * in the Commons.
+   */
+  selectHiddenIds () {
+    const hiddenIds = bookshelf.knex('groups').select('id').where('visibility', Group.Visibility.HIDDEN)
+    return bookshelf.knex('groups').select('groups.id').where(q => {
+      q.whereIn('groups.id', hiddenIds)
+        .orWhere(q2 => q2.where('groups.type', 'space').whereIn('groups.parent_id', hiddenIds))
+    })
+  },
+
+  /**
+   * Ids of the posts listed in the Commons: public posts in at least one group in
+   * the Commons. A post made public anywhere else can be opened by anyone with its
+   * link, but isn't listed in the Commons. A post in a hidden group or space is
+   * never listed, even one made public before that rule existed.
+   */
+  selectPublicPostIdsInCommons () {
+    return bookshelf.knex('groups_posts')
+      .select('groups_posts.post_id')
+      .join('posts', 'posts.id', 'groups_posts.post_id')
+      .where('posts.is_public', true)
+      .whereIn('groups_posts.group_id', Group.selectIdsInCommons())
+      .whereNotIn('groups_posts.post_id', bookshelf.knex('groups_posts')
+        .select('post_id')
+        .whereIn('group_id', Group.selectHiddenIds()))
+  },
+
+  /**
    * Restrict a groups query to non-space rows. Matches digest recipient
    * filtering: type is null or anything other than 'space'. Do not filter on
    * parent_id — list UIs that fetch by id (featured, menu preload) and any
@@ -1843,17 +2202,16 @@ module.exports = bookshelf.Model.extend(merge({
    */
   selectIdsByResponsibilities (userOrId, responsibilities) {
     const useTitles = responsibilities.some(r => typeof r === 'string' && Number.isNaN(Number(r)))
-    const throughGroupRole = MemberGroupRole.collection().query(q => {
-      q.select('group_memberships_group_roles.group_id')
-      whereId(q, userOrId, 'group_memberships_group_roles.user_id')
-      q.join('group_roles_responsibilities', 'group_roles_responsibilities.group_role_id', 'group_memberships_group_roles.group_role_id')
-      if (useTitles) {
-        q.join('responsibilities', 'responsibilities.id', 'group_roles_responsibilities.responsibility_id')
-        q.whereIn('responsibilities.title', responsibilities)
-      } else {
-        q.whereIn('group_roles_responsibilities.responsibility_id', responsibilities)
-      }
-    })
+    const throughGroupRole = bookshelf.knex('group_member_effective_roles as mgr')
+      .select('mgr.group_id')
+    whereId(throughGroupRole, userOrId, 'mgr.user_id')
+    throughGroupRole.join('group_roles_responsibilities', 'group_roles_responsibilities.group_role_id', 'mgr.group_role_id')
+    if (useTitles) {
+      throughGroupRole.join('responsibilities', 'responsibilities.id', 'group_roles_responsibilities.responsibility_id')
+      throughGroupRole.whereIn('responsibilities.title', responsibilities)
+    } else {
+      throughGroupRole.whereIn('group_roles_responsibilities.responsibility_id', responsibilities)
+    }
 
     return GroupMembership.forIds(userOrId, null, {
       query: q => {
@@ -1862,8 +2220,8 @@ module.exports = bookshelf.Model.extend(merge({
         q.where('groups.active', true)
         // Direct role on this group, or (for spaces) role on parent_id
         q.where(function () {
-          this.whereIn('groups.id', throughGroupRole.query())
-            .orWhereIn('groups.parent_id', throughGroupRole.query())
+          this.whereIn('groups.id', throughGroupRole)
+            .orWhereIn('groups.parent_id', throughGroupRole.clone())
         })
       },
       multiple: true
@@ -1912,6 +2270,16 @@ module.exports = bookshelf.Model.extend(merge({
 
   isSlugValid: function (slug) {
     const regex = /^[0-9a-z-]{2,40}$/
+    return regex.test(slug)
+  },
+
+  /**
+   * Shape check for a slug as stored in groups.slug. Space slugs are stored as
+   * `{parentSlug}-{localSlug}`, two valid slugs joined by a dash, so they can be
+   * up to 81 characters long.
+   */
+  isStoredSlugValid: function (slug) {
+    const regex = /^[0-9a-z-]{2,81}$/
     return regex.test(slug)
   },
 
@@ -1971,5 +2339,13 @@ module.exports = bookshelf.Model.extend(merge({
         sails.log.error('broadcastOpenJoinRequestCount failed', err)
       }
     }
+  },
+
+  /**
+   * Background job: copy a large chat room's messages onto its discussion post.
+   * @param {object} data
+   */
+  convertChatSpaceMessages (data) {
+    return finishQueuedChatSpaceConversion(data)
   }
 })

@@ -1,8 +1,12 @@
 import { GraphQLError } from 'graphql'
 import { isEmpty, mapKeys, pick, snakeCase, size, trim } from 'lodash'
 import { v4 as uuidv4 } from 'uuid'
+import { SKILL_MAX_LENGTH } from '@hylo/shared'
 import convertGraphqlData from './convertGraphqlData'
+import { startEmailChange, validateEmailChange } from './emailChange'
 import { pushToSockets, userRoom } from '../../services/Websockets'
+import { groupIdsForPost, track, trackReaction } from '../../../lib/analytics/track'
+import { EVENT_TYPES } from '../../../lib/analytics/trackActivity'
 
 export {
   createAffiliation,
@@ -18,6 +22,12 @@ export {
   refundContentAccess,
   recordStripePurchase
 } from './contentAccess'
+export {
+  createUserProfileLink,
+  updateUserProfileLink,
+  deleteUserProfileLink,
+  reorderUserProfileLinks
+} from './userProfileLink'
 export {
   createComment,
   createMessage,
@@ -48,7 +58,8 @@ export {
   deleteSpace,
   joinSpace,
   convertSpaceToChildGroup,
-  convertGroupToSpace
+  convertGroupToSpace,
+  convertChatSpaceToDiscussion
 } from './spaces'
 export {
   respondToEvent,
@@ -66,7 +77,9 @@ export {
   deleteGroupTopic,
   inviteGroupToGroup,
   joinGroup,
-  regenerateAccessCode,
+  createGroupInviteLink,
+  updateGroupInviteLink,
+  deleteGroupInviteLink,
   rejectGroupRelationshipInvite,
   removeMember,
   updateGroup,
@@ -88,7 +101,7 @@ export {
 export {
   findOrCreateLocation
 } from './location'
-export { updateAllMemberships, updateMembership } from './membership'
+export { rejoinGroup, updateAllMemberships, updateMembership } from './membership'
 export { registerDevice } from './mobile'
 export {
   completePost,
@@ -116,6 +129,16 @@ export {
   clearModerationAction,
   recordClickthrough
 } from './moderation_actions'
+export {
+  assignTask,
+  createTaskStatus,
+  deleteTaskStatus,
+  moveTask,
+  unassignTask,
+  undoTaskDone,
+  updateTaskStatus
+} from './task'
+export { convertProjectToSpace } from './projectSpace'
 export {
   addPeopleToProjectRole,
   createProject,
@@ -160,6 +183,7 @@ export {
   leaveFundingRound,
   updateFundingRound
 } from './fundingRound'
+export { metricPeople, recordEvents, retentionExplore } from './analytics'
 export {
   blockUser,
   deactivateUser,
@@ -175,6 +199,10 @@ export {
   updateStripeAccount,
   verifyEmail
 } from './user'
+export {
+  cancelEmailChange,
+  verifyEmailChange
+} from './emailChange'
 export {
   createZapierTrigger,
   deleteZapierTrigger
@@ -203,12 +231,25 @@ export {
   deleteSiteBanner,
   dismissSiteBanner
 } from './siteBanners'
+export {
+  requestPublicListing,
+  reviewPublicListingRequest,
+  publicListingRequests
+} from './publicListingRequest'
 export { default as findOrCreateThread } from '../../models/post/findOrCreateThread'
 export { muteMessageThread, unmuteMessageThread } from './messageThread'
 
-export async function updateMe (sessionId, userId, changes) {
+export async function updateMe (sessionId, userId, changes, { ip } = {}) {
   const user = await User.find(userId)
   const convertedChanges = convertGraphqlData(changes)
+
+  // A new email address only replaces the current one once it has been verified (see ./emailChange).
+  // Check it before saving anything else, so an invalid or duplicate email still fails the whole update.
+  let newEmail
+  if (convertedChanges.email !== undefined) {
+    newEmail = await validateEmailChange(user, convertedChanges.email, { ip })
+    delete convertedChanges.email
+  }
 
   // Generate calendar token if RSVP calendar subscription is enabled and token doesn't exist
   if (convertedChanges.settings?.rsvp_calendar_sub) {
@@ -220,7 +261,9 @@ export async function updateMe (sessionId, userId, changes) {
     Queue.classMethod('User', 'createRsvpCalendarSubscription', { userId: user.id })
   }
 
-  return user.validateAndSave(sessionId, convertedChanges)
+  const savedUser = await user.validateAndSave(sessionId, convertedChanges)
+  if (newEmail) await startEmailChange(savedUser, newEmail, { ip })
+  return savedUser
 }
 
 export async function allowGroupInvites (userId, groupId, data) {
@@ -240,7 +283,7 @@ export async function leaveGroup (userId, groupId) {
 }
 
 export async function findOrCreateLinkPreviewByUrl ({ url }) {
-  const hyloAttrs = await LinkPreview.attrsForPublicHyloPost(url)
+  const hyloAttrs = await LinkPreview.attrsForHyloUrl(url)
   if (hyloAttrs) {
     let preview = await LinkPreview.find(url)
     if (!preview) {
@@ -339,8 +382,8 @@ async function createSkill (name) {
   name = trim(name)
   if (isEmpty(name)) {
     throw new GraphQLError('Skill cannot be blank')
-  } else if (size(name) > 39) {
-    throw new GraphQLError('Skill must be less than 40 characters')
+  } else if (size(name) > SKILL_MAX_LENGTH) {
+    throw new GraphQLError(`Skill must be ${SKILL_MAX_LENGTH} characters or fewer`)
   }
   let skill
   try {
@@ -503,6 +546,28 @@ async function pushCommentReactionUpdate (comment, userId) {
     pushToSockets(userRoom(participantId), 'messageUpdated', response))
 }
 
+/** Looks up the reaction row just saved and writes it to the activity log. */
+function recordReaction (userId, entity, entityType) {
+  const write = async () => {
+    const reaction = await bookshelf.knex('reactions')
+      .where({ user_id: userId, entity_id: entity.id, entity_type: entityType })
+      .orderBy('id', 'desc')
+      .first()
+    if (!reaction) return
+    const post = entityType === 'comment' ? await Post.find(entity.get('post_id')) : entity
+    const groupIds = post ? await groupIdsForPost(post.id) : []
+    trackReaction({
+      userId,
+      reaction,
+      post,
+      groupIds,
+      targetUserId: entity.get('user_id'),
+      commentId: entityType === 'comment' ? entity.id : null
+    })
+  }
+  write().catch(() => {})
+}
+
 export function reactOn (userId, entityId, data, context) {
   const lookUp = {
     post: Post,
@@ -515,6 +580,7 @@ export function reactOn (userId, entityId, data, context) {
   return lookUp[entityType].find(entityId)
     .then(async entity => {
       const result = await entity.addReaction(userId, data.emojiFull)
+      if (result) recordReaction(userId, entity, entityType)
 
       // Note subscriptions for reactions on posts are handled by the postUpdates subscription
 
@@ -553,7 +619,23 @@ export function deleteReaction (userId, entityId, data, context) {
   }
   return lookUp[entityType].find(entityId)
     .then(async entity => {
+      const reaction = await bookshelf.knex('reactions')
+        .where({ user_id: userId, entity_id: entity.id, entity_type: entityType })
+        .first()
       const result = await entity.deleteReaction(userId, data.emojiFull)
+      if (reaction) {
+        const post = entityType === 'comment' ? await Post.find(entity.get('post_id')) : entity
+        const groupIds = post ? await groupIdsForPost(post.id) : []
+        track({
+          type: EVENT_TYPES.REACTION_REMOVED,
+          userId,
+          groupIds: post && post.get('type') === 'thread' ? [] : groupIds,
+          object: { type: 'reaction', id: reaction.id },
+          postId: post ? post.id : null,
+          postType: post ? post.get('type') : null,
+          properties: entityType === 'comment' ? { commentId: entity.id } : null
+        })
+      }
 
       // Note subscriptions for reactions on posts are handled by the postUpdates subscription
 

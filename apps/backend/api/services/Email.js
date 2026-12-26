@@ -5,11 +5,35 @@ import { senderNameViaHylo } from '../../lib/email/senderNameViaHylo'
 import sentry from '../../lib/sentry'
 
 const api = require('sendwithus')(process.env.SENDWITHUS_KEY)
+const { isDemoAddress } = require('../../lib/demo/addresses')
+
+// Sent to the current address when someone asks to change the account email. Data: name, masked_new_email, account_settings_url
+// Source: scripts/i18n/i18n-templates/Email_Change_Requested_i18n/ (translations in scripts/i18n/sendwithus-locales/*.po)
+const EMAIL_CHANGE_REQUESTED_TEMPLATE = 'tem_gfCWyJRpp6Q996d6ykVgJKCW'
+
+// Task notifications: assigned, status changed, due soon. Data: email_settings_url, group_name, message,
+// subject, task_title, task_url. Created in SendWithUs from scripts/i18n/i18n-templates/Task_Notification_i18n/
+// (translations in scripts/i18n/sendwithus-locales/*.po).
+const TASK_NOTIFICATION_TEMPLATE = 'tem_kbQqxKxXh6pJwCFTMjHfym46'
+
+/**
+ * Never send from unit tests or the isolated E2E backend (DISABLE_EMAIL_SENDING=1), whatever key the local
+ * .env holds: sendwithus delivers mail sent with a test key to the account owner (#1722).
+ * Checked on every send rather than at load time, so module load order can't bypass it.
+ */
+const emailSendingDisabled = () =>
+  process.env.NODE_ENV === 'test' || process.env.DISABLE_EMAIL_SENDING === '1'
 
 // Resolves false on failure rather than rejecting: callers treat `false` as "not sent".
 // Failures are reported without the recipient address or email data.
-const sendEmail = opts =>
-  new Promise((resolve, reject) =>
+const sendEmail = opts => {
+  if (emailSendingDisabled()) {
+    if (process.env.NODE_ENV !== 'test') {
+      console.log(`Email sending disabled; not sending ${opts.email_id} to ${opts.recipient && opts.recipient.address}`)
+    }
+    return Promise.resolve(false)
+  }
+  return new Promise((resolve, reject) =>
     api.send(opts, (err, resp) => err ? reject(err) : resolve(resp)))
     .then((resp) => {
       return resp || true
@@ -25,6 +49,7 @@ const sendEmail = opts =>
       })
       return false
     })
+}
 
 const sender = {
   address: process.env.EMAIL_SENDER,
@@ -51,6 +76,7 @@ const transactionalOptions = {
 }
 
 const simpleEmailSender = baseOptions => (address, templateId, data, extraOptions, locale = 'en-US') => {
+  if (isDemoAddress(address)) return Promise.resolve(false)
   const emailOpts = merge({}, baseOptions, {
     email_id: templateId,
     recipient: { address },
@@ -68,6 +94,7 @@ const sendSimpleEmail = simpleEmailSender(bulkOptions)
 const sendTransactionalSimpleEmail = simpleEmailSender(transactionalOptions)
 
 const emailWithOptionsSender = baseOptions => curry((templateId, opts) => {
+  if (isDemoAddress(opts && opts.email)) return Promise.resolve(false)
   const emailOpts = merge({}, baseOptions, {
     email_id: templateId,
     recipient: { address: opts.email },
@@ -100,11 +127,16 @@ module.exports = {
   sendEmailVerification: opts =>
     sendTransactionalSimpleEmail(opts.email, 'tem_h99yGHv9MXTpMrPSDVTjQFyB', opts.templateData, {}, normalizeLocaleToFull(opts.locale)),
 
+  sendEmailChangeRequested: opts =>
+    sendTransactionalSimpleEmail(opts.email, EMAIL_CHANGE_REQUESTED_TEMPLATE, opts.templateData, {}, normalizeLocaleToFull(opts.locale)),
+
   sendFinishRegistration: opts =>
     sendTransactionalSimpleEmail(opts.email, 'tem_fqGSrDrSK6WpjTBFXSfY79k4', opts.templateData, {}, normalizeLocaleToFull(opts.locale)),
 
   sendModerationAction: ({ email, templateData, locale }) =>
     sendSimpleEmail(email, 'tem_BXYk4Hxt74R9jH3pkdGfqbJM', templateData, {}, normalizeLocaleToFull(locale)),
+
+  sendTaskNotification: sendEmailWithOptions(TASK_NOTIFICATION_TEMPLATE),
 
   sendInvitation: (email, data) =>
     sendEmailWithOptions('tem_GTwXKBfkTpTHRfHpmJWbYr9d', {

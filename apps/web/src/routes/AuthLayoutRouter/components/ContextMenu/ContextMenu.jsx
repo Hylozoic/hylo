@@ -86,7 +86,7 @@ function UnreadDot ({ className }) {
  * --menu-plane inherits, so the two can never drift apart. */
 const MENU_PLANE_FADE_STYLE = { backgroundImage: 'linear-gradient(to bottom, transparent, var(--menu-plane))' }
 
-const GROUP_VIEW_MENU_ITEM_CLASS = 'flex items-center gap-2 text-base font-medium text-foreground hover:text-foreground border-2 border-transparent rounded-md p-1 pl-2 my-0 w-full transition-all duration-200 ease-out scale-100 hover:scale-102 active:scale-[0.985] active:translate-y-[0.5px] active:duration-[50ms] opacity-85 hover:opacity-100'
+const GROUP_VIEW_MENU_ITEM_CLASS = 'flex items-center gap-2 text-base font-medium text-foreground hover:text-foreground border-2 border-transparent rounded-md p-1 pl-2 my-0 w-full transition-all duration-200 ease-out scale-100 hover:scale-102 active:scale-[0.985] active:translate-y-[0.5px] active:[transition-duration:50ms] opacity-85 hover:opacity-100'
 
 /** MenuLink overrides when nested inside a styled space row wrapper. hover:text-foreground
  *  pins the anchor's color against the global link-hover green. */
@@ -114,6 +114,22 @@ function findSpaceForSlug (groupViews, group, parentSlug, spaceSlug) {
   }
 
   return { spaceView: null, spaceGroup: null }
+}
+
+/** Keep unit terms when the store group was saved from a payload that omitted them. */
+function withSpaceUnitTerms (storeGroup, linkedGroup) {
+  if (!storeGroup) return linkedGroup || null
+  if (!linkedGroup) return storeGroup
+  let fundingRound = storeGroup.fundingRound
+  let track = storeGroup.track
+  if (!fundingRound?.submissionDescriptorPlural && linkedGroup.fundingRound?.submissionDescriptorPlural) {
+    fundingRound = { ...linkedGroup.fundingRound, ...fundingRound }
+  }
+  if (!track?.actionDescriptorPlural && linkedGroup.track?.actionDescriptorPlural) {
+    track = { ...linkedGroup.track, ...track }
+  }
+  if (fundingRound === storeGroup.fundingRound && track === storeGroup.track) return storeGroup
+  return { ...storeGroup, fundingRound, track }
 }
 
 /** On-menu view count: loaded views if present, otherwise Group.menuViewCount.
@@ -155,7 +171,7 @@ function SpaceMenuItemWithMore ({
   const spaceMoreCount = Number(resolvedSpaceGroup?.moreSpacesCount) || 0
   const spaceMoreBadge = spaceMoreCount > 0
     ? (
-      <span className='ml-auto shrink-0 text-xs leading-none text-foreground/50 bg-foreground/10 rounded-full px-1.5 py-1'>
+      <span className='ml-auto shrink-0 text-xs leading-none text-foreground-muted bg-foreground/10 rounded-full px-1.5 py-1'>
         {spaceMoreCount}
       </span>
       )
@@ -223,7 +239,7 @@ function SpaceMenuItemWithMore ({
               isSpaceActive
                 ? (spaceBannerUrl
                     ? 'text-white/60 hover:text-white'
-                    : 'text-foreground/50 hover:text-foreground dark:text-white/60 dark:hover:text-white')
+                    : 'text-foreground-muted hover:text-foreground dark:text-white/60 dark:hover:text-white')
                 // Rides the same banner fade as the label beside it
                 : (spaceBannerUrl ? 'group-hover:text-white/60 hover:text-white' : null)
             )}
@@ -252,7 +268,7 @@ function SpaceMenuItemWithMore ({
                         ? 'bg-white/15 text-white/90'
                         : 'bg-foreground/10 text-foreground/70 dark:bg-white/15 dark:text-white/90')
                     : cn(
-                      'bg-foreground/10 text-foreground/50',
+                      'bg-foreground/10 text-foreground-muted',
                       spaceBannerUrl && 'group-hover:bg-white/15 group-hover:text-white/90'
                     )
                 )}
@@ -648,6 +664,8 @@ export default function ContextMenu (props) {
   const isPublicContext = routeParams.context === PUBLIC_CONTEXT_SLUG
   const isMyContext = routeParams.context === MY_CONTEXT_SLUG
   const isAllContext = routeParams.context === ALL_GROUPS_CONTEXT_SLUG
+  const isManagementContext = routeParams.context === 'management'
+  const isDeveloperContext = routeParams.context === 'developer'
   const isGroupContext = routeParams.context === 'groups'
   const isOneColumnLayout = isGroupContext && resolveIsOneColumnLayout(
     currentUser?.settings?.groupNavStyle,
@@ -691,9 +709,11 @@ export default function ContextMenu (props) {
     return getStaticMenuViews({
       isPublicContext,
       isMyContext: isMyContext || isAllContext,
+      isManagementContext,
+      isDeveloperContext,
       profileUrl
     })
-  }, [isPublicContext, isMyContext, isAllContext, profileUrl])
+  }, [isPublicContext, isMyContext, isAllContext, isManagementContext, isDeveloperContext, profileUrl])
 
   const fetchedGroupViews = useGroupViews(group)
   const viewsPending = useSelector(state => isPendingFor(FETCH_GROUP_VIEWS, state))
@@ -720,7 +740,7 @@ export default function ContextMenu (props) {
   const spaceGroupFromStore = useSelector(state =>
     linkedActiveSpaceGroup?.slug ? getGroupForSlug(state, linkedActiveSpaceGroup.slug) : null
   )
-  const activeSpaceGroup = spaceGroupFromStore || linkedActiveSpaceGroup
+  const activeSpaceGroup = withSpaceUnitTerms(spaceGroupFromStore, linkedActiveSpaceGroup)
   const isSpaceMember = Boolean(
     activeSpaceGroup &&
     myMemberships.some(m => String(m.group?.id) === String(activeSpaceGroup.id))
@@ -818,7 +838,7 @@ export default function ContextMenu (props) {
   )
   const moreSpacesBadge = moreSpacesCount > 0
     ? (
-      <span className='ml-auto shrink-0 text-xs leading-none text-foreground/50 bg-foreground/10 rounded-full px-1.5 py-1'>
+      <span className='ml-auto shrink-0 text-xs leading-none text-foreground-muted bg-foreground/10 rounded-full px-1.5 py-1'>
         {moreSpacesCount}
       </span>
       )
@@ -1042,22 +1062,43 @@ export default function ContextMenu (props) {
                     </div>
                   </div>
                   )
-                : (isMyContext || isAllContext)
+                : isManagementContext
+                  ? (
+                    <div className='ManagementHeader relative flex flex-col justify-end p-2 bg-cover h-[190px] shadow-md'>
+                      <div className='absolute top-0 left-0 w-full h-full bg-darkening z-0 opacity-100' />
+                      <div className='flex flex-col text-foreground drop-shadow-md overflow-hidden relative z-20'>
+                        <h2 className='text-white font-bold leading-3 text-lg drop-shadow-md'>{t('Management')}</h2>
+                      </div>
+                    </div>
+                    )
+                  : isDeveloperContext
                     ? (
-                      <div className='MyHomeHeader relative flex flex-col justify-end p-2 bg-cover h-[190px] shadow-md'>
-                        <div className='absolute inset-0 z-10 bg-cover bg-center' style={{ ...bgImageStyle(currentUser?.bannerUrl || '/default-user-banner.svg'), opacity: 0.8 }} />
+                      <div className='DeveloperHeader relative flex flex-col justify-end p-2 bg-cover h-[190px] shadow-md'>
                         <div className='absolute top-0 left-0 w-full h-full bg-darkening z-0 opacity-100' />
                         <div className='flex flex-col text-foreground drop-shadow-md overflow-hidden relative z-20'>
-                          <h2 className='text-white font-bold leading-3 text-lg drop-shadow-md'>{t('My Home')}</h2>
-                          {currentUser?.name && (
-                            <p className='text-white/90 text-sm drop-shadow-md mt-1 truncate'>
-                              {currentUser.name}{currentUser.email ? ` (${currentUser.email})` : ''}
-                            </p>
-                          )}
+                          <h2 className='text-white font-bold leading-3 text-lg drop-shadow-md'>{t('Developer')}</h2>
+                          <p className='text-white/90 text-sm drop-shadow-md mt-1'>
+                            {t('Tool to integrate your app with Hylo')}
+                          </p>
                         </div>
                       </div>
                       )
-                    : null}
+                    : (isMyContext || isAllContext)
+                        ? (
+                          <div className='MyHomeHeader relative flex flex-col justify-end p-2 bg-cover h-[190px] shadow-md'>
+                            <div className='absolute inset-0 z-10 bg-cover bg-center' style={{ ...bgImageStyle(currentUser?.bannerUrl || '/default-user-banner.svg'), opacity: 0.8 }} />
+                            <div className='absolute top-0 left-0 w-full h-full bg-darkening z-0 opacity-100' />
+                            <div className='flex flex-col text-foreground drop-shadow-md overflow-hidden relative z-20'>
+                              <h2 className='text-white font-bold leading-3 text-lg drop-shadow-md'>{t('My Home')}</h2>
+                              {currentUser?.name && (
+                                <p className='text-white/90 text-sm drop-shadow-md mt-1 truncate'>
+                                  {currentUser.name}{currentUser.email ? ` (${currentUser.email})` : ''}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          )
+                        : null}
           </div>
         </div>
 

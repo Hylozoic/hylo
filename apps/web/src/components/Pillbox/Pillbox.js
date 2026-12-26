@@ -2,6 +2,7 @@ import React, { Component } from 'react'
 import { withTranslation } from 'react-i18next'
 import { TransitionGroup, CSSTransition } from 'react-transition-group'
 import { debounce, includes, isEmpty, delay } from 'lodash'
+import { SKILL_MAX_LENGTH } from '@hylo/shared'
 import { getKeyCode, keyMap } from 'util/textInput'
 
 import Button from 'components/ui/button'
@@ -53,7 +54,7 @@ class Pillbox extends Component {
     if (filter) filter(event)
   }
 
-  select = choice => {
+  handleSelect = choice => {
     this.props.handleAddition(choice)
     this.resetInput()
   }
@@ -99,6 +100,7 @@ class Pillbox extends Component {
                 <Pill
                   key={pill.id}
                   {...pill}
+                  className='max-w-full whitespace-normal break-words'
                   onClick={handleClick}
                   editable={editable}
                   onRemove={handleDelete}
@@ -111,7 +113,7 @@ class Pillbox extends Component {
             <Button
               variant='outline'
               onClick={addOnClick}
-              className='text-foreground/60 hover:text-foreground/100 b transition-colors p-2 border-2 border-foreground/20 rounded-lg'
+              className='text-foreground-muted hover:text-foreground/100 b transition-colors p-2 border-2 border-foreground/20 rounded-lg'
             >
               {addLabel}
             </Button>
@@ -124,14 +126,14 @@ class Pillbox extends Component {
                 ref={this.input}
                 type='text'
                 className='bg-darkening/20 rounded-lg text-foreground placeholder-foreground/40  w-full p-4 outline-none focus:outline-focus focus:outline-2'
-                maxLength='30'
+                maxLength={SKILL_MAX_LENGTH}
                 placeholder={placeholder}
                 spellCheck={false}
                 onChange={event => this.handleChange(event.target.value)}
                 onKeyDown={this.handleKeys}
               />
               <button
-                className='absolute right-2 top-1/2 -translate-y-1/2 text-foreground/60 hover:text-foreground/80 p-1'
+                className='absolute right-2 top-1/2 -translate-y-1/2 text-foreground-muted hover:text-foreground/80 p-1'
                 onClick={reset}
                 type='reset'
               >
@@ -150,7 +152,7 @@ class Pillbox extends Component {
                     item: 'px-3 py-2 text-sm text-foreground/80 hover:bg-card/50 cursor-pointer [&_a]:text-foreground/100',
                     itemActive: 'bg-primary/10'
                   }}
-                  onChange={this.select}
+                  onChange={this.handleSelect}
                   ref={this.list}
                 />
               </div>

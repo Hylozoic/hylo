@@ -124,6 +124,8 @@ export default {
         background: 'hsl(var(--background) / <alpha-value>)',
         midground: 'hsl(var(--midground) / <alpha-value>)',
         foreground: 'hsl(var(--foreground) / <alpha-value>)',
+        // Secondary text at 4.5:1 or better in every theme (D75): text-foreground-muted
+        'foreground-muted': 'hsl(var(--foreground-muted) / <alpha-value>)',
         focus: 'hsl(var(--focus) / <alpha-value>)',
         selected: 'hsl(var(--selected) / <alpha-value>)',
         card: {
@@ -186,5 +188,13 @@ export default {
       }
     }
   },
-  plugins: [require('tailwindcss-animate')]
+  plugins: [
+    require('tailwindcss-animate'),
+    // `cq-wide:` applies when the nearest ancestor with `[container-type:inline-size]` is at least 26rem wide.
+    // Use it instead of `sm:` for layouts that depend on the space a component gets, not on the window size
+    // (e.g. the center column is narrow on a tablet with the sidebars open).
+    function ({ addVariant }) {
+      addVariant('cq-wide', '@container (min-width: 26rem)')
+    }
+  ]
 }

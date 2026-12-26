@@ -72,6 +72,23 @@ describe('Comment', () => {
     })
   })
 
+  describe('addReaction', () => {
+    // Every country flag in the picker used to fail with
+    // "Cannot read properties of null (reading 'shortcodes')" (#1839)
+    it('saves country flags and emoji newer than the emoji data, with a label', async () => {
+      const reactor = await factories.user().save()
+      const post = await factories.post().save()
+      const comment = await factories.comment({ post_id: post.id }).save()
+      await comment.addReaction(reactor.id, '🇧🇷')
+      await comment.addReaction(reactor.id, '🙂‍↔️')
+      const reactions = await comment.reactions().query(q => q.orderBy('id')).fetch()
+      expect(reactions.map(r => [r.get('emoji_full'), r.get('emoji_label')])).to.deep.equal([
+        ['🇧🇷', ':flag-br:'],
+        ['🙂‍↔️', '🙂‍↔️']
+      ])
+    })
+  })
+
   describe('sendDigests', () => {
     let u1, u2, post, comments, log, now, group
     let originalEmailNotificationsEnabled

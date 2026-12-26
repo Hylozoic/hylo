@@ -1,18 +1,21 @@
 import isMobile from 'ismobilejs'
-import { MapPin, SendHorizontal } from 'lucide-react'
+import { ImagePlus, MapPin, Megaphone, Paperclip, SendHorizontal } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
-import { toast } from 'sonner'
 import Button from 'components/Button'
-import Icon from 'components/Icon'
 import Tooltip from 'components/Tooltip'
 import SendAnnouncementModal from 'components/SendAnnouncementModal'
 import UploadAttachmentButton from 'components/UploadAttachmentButton'
+import GroupAdminsCanEditToggle from './GroupAdminsCanEditToggle'
 import { cn } from 'util/index'
 
-const actionIconClasses = 'text-[32px] cursor-pointer hover:text-[#0DC39F]'
+// Each action is a 24x24 Lucide icon centred in a 32x32 box (matches EmojiInsertButton)
+const actionBoxClasses = 'w-8 h-8 flex items-center justify-center shrink-0'
+const actionIconClasses = 'w-6 h-6 cursor-pointer hover:text-[#0DC39F]'
 const highlightIconClasses = 'text-[#0DC39F] cursor-default'
+// On state of a toggle that stays clickable
+const activeToggleIconClasses = 'text-[#0DC39F]'
 
 export default function ActionsBar ({
   id,
@@ -20,6 +23,8 @@ export default function ActionsBar ({
   announcementSelected,
   canMakeAnnouncement,
   isEditing,
+  groupAdminsCanEdit,
+  groupAdminsGroupName,
   groupCount,
   groups,
   invalidMessage,
@@ -34,11 +39,13 @@ export default function ActionsBar ({
   save, // Does actual save
   setIsDirty,
   showAnnouncementModal,
+  showGroupAdminsCanEdit,
   showLocation,
   showFiles,
   showImages,
   submitButtonLabel,
   toggleAnnouncementModal,
+  toggleGroupAdminsCanEdit,
   type,
   valid
 }) {
@@ -50,7 +57,6 @@ export default function ActionsBar ({
     setIsDirty(true)
     onAttachmentAdded?.()
   }
-  const handleUploadError = () => toast.error(t('Couldn\'t upload that file. Please try again.'))
 
   // Why Post can't be used yet is shown inline once someone tries, since the
   // hover tooltip never appears on touch screens
@@ -76,14 +82,13 @@ export default function ActionsBar ({
           id={id}
           attachmentType='image'
           onSuccess={handleAttachmentUploaded}
-          onError={handleUploadError}
           allowMultiple
           disable={showImages}
+          className={actionBoxClasses}
         >
-          <Icon
-            name='AddImage'
+          <ImagePlus
             className={cn(actionIconClasses, { [highlightIconClasses]: showImages })}
-            dataTestId='add-image-icon'
+            data-testid='add-image-icon'
           />
         </UploadAttachmentButton>
         <UploadAttachmentButton
@@ -91,26 +96,24 @@ export default function ActionsBar ({
           id={id}
           attachmentType='file'
           onSuccess={handleAttachmentUploaded}
-          onError={handleUploadError}
           allowMultiple
           disable={showFiles}
+          className={actionBoxClasses}
         >
-          <Icon
-            name='Paperclip'
+          <Paperclip
             className={cn(actionIconClasses, { [highlightIconClasses]: showFiles })}
-            dataTestId='add-file-icon'
+            data-testid='add-file-icon'
           />
         </UploadAttachmentButton>
         {type !== 'chat' && !showLocation && (
-          <span data-tooltip-content={t('Add Location')} data-tooltip-id='location-tt' onClick={() => setShowLocation(true)}>
+          <span className={actionBoxClasses} data-tooltip-content={t('Add Location')} data-tooltip-id='location-tt' onClick={() => setShowLocation(true)}>
             <MapPin className={actionIconClasses} />
           </span>
         )}
         {canMakeAnnouncement && (
-          <span data-tooltip-content={t('Send Announcement')} data-tooltip-id='announcement-tt'>
-            <Icon
-              dataTestId='announcement-icon'
-              name='Announcement'
+          <span className={actionBoxClasses} data-tooltip-content={t('Send Announcement')} data-tooltip-id='announcement-tt'>
+            <Megaphone
+              data-testid='announcement-icon'
               onClick={() => {
                 setAnnouncementSelected(!announcementSelected)
                 setIsDirty(true)
@@ -126,6 +129,16 @@ export default function ActionsBar ({
             />
           </span>
         )}
+        {showGroupAdminsCanEdit && (
+          <GroupAdminsCanEditToggle
+            groupAdminsCanEdit={groupAdminsCanEdit}
+            toggleGroupAdminsCanEdit={toggleGroupAdminsCanEdit}
+            groupName={groupAdminsGroupName}
+            className={actionBoxClasses}
+            iconClassName={actionIconClasses}
+            activeIconClassName={activeToggleIconClasses}
+          />
+        )}
         {showAnnouncementModal && (
           <SendAnnouncementModal
             closeModal={toggleAnnouncementModal}
@@ -139,7 +152,7 @@ export default function ActionsBar ({
 
       <div className='flex items-center gap-2'>
         {!isMobile.any && (
-          <label className='text-xs italic text-foreground/50'>
+          <label className='text-xs italic text-foreground-muted'>
             {isEditing
               ? t(navigator.platform.includes('Mac') ? 'Option-Enter to save' : 'Alt-Enter to save')
               : t(navigator.platform.includes('Mac') ? 'Option-Enter to post' : 'Alt-Enter to post')}

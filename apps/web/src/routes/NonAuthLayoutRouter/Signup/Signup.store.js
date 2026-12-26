@@ -1,5 +1,6 @@
 import { get } from 'lodash/fp'
 import { AnalyticsEvents } from '@hylo/shared'
+import { getAnonymousId } from 'util/anonymousId'
 
 export const MODULE_NAME = 'Signup'
 export const REGISTER = `${MODULE_NAME}/REGISTER`
@@ -7,20 +8,22 @@ export const SEND_EMAIL_VERIFICATION = `${MODULE_NAME}/SEND_EMAIL_VERIFICATION`
 export const VERIFY_EMAIL = `${MODULE_NAME}/VERIFY_EMAIL`
 export const CHECK_REGISTRATION_STATUS = `${MODULE_NAME}/CHECK_REGISTRATION_STATUS`
 
-export function sendEmailVerification (email) {
+// returnToUrl rides on the emailed link, so the return path survives opening it in another browser
+export function sendEmailVerification (email, returnToUrl) {
   return {
     type: SEND_EMAIL_VERIFICATION,
     graphql: {
       query: `
-        mutation SendEmailVerification ($email: String!) {
-          sendEmailVerification(email: $email) {
+        mutation SendEmailVerification ($email: String!, $returnToUrl: String) {
+          sendEmailVerification(email: $email, returnToUrl: $returnToUrl) {
             success
             error
           }
         }
       `,
       variables: {
-        email
+        email,
+        returnToUrl: returnToUrl || null
       }
     },
     meta: {
@@ -54,6 +57,7 @@ export function verifyEmail (email, code, token) {
               settings {
                 alreadySeenTour
                 toursSeen
+                hideRsvpCalendarPrompt
                 colorScheme
                 dmNotifications
                 commentNotifications
@@ -95,8 +99,8 @@ export function register (name, password) {
     type: REGISTER,
     graphql: {
       query: `
-        mutation Register ($name: String!, $password: String!) {
-          register(name: $name, password: $password) {
+        mutation Register ($name: String!, $password: String!, $anonymousId: String) {
+          register(name: $name, password: $password, anonymousId: $anonymousId) {
             me {
               id
               email
@@ -106,6 +110,7 @@ export function register (name, password) {
               settings {
                 alreadySeenTour
                 toursSeen
+                hideRsvpCalendarPrompt
                 colorScheme
                 dmNotifications
                 commentNotifications
@@ -127,7 +132,8 @@ export function register (name, password) {
       `,
       variables: {
         name,
-        password
+        password,
+        anonymousId: getAnonymousId()
       }
     },
     meta: {

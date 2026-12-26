@@ -5,7 +5,7 @@ import sentry from '../../lib/sentry'
 import { broadcast, userRoom } from '../services/Websockets'
 import RedisPubSub from '../services/RedisPubSub'
 import { getLocaleStrings } from '../../lib/i18n/locales'
-import { senderNameForGroup, senderNameViaHylo } from '../../lib/email/senderNameViaHylo'
+import { ensureGroupParent, groupDisplayNameWithParent, senderNameForGroup, senderNameViaHylo } from '../../lib/email/senderNameViaHylo'
 import { PRIORITY_REASONS } from './notification/priorityReasons'
 
 // Workers run sendUnsent concurrently; rows claimed longer ago than this are eligible again.
@@ -16,6 +16,13 @@ const STALE_NOTIFICATION_CLAIM_MINUTES = 30
 function routeToPath (routeURL) {
   const parsed = new URL(routeURL)
   return parsed.pathname + parsed.search
+}
+
+// Subject location for new-post emails. Spaces include the parent group:
+// "Parent Group > space name". Regular groups stay as the group name.
+async function groupNameForNewPostEmail (group) {
+  await ensureGroupParent(group)
+  return groupDisplayNameWithParent(group)
 }
 
 // Returns the best group to use for a notification (push deep link or email).
@@ -50,6 +57,9 @@ const TYPE = {
   Unfollow: 'unfollow', // someone leaves your post
   PostFulfilled: 'postFulfilled', // a moderator closed a post
   PostUnfulfilled: 'postUnfulfilled', // a moderator reopened a post
+  TaskAssigned: 'taskAssigned', // someone else put you on a task
+  TaskStatusChanged: 'taskStatusChanged', // a task you are on or created moved to another column
+  TaskDueSoon: 'taskDueSoon', // a task you are on is due tomorrow or today
   Welcome: 'welcome', // a welcome post
   JoinRequest: 'joinRequest', // Someone asks to join a group
   ApprovedJoinRequest: 'approvedJoinRequest', // A request to join a group is approved
@@ -119,7 +129,7 @@ module.exports = bookshelf.Model.extend({
   },
 
   send: async function () {
-    if (await this.shouldBeBlocked()) {
+    if (await this.shouldBeBlocked() || await this.isForGroupsReaderLeft()) {
       this.destroy()
       return
     }
@@ -199,6 +209,10 @@ module.exports = bookshelf.Model.extend({
       case 'postFulfilled':
       case 'postUnfulfilled':
         return this.sendPostModeratedFulfillmentPush()
+      case 'taskAssigned':
+      case 'taskStatusChanged':
+      case 'taskDueSoon':
+        return this.sendTaskPush()
       case 'voteReset':
         return this.sendPostPush('voteReset')
       case 'fundingRoundNewSubmission':
@@ -461,6 +475,19 @@ module.exports = bookshelf.Model.extend({
     return reader.sendPushNotification(alertText, path)
   },
 
+  sendTaskPush: async function () {
+    const post = this.post()
+    const activity = this.relations.activity
+    const reader = this.reader()
+    const locale = this.locale()
+    const meta = activity.get('meta') || {}
+    const reason = Notification.priorityReason(meta.reasons)
+    const group = await groupForNotificationForUser(post, activity, reader.id)
+    const path = routeToPath(Frontend.Route.post(post, group))
+    const alertText = PushNotification.textForTask(post, this.actor(), reason, meta, locale)
+    return reader.sendPushNotification(alertText, path)
+  },
+
   sendPostModeratedFulfillmentEmail: async function () {
     const post = this.post()
     const actor = this.actor()
@@ -496,6 +523,50 @@ module.exports = bookshelf.Model.extend({
         post_url: postUrl
       },
       locale
+    })
+  },
+
+  // Assigned to a task, a task you're on or created changed column, or a task you're on is due
+  // soon. The message is the push text. Replies go to the task as comments, like post emails.
+  sendTaskEmail: async function () {
+    const post = this.post()
+    const actor = this.actor()
+    const reader = this.reader()
+    const activity = this.relations.activity
+    const locale = this.locale()
+    const meta = activity.get('meta') || {}
+    const reason = Notification.priorityReason(meta.reasons)
+    const replyTo = Email.postReplyAddress(post.id, reader.id)
+    const group = await groupForNotificationForUser(post, activity, reader.id)
+
+    const clickthroughParams = '?' + new URLSearchParams({
+      ctt: 'task_email',
+      cti: reader.id,
+      ...(group ? { ctcn: group.get('name') } : {})
+    }).toString()
+
+    // A due reminder isn't anyone's action, so it comes from the group rather than the task's creator
+    const senderName = reason === 'taskDueSoon' && group
+      ? await senderNameForGroup(group, locale)
+      : senderNameViaHylo(actor.get('name'), locale)
+    const message = PushNotification.textForTask(post, actor, reason, meta, locale)
+
+    return Email.sendTaskNotification({
+      email: reader.get('email'),
+      locale,
+      sender: {
+        address: replyTo,
+        reply_to: replyTo,
+        name: senderName
+      },
+      data: {
+        email_settings_url: Frontend.Route.notificationsSettings(clickthroughParams, reader),
+        group_name: group ? await groupNameForNewPostEmail(group) : null,
+        message,
+        subject: message,
+        task_title: post.summary(),
+        task_url: Frontend.Route.post(post, group, clickthroughParams)
+      }
     })
   },
 
@@ -549,6 +620,10 @@ module.exports = bookshelf.Model.extend({
       case 'postFulfilled':
       case 'postUnfulfilled':
         return this.sendPostModeratedFulfillmentEmail()
+      case 'taskAssigned':
+      case 'taskDueSoon':
+      case 'taskStatusChanged':
+        return this.sendTaskEmail()
       case 'fundingRoundNewSubmission':
         return this.sendFundingRoundNewSubmissionEmail()
       case 'fundingRoundPhaseTransition':
@@ -592,7 +667,7 @@ module.exports = bookshelf.Model.extend({
       data: {
         announcement: true,
         email_settings_url: Frontend.Route.notificationsSettings(clickthroughParams, reader),
-        group_name: group.get('name'),
+        group_name: await groupNameForNewPostEmail(group),
         post: post.presentForEmail({ group, clickthroughParams, locale }),
         tracking_pixel_url: Analytics.pixelUrl('Announcement', { userId: reader.id })
       }
@@ -625,7 +700,7 @@ module.exports = bookshelf.Model.extend({
       },
       data: {
         email_settings_url: Frontend.Route.notificationsSettings(clickthroughParams, reader),
-        group_name: group.get('name'),
+        group_name: await groupNameForNewPostEmail(group),
         post: post.presentForEmail({ group, clickthroughParams, locale }),
         tracking_pixel_url: Analytics.pixelUrl('Post', { userId: reader.id })
       }
@@ -1306,6 +1381,16 @@ module.exports = bookshelf.Model.extend({
         transition_text: L.textForFundingRoundReminder({ reminderType })
       }
     })
+  },
+
+  // A notification about a post or comment can be queued before the reader leaves the group it
+  // was posted in. Don't send it if they've since left all of the post's groups (see
+  // Activity.formerMemberIds); new ones are never created for them.
+  isForGroupsReaderLeft: async function () {
+    const activity = this.relations.activity
+    if (!this.get('user_id') || !activity || !(activity.get('post_id') || activity.get('comment_id'))) return false
+    const formerMemberIds = await Activity.formerMemberIds([this.get('user_id')], Activity.groupIds(activity))
+    return formerMemberIds.size > 0
   },
 
   shouldBeBlocked: async function () {

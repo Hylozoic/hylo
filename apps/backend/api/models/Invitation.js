@@ -1,12 +1,7 @@
 import { v4 as uuidv4 } from 'uuid'
 import EnsureLoad from './mixins/EnsureLoad'
-
-// Which invite access the sender used: 'full' (Add Members) or 'limited'
-// (Invite Members, personal email invitations only)
-const InviterAccess = {
-  FULL: 'full',
-  LIMITED: 'limited'
-}
+import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
+import { track } from '../../lib/analytics/track'
 
 module.exports = bookshelf.Model.extend(Object.assign({
   tableName: 'group_invites',
@@ -46,10 +41,6 @@ module.exports = bookshelf.Model.extend(Object.assign({
     return !!this.get('expired_by_id')
   },
 
-  isLimited: function () {
-    return this.get('inviter_access') === InviterAccess.LIMITED
-  },
-
   tagName: function () {
     return this.get('tag_id')
       ? Tag.find({ id: this.get('tag_id') }).then(t => t.get('name'))
@@ -65,10 +56,11 @@ module.exports = bookshelf.Model.extend(Object.assign({
     const membership =
       await GroupMembership.forPair(user, group).fetch({ transacting }) ||
       await user.joinGroup(group, {
-        fromInvitation: true,
-        joinSource: GroupMembership.JoinSource.EMAIL_INVITE,
-        invitationId: this.id,
-        invitedById: this.get('invited_by_id'),
+        analyticsSource: GroupMembership.JoinSource.EMAIL_INVITE,
+        analyticsProperties: {
+          invitationId: this.id,
+          invitedById: this.get('invited_by_id')
+        },
         transacting
       })
 
@@ -107,7 +99,16 @@ module.exports = bookshelf.Model.extend(Object.assign({
     }
 
     if (!this.isUsed()) {
-      await this.save({ used_by_id: userId, used_at: new Date() }, { patch: true, transacting })
+      const usedAt = new Date()
+      await this.save({ used_by_id: userId, used_at: usedAt }, { patch: true, transacting })
+      track({
+        type: EVENT_TYPES.INVITATION_ACCEPTED,
+        userId,
+        groupIds: [this.get('group_id')],
+        object: { type: 'invitation', id: this.id },
+        targetUserId: this.get('invited_by_id'),
+        occurredAt: usedAt
+      })
     }
 
     return membership
@@ -135,9 +136,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
           group_name: group.get('name'),
           group_avatar_url: group.get('avatar_url'),
           group_url: Frontend.Route.group(group),
-          invite_link: this.isLimited()
-            ? Frontend.Route.invitation(this.get('token'))
-            : Frontend.Route.useInvitation(this.get('token'), email),
+          invite_link: Frontend.Route.useInvitation(this.get('token'), email),
           tracking_pixel_url: Analytics.pixelUrl('Invitation', {
             recipient: email,
             group: group.get('name')
@@ -158,8 +157,6 @@ module.exports = bookshelf.Model.extend(Object.assign({
   }
 
 }, EnsureLoad), {
-  InviterAccess,
-
   find: (idOrToken, opts) => {
     if (!idOrToken) return Promise.resolve(null)
     const attr = isNaN(Number(idOrToken)) ? 'token' : 'id'
@@ -183,9 +180,17 @@ module.exports = bookshelf.Model.extend(Object.assign({
       token: uuidv4(),
       created_at: new Date(),
       subject: opts.subject,
-      message: opts.message,
-      inviter_access: opts.inviterAccess || InviterAccess.FULL
-    }).save(null, { transacting })
+      message: opts.message
+    }).save(null, { transacting }).then(invitation => {
+      track({
+        type: EVENT_TYPES.INVITATION_SENT,
+        userId: invitation.get('invited_by_id'),
+        groupIds: [invitation.get('group_id')],
+        object: { type: 'invitation', id: invitation.id },
+        occurredAt: invitation.get('created_at') || new Date()
+      })
+      return invitation
+    })
   },
 
   createAndSend: function ({ invitation }) {
@@ -198,16 +203,14 @@ module.exports = bookshelf.Model.extend(Object.assign({
   // Member invitations are left to the automatic reminders
   reinviteAll: function (opts) {
     const { groupId } = opts
-    return Invitation.where({ group_id: groupId, used_by_id: null, expired_by_id: null, inviter_access: InviterAccess.FULL })
+    return Invitation.where({ group_id: groupId, used_by_id: null, expired_by_id: null })
       .fetchAll({ withRelated: ['creator', 'group', 'tag'] })
       .then(invitations =>
         Promise.map(invitations.models, invitation => invitation.send()))
   },
 
   /**
-   * Send the automatic reminders that are due. A member invitation gets no more
-   * reminders once its group has become a space, a join request came from it,
-   * or its sender can no longer invite people to the group.
+   * Send the automatic reminders that are due.
    */
   async resendAllReady () {
     const invitations = await Invitation.query(q => {
@@ -216,55 +219,10 @@ module.exports = bookshelf.Model.extend(Object.assign({
       q.whereRaw(whereClause)
       q.whereNull('used_by_id')
       q.whereNull('expired_by_id')
-      q.where(function () {
-        this.where('group_invites.inviter_access', InviterAccess.FULL)
-          .orWhere(function () {
-            this.whereExists(function () {
-              this.select(bookshelf.knex.raw(1)).from('groups')
-                .whereRaw('groups.id = group_invites.group_id')
-                .whereNull('groups.parent_id')
-                .whereRaw("groups.type IS DISTINCT FROM 'space'")
-            })
-              .whereNotExists(function () {
-                this.select(bookshelf.knex.raw(1)).from('join_requests')
-                  .whereRaw('join_requests.invitation_id = group_invites.id')
-              })
-          })
-      })
     }).fetchAll({ withRelated: ['creator', 'group', 'tag'] })
 
-    const senderAccess = new Map()
-    const ready = await Promise.filter(invitations.models, invitation => {
-      if (!invitation.isLimited()) return true
-      const key = `${invitation.get('invited_by_id')}:${invitation.get('group_id')}`
-      if (!senderAccess.has(key)) {
-        senderAccess.set(key, GroupMembership.inviteAccess(invitation.get('invited_by_id'), invitation.get('group_id')))
-      }
-      return senderAccess.get(key).then(Boolean)
-    }, { concurrency: 5 })
-    await Promise.map(ready, invitation => invitation.send())
-    return ready.map(invitation => invitation.id)
-  },
-
-  /**
-   * Expire the pending member invitations in a group, those sent by some
-   * people in every group, or those sent by some people in a group.
-   * expiredById defaults to each invitation's sender.
-   */
-  expirePendingLimited: async function ({ groupId, invitedByIds, expiredById }, { transacting } = {}) {
-    if (!groupId && !invitedByIds) throw new Error('expirePendingLimited needs a groupId or invitedByIds')
-    let query = bookshelf.knex('group_invites')
-      .where({ inviter_access: InviterAccess.LIMITED })
-      .whereNull('used_by_id')
-      .whereNull('expired_by_id')
-    if (groupId) query = query.where('group_id', groupId)
-    if (invitedByIds) query = query.whereIn('invited_by_id', invitedByIds)
-    query = query.update({
-      expired_by_id: expiredById || bookshelf.knex.raw('invited_by_id'),
-      expired_at: new Date()
-    })
-    if (transacting) query = query.transacting(transacting)
-    return query
+    await Promise.map(invitations.models, invitation => invitation.send())
+    return invitations.map(invitation => invitation.id)
   }
 
 })

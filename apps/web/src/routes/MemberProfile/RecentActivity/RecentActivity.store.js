@@ -26,6 +26,7 @@ const recentActivityQuery =
   $groupSlugs: [String],
   $id: ID,
   $interactedWithBy: [ID],
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $mentionsOf: [ID],
   $commentsOffset: Int,
@@ -36,7 +37,8 @@ const recentActivityQuery =
   $sortBy: String,
   $topic: ID,
   $topics: [ID],
-  $types: [String]
+  $types: [String],
+  $rsvpResponse: String
 ) {
   person (id: $id) {
     id

@@ -13,11 +13,12 @@ export default function reactOnEntity ({ commentId, emojiFull, entityType, postI
       }`,
       variables: { entityId: commentId || postId, data }
     },
+    // Not meta.optimistic: that rollback restores the whole store, wiping anything else changed
+    // meanwhile. A failure takes back just this reaction (undoFailedReaction in the orm reducer).
     meta: {
       postId,
       commentId,
       data,
-      optimistic: true,
       analytics: {
         commentId,
         eventName: entityType === 'post' ? AnalyticsEvents.POST_REACTION : AnalyticsEvents.COMMENT_REACTION,

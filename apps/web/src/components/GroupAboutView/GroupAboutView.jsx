@@ -1,5 +1,6 @@
 import { BadgeDollarSign, Bell, Check, ChevronRight, Copy, ExternalLink, Info, Link2, LogOut, MapPin, Network, Settings, ShieldCheck, Users } from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { TextHelpers } from '@hylo/shared'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, useNavigate } from 'react-router-dom'
@@ -10,6 +11,7 @@ import HyloHTML from 'components/HyloHTML'
 import Icon from 'components/Icon'
 import LucideIcon from 'components/LucideIcon/LucideIcon'
 import RoundImage from 'components/RoundImage'
+import SpaceGlobalNavPinButton from 'components/SpaceGlobalNavPinButton'
 import Button from 'components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from 'components/ui/dialog'
 import GroupMembershipNotificationSettings from 'routes/UserSettings/NotificationSettingsTab/GroupMembershipNotificationSettings'
@@ -98,21 +100,26 @@ function AboutPanel ({ group, parentGroup, isSpace, membership, onLeave, onOpenM
     <div className='flex flex-col gap-4'>
       {group.purpose && (
         <AboutCard title={t('Purpose')}>
-          <p className='m-0 text-sm leading-relaxed text-foreground/80'>{group.purpose}</p>
+          <div className='text-sm leading-relaxed text-foreground/80 global-postContent [&_p:last-child]:mb-0'>
+            <ClickCatcher groupSlug={group.slug}>
+              <HyloHTML html={TextHelpers.markdown(group.purpose)} />
+            </ClickCatcher>
+          </div>
         </AboutCard>
       )}
       {(group.description || websiteUrl) && (
         <AboutCard title={t('Description')}>
           {group.description && (
-            <div className='text-sm leading-relaxed text-foreground/80 global-postContent'>
+            <div className='text-sm leading-relaxed text-foreground/80 global-postContent [&_p:last-child]:mb-0'>
               <ClickCatcher groupSlug={group.slug}>
-                <HyloHTML html={group.description} />
+                {/* Saved as plain text from a textarea: markdown keeps its paragraphs and line breaks, and sanitizes */}
+                <HyloHTML html={TextHelpers.markdown(group.description)} />
               </ClickCatcher>
             </div>
           )}
           {websiteUrl && (
             <>
-              <div className='mt-4 text-[10.5px] font-bold uppercase tracking-widest text-foreground/50'>{t('Website')}</div>
+              <div className='mt-4 text-[10.5px] font-bold uppercase tracking-widest text-foreground-muted'>{t('Website')}</div>
               {/* The design's segmented link row: open + copy share one control */}
               <div className='inline-flex items-stretch mt-2 rounded-lg border border-foreground/20 bg-background/40 overflow-hidden max-w-full'>
                 <a
@@ -129,7 +136,7 @@ function AboutPanel ({ group, parentGroup, isSpace, membership, onLeave, onOpenM
                   target='_blank'
                   rel='noreferrer'
                   title={t('Open in a new tab')}
-                  className='grid place-items-center w-9 border-l border-foreground/15 text-foreground/60 hover:text-foreground'
+                  className='grid place-items-center w-9 border-l border-foreground/15 text-foreground-muted hover:text-foreground'
                 >
                   <ExternalLink className='w-3.5 h-3.5' />
                 </a>
@@ -137,7 +144,7 @@ function AboutPanel ({ group, parentGroup, isSpace, membership, onLeave, onOpenM
                   type='button'
                   onClick={copyWebsite}
                   title={urlCopied ? t('Copied') : t('Copy link')}
-                  className={cn('grid place-items-center w-9 border-l border-foreground/15 hover:text-foreground', urlCopied ? 'text-selected' : 'text-foreground/60')}
+                  className={cn('grid place-items-center w-9 border-l border-foreground/15 hover:text-foreground', urlCopied ? 'text-selected' : 'text-foreground-muted')}
                 >
                   {urlCopied ? <Check className='w-3.5 h-3.5' /> : <Copy className='w-3.5 h-3.5' />}
                 </button>
@@ -213,7 +220,9 @@ function AboutPanel ({ group, parentGroup, isSpace, membership, onLeave, onOpenM
         </AboutCard>
       )}
       {membership && (
-        <div className='border-2 border-dashed border-foreground/15 rounded-xl p-4 flex justify-center min-w-0'>
+        <div className='border-2 border-dashed border-foreground/15 rounded-xl p-4 flex flex-wrap items-center justify-center gap-3 min-w-0'>
+          {/* A member can pin a space to the global nav from here */}
+          {isSpace && <SpaceGlobalNavPinButton membership={membership} />}
           <Button
             variant='outline'
             onClick={onLeave}
@@ -449,7 +458,7 @@ export default function GroupAboutView ({
                   'inline-flex items-center gap-2 px-3.5 py-2 rounded-lg whitespace-nowrap text-[13px] font-semibold border-2 transition-colors',
                   on
                     ? 'bg-selected/20 border-selected/50 text-foreground'
-                    : 'border-transparent text-foreground/60 hover:text-foreground hover:bg-foreground/5'
+                    : 'border-transparent text-foreground-muted hover:text-foreground hover:bg-foreground/5'
                 )}
               >
                 <TabIcon className='w-4 h-4' />
