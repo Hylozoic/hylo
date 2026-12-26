@@ -2332,6 +2332,16 @@ module.exports = bookshelf.Model.extend(merge({
     return regex.test(slug)
   },
 
+  /**
+   * Shape check for a slug as stored in groups.slug. Space slugs are stored as
+   * `{parentSlug}-{localSlug}`, two valid slugs joined by a dash, so they can be
+   * up to 81 characters long.
+   */
+  isStoredSlugValid: function (slug) {
+    const regex = /^[0-9a-z-]{2,81}$/
+    return regex.test(slug)
+  },
+
   updateAllMemberCounts () {
     return bookshelf.knex.raw('update groups set num_members = (select count(group_memberships.*) from group_memberships inner join users on users.id = group_memberships.user_id where group_memberships.active = true and users.active = true and group_memberships.group_id = groups.id)')
   },

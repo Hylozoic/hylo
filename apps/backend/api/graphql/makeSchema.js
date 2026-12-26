@@ -595,7 +595,7 @@ export function makeAuthenticatedQueries ({ fetchOne, fetchMany }) {
       return group
     },
     groupExists: (root, { slug }) => {
-      if (Group.isSlugValid(slug)) {
+      if (Group.isStoredSlugValid(slug)) {
         return Group.where(bookshelf.knex.raw('slug = ?', slug))
           .count()
           .then(count => {
