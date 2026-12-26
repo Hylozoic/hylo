@@ -1,5 +1,5 @@
 /* eslint-env jest */
-import { openURL, normalizeApexHost } from './useOpenURL'
+import { openURL } from './useOpenURL'
 import getStateFromPath from '../navigation/linking/getStateFromPath'
 
 jest.mock('react-native', () => ({
@@ -64,7 +64,7 @@ describe('openURL with hylo.com links (no www)', () => {
     const navigation = fakeNavigation()
     await openURL('https://hylo.com/oauth/consent/123', {}, navigation as any)
     expect(navigation.dispatch).not.toHaveBeenCalled()
-    expect(Linking.openURL).toHaveBeenCalled()
+    expect(Linking.openURL).toHaveBeenCalledWith('https://hylo.com/oauth/consent/123')
   })
 
   it('opens other sites outside the app', async () => {
@@ -72,16 +72,5 @@ describe('openURL with hylo.com links (no www)', () => {
     await openURL('https://hylo.com.example.org/groups/x', {}, navigation as any)
     expect(navigation.dispatch).not.toHaveBeenCalled()
     expect(Linking.openURL).toHaveBeenCalledWith('https://hylo.com.example.org/groups/x')
-  })
-})
-
-describe('normalizeApexHost', () => {
-  it('rewrites only the hylo.com host', () => {
-    expect(normalizeApexHost('https://hylo.com')).toBe('https://www.hylo.com')
-    expect(normalizeApexHost('https://hylo.com/groups/x')).toBe('https://www.hylo.com/groups/x')
-    expect(normalizeApexHost('https://hylo.com?x=1')).toBe('https://www.hylo.com?x=1')
-    expect(normalizeApexHost('https://www.hylo.com/a')).toBe('https://www.hylo.com/a')
-    expect(normalizeApexHost('https://hylo.community/a')).toBe('https://hylo.community/a')
-    expect(normalizeApexHost('/groups/x')).toBe('/groups/x')
   })
 })
