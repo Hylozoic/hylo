@@ -349,7 +349,7 @@ function GroupDetail ({ forCurrentGroup = false }) {
     <div className={cn('GroupDetail relative mx-auto', { 'w-full max-w-[750px] my-4': fullPage, 'w-screen-lg': !fullPage, [g.isAboutCurrentGroup]: isAboutCurrentGroup })}>
       <Helmet>
         <title>{group.name} | Hylo</title>
-        <meta name='description' content={TextHelpers.truncateHTML(group.description, MAX_DETAILS_LENGTH)} />
+        <meta name='description' content={TextHelpers.presentHTMLToText(group.description, { truncate: MAX_DETAILS_LENGTH })} />
       </Helmet>
 
       {/* Banner header on every About, including the current group's own — the

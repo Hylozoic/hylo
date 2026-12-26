@@ -16,6 +16,7 @@ import {
 import { FIELD_LABEL_CLASS, INPUT_CLASS } from 'components/ui/form-field'
 import { Tooltip, TooltipContent, TooltipTrigger } from 'components/ui/tooltip'
 import { Input } from 'components/ui/input'
+import { descriptionHasContent } from 'components/GroupDescription'
 import HyloEditor from 'components/HyloEditor'
 import LocationWithBoundary from 'components/LocationWithBoundary/LocationWithBoundary'
 import PostTypePills from 'components/PostTypePills/PostTypePills'
@@ -768,7 +769,7 @@ export default function SpaceSettingsModal ({ space: spaceProp, view, parentGrou
             containerClassName='hyloEditor flex flex-col border border-foreground/20 rounded-lg bg-input'
             extendedMenu
             groupIds={space?.id ? [space.id] : []}
-            onUpdate={setDescription}
+            onUpdate={html => setDescription(descriptionHasContent(html) ? html : '')}
             placeholder={t('Description (optional)')}
             showMenu
             type='welcomePage'

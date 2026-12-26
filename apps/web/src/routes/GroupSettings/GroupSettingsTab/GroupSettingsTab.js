@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import { TextHelpers } from '@hylo/shared'
 import Dropdown from 'components/Dropdown'
+import { descriptionHasContent } from 'components/GroupDescription'
 import HyloEditor from 'components/HyloEditor'
 import Icon from 'components/Icon'
 import Loading from 'components/Loading'
@@ -261,7 +262,7 @@ function GroupSettingsTab ({ currentUser, group, fetchLocation, fetchPending, up
             containerClassName='hyloEditor flex flex-col border border-foreground/20 rounded-lg bg-input'
             extendedMenu
             groupIds={group?.id ? [group.id] : []}
-            onUpdate={updateSettingDirectly('description')}
+            onUpdate={html => updateSettingDirectly('description')(descriptionHasContent(html) ? html : '')}
             placeholder={t('Add a group description')}
             showMenu
             type='welcomePage'
