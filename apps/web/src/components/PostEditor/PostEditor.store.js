@@ -94,6 +94,8 @@ function toDestinationGroup (group, extras = {}) {
   if (raw.paywall && raw.canAccess === false) return null
 
   const relatedParentId = group.parentGroup?.id || raw.parentGroup?.id || null
+  // The parent's Commons and visibility settings decide whether a post in a space can be public
+  const parentGroup = group.parentGroup?.ref || (typeof raw.parentGroup === 'object' ? raw.parentGroup : null)
   return {
     id: raw.id,
     name: raw.name,
@@ -105,7 +107,11 @@ function toDestinationGroup (group, extras = {}) {
     avatarUrl: raw.avatarUrl,
     acceptedPostTypes: raw.acceptedPostTypes,
     allowInPublic: raw.allowInPublic,
+    parentGroup: parentGroup?.id
+      ? { id: parentGroup.id, allowInPublic: parentGroup.allowInPublic, visibility: parentGroup.visibility }
+      : null,
     paywall: raw.paywall,
+    visibility: raw.visibility,
     canAccess: raw.canAccess
   }
 }

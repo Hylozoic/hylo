@@ -2,6 +2,7 @@ import React from 'react'
 import { toast } from 'sonner'
 import { PRO_PLUS_UPLOAD_LIMIT_BYTES, PRO_UPLOAD_LIMIT_BYTES } from '@hylo/shared'
 import { filestackPicker } from 'client/filestack'
+import { CHAT_ID_FOR_NEW } from 'components/AttachmentManager/AttachmentManager.store'
 import orm from 'store/models'
 import { AllTheProviders, fireEvent, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import UploadAttachmentButton from './UploadAttachmentButton'
@@ -108,10 +109,14 @@ describe('UploadAttachmentButton', () => {
 
     it('shows a generic message for other upload failures', async () => {
       mockDispatch.mockRejectedValue(uploadError(500, ''))
+      const onError = jest.fn()
+      const onSuccess = jest.fn()
 
-      clickUpload()
+      clickUpload({ onError, onSuccess })
 
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Upload failed. Please try again.'))
+      expect(onError).toHaveBeenCalled()
+      expect(onSuccess).not.toHaveBeenCalled()
     })
 
     it('shows a message when the upload action resolves with an error', async () => {
@@ -123,6 +128,30 @@ describe('UploadAttachmentButton', () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
         "We couldn't download that file. The site may not allow it. Try downloading it and uploading it directly."
       ))
+    })
+
+    it('shows a message and calls onError when the picker reports failed files', async () => {
+      filestackPicker.mockImplementation(({ onUploadDone }) => ({
+        open: () => onUploadDone({ filesUploaded: [], filesFailed: [{ filename: 'report.pdf' }] })
+      }))
+      const onError = jest.fn()
+
+      clickUpload({ onError })
+
+      await waitFor(() => expect(onError).toHaveBeenCalled())
+      expect(toast.error).toHaveBeenCalledWith('Upload failed. Please try again.')
+    })
+
+    it('uploads chat attachments as a new post while keeping the chat bucket id', async () => {
+      mockDispatch.mockResolvedValue({ payload: { url: 'https://s3/report.pdf', attachmentType: 'file' } })
+      const onSuccess = jest.fn()
+
+      clickUpload({ id: CHAT_ID_FOR_NEW, groupIds: ['1'], onSuccess })
+
+      await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+      const action = mockDispatch.mock.calls[0][0]
+      expect(action.payload.api.params).toMatchObject({ id: 'new', groupIds: ['1'] })
+      expect(action.meta.id).toEqual(CHAT_ID_FOR_NEW)
     })
 
     it('passes a successful upload to onSuccess without an error message', async () => {

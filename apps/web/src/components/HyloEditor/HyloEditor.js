@@ -6,6 +6,7 @@ import Highlight from '@tiptap/extension-highlight'
 import Placeholder from '@tiptap/extension-placeholder'
 import Image from '@tiptap/extension-image'
 import StarterKit from '@tiptap/starter-kit'
+import Underline from '@tiptap/extension-underline'
 import { ScanEye } from 'lucide-react'
 import Link from '@tiptap/extension-link'
 import PeopleMentions from './extensions/PeopleMentions'
@@ -157,6 +158,8 @@ const HyloEditor = React.forwardRef(({
     TopicMentions({ onSelection: onAddTopic, maxSuggestions, groupIds, suggestionsThemeName }),
 
     Highlight,
+
+    Underline,
 
     Video
   ]

@@ -58,7 +58,14 @@ export default function CreatePostModal () {
     navigate({ pathname, search: `?${params.toString()}` }, { replace: true })
   }, [isLegacyPath, location.pathname, location.search, navigate])
 
-  const closeModal = useCallback(() => {
+  // Set when the editor loaded a saved draft instead of text brought along from the page underneath
+  const carriedContentDeclined = useRef(false)
+  useEffect(() => { if (!isOpen) carriedContentDeclined.current = false }, [isOpen])
+
+  // After a save the page underneath is told so (location.state.postSaved): the task board uses it
+  // to tell a posted task from one whose editor was closed without posting. carriedTitleDeclined
+  // says the post saved was a draft, not the text the board sent, which it then keeps.
+  const closeModal = useCallback((saved) => {
     setShowConfirmDialog(false)
     setIsDirty(false)
     const currentUrl = `${location.pathname}${location.search}`
@@ -66,7 +73,11 @@ export default function CreatePostModal () {
     const fallback = isEditing
       ? removeCreateEditModalFromUrl(currentUrl)
       : currentUrl
-    navigate(stripComposeModalQueryParams(closePathFromParam || fallback), { replace: true })
+    const state = saved === true
+      ? { postSaved: true, ...(carriedContentDeclined.current ? { carriedTitleDeclined: true } : {}) }
+      : undefined
+    carriedContentDeclined.current = false
+    navigate(stripComposeModalQueryParams(closePathFromParam || fallback), { replace: true, state })
   }, [isEditing, location.pathname, location.search, navigate])
 
   const confirmClose = useCallback(() => {
@@ -119,7 +130,8 @@ export default function CreatePostModal () {
           <PostEditor
             context={routeParams.context}
             selectedLocation={mapLocation}
-            afterSave={closeModal}
+            afterSave={() => closeModal(true)}
+            onCarriedContentDeclined={() => { carriedContentDeclined.current = true }}
             onCancel={confirmClose}
             setIsDirty={setIsDirty}
             editing={isEditing}

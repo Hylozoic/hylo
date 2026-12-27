@@ -172,14 +172,16 @@ export async function recordUsageSafely (usage) {
 /**
  * Records the tokens of one AI model response, from the summary that
  * summarizeUsage (lib/aiUsage.js) returns. Every kind of token counts.
+ * `reference`, when given, records it at most once (an AI job passes its id).
  */
-export function recordAiUsage ({ groupId, userId, feature, usage }) {
+export function recordAiUsage ({ groupId, userId, feature, usage, reference = null }) {
   if (!usage) return Promise.resolve({ recorded: false })
   const { model = null, inputTokens = 0, outputTokens = 0, cacheReadInputTokens = 0, cacheCreationInputTokens = 0, estimatedCostUsd = null } = usage
   return recordUsageSafely({
     groupId,
     userId,
     feature,
+    reference,
     meter: 'ai_tokens',
     quantity: inputTokens + outputTokens + cacheReadInputTokens + cacheCreationInputTokens,
     costUsd: estimatedCostUsd,

@@ -32,7 +32,7 @@ export default function ProfileCard ({ person, roles = [], showDetails = false, 
         <RoundImage url={person.avatarUrl} className='shadow-xl' large />
         <h2 className='text-foreground text-lg font-bold mt-2 mb-0 text-center'>{person.name}</h2>
         {person.tagline && (
-          <p className='text-foreground/70 text-sm text-center mt-1 mb-0'>{person.tagline}</p>
+          <p className='text-foreground/70 text-sm text-center mt-1 mb-0 break-words max-w-full'>{person.tagline}</p>
         )}
         {showDetails && person.location && (
           <div className='flex items-center gap-1 text-foreground-muted text-xs mt-1'>

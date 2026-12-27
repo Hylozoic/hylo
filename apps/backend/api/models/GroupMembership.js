@@ -189,6 +189,18 @@ module.exports = bookshelf.Model.extend(Object.assign({
     })
   },
 
+  /**
+   * Merge settings into memberships in the database without reading them first,
+   * so concurrent writes to other keys are kept.
+   */
+  mergeSettings (idOrIds, settings, { transacting } = {}) {
+    const query = bookshelf.knex('group_memberships')
+      .whereIn('id', Array.isArray(idOrIds) ? idOrIds : [idOrIds])
+      .update({ settings: bookshelf.knex.raw('coalesce(settings, \'{}\'::jsonb) || ?::jsonb', [JSON.stringify(settings)]) })
+    if (transacting) query.transacting(transacting)
+    return query
+  },
+
   async hasActiveMembership (userOrId, groupOrId) {
     const gm = await this.forPair(userOrId, groupOrId).fetch()
     return !!gm && gm.get('active')

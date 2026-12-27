@@ -3,15 +3,20 @@ import sentry from '../../lib/sentry'
 import emitter from 'socket.io-emitter'
 
 const validMessageTypes = [
+  // A Hylo Pro AI job started running, finished or failed (lib/aiJobs.js), sent to its owner
+  'aiJobUpdated',
   'commentAdded',
   'groupUpdated',
   'messageAdded',
   'messageUpdated',
   'userTyping',
   'newThread',
+  'fundingRoundVotesUpdated',
   'newNotification',
   'newPost',
   'openJoinRequestCountUpdated',
+  // An open Tasks board reloads (see api/models/task/liveUpdates.js)
+  'taskBoardUpdated',
   // Room presence (see RoomPresence service)
   'memberPresent',
   'memberAway'

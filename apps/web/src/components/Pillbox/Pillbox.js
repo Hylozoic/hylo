@@ -2,6 +2,7 @@ import React, { Component } from 'react'
 import { withTranslation } from 'react-i18next'
 import { TransitionGroup, CSSTransition } from 'react-transition-group'
 import { debounce, includes, isEmpty, delay } from 'lodash'
+import { SKILL_MAX_LENGTH } from '@hylo/shared'
 import { getKeyCode, keyMap } from 'util/textInput'
 
 import Button from 'components/ui/button'
@@ -99,6 +100,7 @@ class Pillbox extends Component {
                 <Pill
                   key={pill.id}
                   {...pill}
+                  className='max-w-full whitespace-normal break-words'
                   onClick={handleClick}
                   editable={editable}
                   onRemove={handleDelete}
@@ -124,7 +126,7 @@ class Pillbox extends Component {
                 ref={this.input}
                 type='text'
                 className='bg-darkening/20 rounded-lg text-foreground placeholder-foreground/40  w-full p-4 outline-none focus:outline-focus focus:outline-2'
-                maxLength='30'
+                maxLength={SKILL_MAX_LENGTH}
                 placeholder={placeholder}
                 spellCheck={false}
                 onChange={event => this.handleChange(event.target.value)}

@@ -120,10 +120,33 @@ export const eachIntervalDay = (
   return Array.from({ length: interval.length('day') }, (_, i) => interval.start.plus({ day: i }).toJSDate())
 }
 
+/** How long a post with only one time (a task's due date) lasts on the calendar. */
+export const SINGLE_TIME_MINUTES = 30
+
+/**
+ * A post's start and end on the calendar. A post with only one of them (a task with just a due
+ * date, which is its end time) is shown at that time, for SINGLE_TIME_MINUTES (to the end of its day at most).
+ */
+export const calendarTimes = (
+  post: HyloPost
+) : { startTime: string, endTime: string } => {
+  const toIso = (time: any) => time ? DateTimeHelpers.toDateTime(time, { locale: getLocaleFromLocalStorage() }).toISO() : null
+  const start = toIso(post.startTime)
+  const end = toIso(post.endTime)
+  if (start && end) return { startTime: start, endTime: end }
+  const at = start || end
+  if (!at) return { startTime: null, endTime: null }
+  // Kept within its day, so a late due date isn't drawn over two days
+  const from = DateTime.fromISO(at)
+  const until = DateTime.min(from.plus({ minutes: SINGLE_TIME_MINUTES }), from.endOf('day'))
+  return { startTime: at, endTime: until.toISO() }
+}
+
 export const isMultiday = (
   post: HyloPost
 ) : boolean => {
-  return !DateTime.fromISO(post.startTime).hasSame(DateTime.fromISO(post.endTime), 'day')
+  const { startTime, endTime } = calendarTimes(post)
+  return !DateTime.fromISO(startTime).hasSame(DateTime.fromISO(endTime), 'day')
 }
 
 /** Build create-post URL for a new event on a specific calendar day. */

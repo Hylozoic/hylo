@@ -8,7 +8,7 @@ import {
   uploadedFileToAttachment,
   filestackPicker
 } from 'client/filestack'
-import { ID_FOR_NEW } from 'components/AttachmentManager/AttachmentManager.store'
+import { ID_FOR_NEW, uploadTargetId } from 'components/AttachmentManager/AttachmentManager.store'
 import Icon from 'components/Icon'
 import useUploadLimit from 'hooks/useUploadLimit'
 import uploadAttachment from 'store/actions/uploadAttachment'
@@ -61,7 +61,7 @@ export default function UploadAttachmentButton ({
     } else {
       let uploadedAttachment
       try {
-        uploadedAttachment = await dispatch(uploadAttachment(type, id, attachment, { groupIds }))
+        uploadedAttachment = await dispatch(uploadAttachment(type, id, attachment, uploadTargetId(id), { groupIds }))
       } catch (error) {
         // The upload action rejects when /noo/upload responds with an error
         return uploadFailed(error)
@@ -75,7 +75,8 @@ export default function UploadAttachmentButton ({
     onLoadingChange?.(false)
   }
 
-  const onUploadDone = async ({ filesUploaded }) => {
+  const onUploadDone = async ({ filesUploaded = [], filesFailed = [] }) => {
+    if (filesFailed.length > 0) uploadFailed(new Error('File upload failed'))
     try {
       for (const filestackFileObject of filesUploaded) {
         await onFileUploadFinished(filestackFileObject)

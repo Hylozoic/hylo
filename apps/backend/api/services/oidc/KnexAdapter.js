@@ -1,5 +1,19 @@
 const oidc_payloads = "oidc_payloads"
 
+// oidc-provider rejects these when they are present but null or empty.
+const OPTIONAL_CLIENT_URIS = ["logo_uri", "client_uri", "policy_uri", "tos_uri"]
+
+/**
+ * Removes empty optional client URLs so an already-saved app can still sign in.
+ */
+function omitEmptyClientUris (payload) {
+  const next = { ...payload }
+  for (const field of OPTIONAL_CLIENT_URIS) {
+    if (!next[field]) delete next[field]
+  }
+  return next
+}
+
 const types = [
   "Session",
   "AccessToken",
@@ -52,16 +66,16 @@ class DbAdapter {
   }
 
   _result(r) {
-    return r.length > 0
-      ? {
-        ...r[0].payload,
-        ...(r[0].consumed_at ? { consumed: true } : undefined),
-      }
-      : undefined
+    if (!(r.length > 0)) return undefined
+    const payload = this.type === "Client"
+      ? omitEmptyClientUris(r[0].payload)
+      : { ...r[0].payload }
+    if (r[0].consumed_at) payload.consumed = true
+    return payload
   }
 
   _findBy(obj) {
-    return this._rows(obj).then(this._result)
+    return this._rows(obj).then(rows => this._result(rows))
   }
 
   find(id) {

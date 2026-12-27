@@ -154,6 +154,41 @@ describe('Search', function () {
       expect(query).to.contain('SELECT group_id, COUNT(group_id) as size from group_memberships GROUP BY group_id')
     })
 
+    describe('with farmQuery', () => {
+      let farm, otherFarm
+
+      before(async () => {
+        const extension = await Extension.find('farm-onboarding') || await new Extension({ type: 'farm-onboarding' }).save()
+        farm = await factories.group({ name: 'Veggie Farm' }).save()
+        otherFarm = await factories.group({ name: 'Dairy Farm' }).save()
+        await new GroupExtension({ group_id: farm.id, extension_id: extension.id, data: { types: ['vegetable_farm'], certifications_current_detail: ['organic'] } }).save()
+        await new GroupExtension({ group_id: otherFarm.id, extension_id: extension.id, data: { types: ['dairy_farm'] } }).save()
+      })
+
+      const search = farmQuery => Search.forGroups({
+        groupIds: [farm.id, otherFarm.id],
+        limit: 10,
+        farmQuery: { farmType: '', productCategories: '', certOrManagementPlan: '', ...farmQuery }
+      }).fetchAll()
+
+      it('filters by farm type', async () => {
+        const groups = await search({ farmType: 'vegetable_farm' })
+        expect(groups.map(g => g.id)).to.deep.equal([farm.id])
+      })
+
+      it('filters by certification or management plan', async () => {
+        const groups = await search({ certOrManagementPlan: 'organic' })
+        expect(groups.map(g => g.id)).to.deep.equal([farm.id])
+      })
+
+      it('treats SQL in farmQuery values as data', async () => {
+        const injection = 'nomatch"]}\' OR 1=1 OR \'x\'=\'x'
+        expect((await search({ farmType: injection })).length).to.equal(0)
+        expect((await search({ productCategories: injection })).length).to.equal(0)
+        expect((await search({ certOrManagementPlan: injection })).length).to.equal(0)
+      })
+    })
+
     describe('sorted by recent activity', () => {
       let busy, lively, quiet, dormant
 

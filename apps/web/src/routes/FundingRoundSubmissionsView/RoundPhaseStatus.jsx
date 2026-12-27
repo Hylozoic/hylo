@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { useGroupRouteOpts } from 'contexts/SpaceGroupContext'
 import { spaceUrl } from '@hylo/navigation'
 import { formatUserDatePair } from 'util/dateFormat'
+import tokenAllocationLimits from 'util/tokenAllocationLimits'
 
 const SUBMISSIONS_LINK_MARKER = '__SUBMISSIONS_LINK__'
 
@@ -45,6 +46,7 @@ export default function RoundPhaseStatus ({
   const submissionsCloseDate = round.submissionsCloseAt
   const votingOpensDate = round.votingOpensAt
   const votingClosesDate = round.votingClosesAt
+  const { minTokenAllocation, maxTokenAllocation } = tokenAllocationLimits(round)
 
   // Late joiners cannot vote unless the round decided they can
   const joinedAfterVotingStarted = round.joinedAt && votingOpensDate &&
@@ -225,19 +227,19 @@ export default function RoundPhaseStatus ({
           </span>
           {canVote && !cannotVoteAsLateJoiner && (
             <div className='flex flex-row gap-3 opacity-50'>
-              {typeof round.minTokenAllocation === 'number' && round.minTokenAllocation > 0 && (
+              {minTokenAllocation > 0 && (
                 <p className='text-xs text-foreground/80 mb-1 font-normal pt-0 mt-0 border-r-2 border-foreground/20 pr-2'>
                   {t('Minimum of {{minTokenAllocation}} {{tokenType}} / {{submissionDescriptor}}', {
-                    minTokenAllocation: round.minTokenAllocation,
+                    minTokenAllocation,
                     tokenType: round.tokenType || t('Votes'),
                     submissionDescriptor: round.submissionDescriptor
                   })}
                 </p>
               )}
-              {typeof round.maxTokenAllocation === 'number' && round.maxTokenAllocation > 0 && (
+              {maxTokenAllocation > 0 && (
                 <p className='text-xs text-foreground/80 mb-1 font-normal pt-0 mt-0'>
                   {t('Maximum of {{maxTokenAllocation}} {{tokenType}} / {{submissionDescriptor}}', {
-                    maxTokenAllocation: round.maxTokenAllocation,
+                    maxTokenAllocation,
                     tokenType: round.tokenType || t('Votes'),
                     submissionDescriptor: round.submissionDescriptor
                   })}
