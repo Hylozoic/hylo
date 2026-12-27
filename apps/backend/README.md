@@ -37,7 +37,7 @@ Create a `.env` file in the root directory by copying .env.example. More info ab
 * `DATABASE_URL`: set to your local DB instance
 * `EMAIL_SENDER`: set to your email address
 * `MAPBOX_TOKEN`: get a token from [Mapbox](https://www.mapbox.com/) or email dev@hylo.com for one
-* `OIDC_KEYS`: set to a base64 string of a RSA key, you can generate one with `openssl genrsa 2048 | base64`
+* `OIDC_KEYS`: set to a base64 string of a RSA key, you can generate one with `openssl genrsa 3072 | base64`
 * `SENTRY_DSN`: server DSN from the shared Sentry project (Settings → Client Keys). Leave unset locally to disable reporting. See [docs/sentry-setup.md](../../docs/sentry-setup.md).
 * `SENTRY_ENV`: optional environment tag (`production` / `staging` / `reviewApp`); defaults to `NODE_ENV`
 * `SENDWITHUS_KEY`: set up a test key in SendWithUs to send all email only to you (ask someone with admin rights to set this up)
@@ -205,7 +205,7 @@ For more information about Stripe webhooks, see the [Stripe Webhooks documentati
 ### Setting up to handle auth with JWTs and become an OpenID Connect provider
 - Run `yarn generate-rsa-key-base64`
 - Copy generated base64 string to .env file: `OIDC_KEYS=base64key`
-- You can add multiple keys by separating them with a comma (to rotate keys in the future)
+- You can add multiple keys by separating them with a comma (to rotate keys in the future). The first key signs new tokens; every key is accepted when verifying, so put the new key first and remove the old one once its tokens have expired
 
 ### running tests
 

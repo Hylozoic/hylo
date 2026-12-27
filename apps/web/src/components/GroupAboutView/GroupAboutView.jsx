@@ -1,5 +1,6 @@
 import { BadgeDollarSign, Bell, Check, ChevronRight, Copy, ExternalLink, Info, Link2, LogOut, MapPin, Network, Settings, ShieldCheck, Users } from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { TextHelpers } from '@hylo/shared'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, useNavigate } from 'react-router-dom'
@@ -103,15 +104,20 @@ function AboutPanel ({ group, parentGroup, isSpace, membership, onLeave, onOpenM
     <div className='flex flex-col gap-4'>
       {group.purpose && (
         <AboutCard title={t('Purpose')}>
-          <p className='m-0 text-sm leading-relaxed text-foreground/80'>{group.purpose}</p>
+          <div className='text-sm leading-relaxed text-foreground/80 global-postContent [&_p:last-child]:mb-0'>
+            <ClickCatcher groupSlug={group.slug}>
+              <HyloHTML html={TextHelpers.markdown(group.purpose)} />
+            </ClickCatcher>
+          </div>
         </AboutCard>
       )}
       {(group.description || websiteUrl) && (
         <AboutCard title={t('Description')}>
           {group.description && (
-            <div className='text-sm leading-relaxed text-foreground/80 global-postContent'>
+            <div className='text-sm leading-relaxed text-foreground/80 global-postContent [&_p:last-child]:mb-0'>
               <ClickCatcher groupSlug={group.slug}>
-                <HyloHTML html={group.description} />
+                {/* Saved as plain text from a textarea: markdown keeps its paragraphs and line breaks, and sanitizes */}
+                <HyloHTML html={TextHelpers.markdown(group.description)} />
               </ClickCatcher>
             </div>
           )}

@@ -1,5 +1,6 @@
 import compact from 'lodash/compact.js'
 import validator from 'validator'
+import { TAGLINE_MAX_LENGTH } from './constants'
 const { isURL } = validator
 
 // Validators return a string describing the error if invalid, or null if valid.
@@ -41,6 +42,14 @@ export const validateUser = {
     const validators = [onlyWhitespace]
     const invalidReasons = compact(validators.map(validator => validator(name)))
     return invalidReasons.length ? `Name ${invalidReasons.join(', ')}.` : null
+  },
+
+  // Tagline is optional: null/undefined clears it.
+  tagline (tagline) {
+    if (tagline === null || tagline === undefined) return null
+    if (typeof tagline !== 'string') return 'Tagline must be a string.'
+    const invalidReason = lengthGreaterThan(TAGLINE_MAX_LENGTH)(tagline)
+    return invalidReason ? `Tagline ${invalidReason}.` : null
   }
 }
 
