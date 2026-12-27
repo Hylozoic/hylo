@@ -113,6 +113,8 @@ const {
   updateStripeOffering,
   createStripeCheckoutSession
 } = mock.reRequire('./stripe')
+// Files loaded later (models, controllers) must get the real service, not this partial mock
+mock.stop('../../services/StripeService')
 
 describe('Stripe Mutations', () => {
   let user, adminUser, group

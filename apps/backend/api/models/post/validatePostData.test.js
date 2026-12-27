@@ -1,4 +1,4 @@
-import validatePostData, { groupAcceptsPostType, assertGroupsAcceptPostType, destinationLabel, POST_TYPE_NOT_ACCEPTED } from './validatePostData'
+import validatePostData, { groupAcceptsPostType, lockProjectPostType, withoutNewProjectType, assertGroupsAcceptPostType, destinationLabel, POST_TYPE_NOT_ACCEPTED } from './validatePostData'
 
 describe('validatePostData', () => {
   var user, inGroup, notInGroup
@@ -52,6 +52,21 @@ describe('validatePostData', () => {
     const data = {name: 't', type: Post.Type.PROJECT, group_ids: [inGroup.id]}
     return validatePostData(user.id, data)
     .catch(() => expect.fail('should resolve'))
+  })
+})
+
+describe('project post type on a group', () => {
+  it('drops project from a new group list and leaves other values alone', () => {
+    expect(withoutNewProjectType(['discussion', 'project', 'task'])).to.deep.equal(['discussion', 'task'])
+    expect(withoutNewProjectType(null)).to.equal(null)
+    expect(withoutNewProjectType(undefined)).to.equal(undefined)
+  })
+
+  it('keeps project on an update only when the group already accepts it', () => {
+    expect(lockProjectPostType(['discussion', 'project'], ['discussion', 'project', 'event'])).to.deep.equal(['discussion', 'project', 'event'])
+    expect(lockProjectPostType(null, ['discussion', 'project'])).to.deep.equal(['discussion', 'project'])
+    expect(lockProjectPostType(['discussion'], ['discussion', 'project'])).to.deep.equal(['discussion'])
+    expect(lockProjectPostType(['discussion', 'project'], ['discussion'])).to.deep.equal(['discussion'])
   })
 })
 

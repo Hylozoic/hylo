@@ -140,14 +140,18 @@ const applyGroupAccessFilter = (qb, groupAccess) => {
     }
 
     if (!hasExplicitGroupIds) {
+      // Public posts outside the user's groups show up only when they're in the
+      // Commons; one made public elsewhere is open by link but not listed
       this.orWhereIn('post_id', function () {
         this.select('id').from('posts').where({ is_public: true, active: true })
+          .whereIn('id', Group.selectPublicPostIdsInCommons())
       })
         .orWhereIn('comment_id', function () {
           this.select('c.id')
             .from('comments as c')
             .join('posts as p', 'p.id', 'c.post_id')
             .where({ 'p.is_public': true, 'c.active': true })
+            .whereIn('p.id', Group.selectPublicPostIdsInCommons())
         })
     }
 

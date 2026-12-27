@@ -1,4 +1,4 @@
-/* global FundingRound, Group, GroupMembership, GroupRole, Responsibility, Queue, bookshelf, Post, PostUser */
+/* global FundingRound, Group, GroupMembership, GroupRole, Responsibility, bookshelf, Post, PostUser */
 import { omit } from 'lodash'
 import { GraphQLError } from 'graphql'
 import convertGraphqlData from './convertGraphqlData'
@@ -17,6 +17,16 @@ function parseFundingRoundDate (value) {
 }
 
 // XXX: convertGraphqlData turns Date objects into {} — re-parse from original input
+/** Point the submissions menu item at the round's unit term. */
+async function syncSubmissionViewName (groupId, plural, { transacting } = {}) {
+  if (!groupId || !plural) return
+  const query = bookshelf.knex('group_views')
+    .where({ group_id: groupId, type: 'funding-round-submissions' })
+    .update({ name: plural, updated_at: new Date() })
+  if (transacting) query.transacting(transacting)
+  await query
+}
+
 const fixDateFields = (attrs, data) => {
   const dateFields = [
     { from: 'votingOpensAt', to: 'voting_opens_at' },
@@ -82,11 +92,14 @@ export async function createFundingRound (userId, data) {
     await group.save({ funding_round_id: round.id }, { patch: true })
   }
 
+  await syncSubmissionViewName(group.id, round.get('submission_descriptor_plural'))
+
   return round
 }
 
 export async function updateFundingRound (userId, id, data) {
-  return bookshelf.transaction(async transacting => {
+  const notifications = []
+  const updatedRound = await bookshelf.transaction(async transacting => {
     const round = await FundingRound.where({ id }).fetch({ transacting })
     if (!round) throw new GraphQLError('FundingRound not found')
 
@@ -122,6 +135,16 @@ export async function updateFundingRound (userId, id, data) {
 
     if (currentAllowSelfVoting === true && newAllowSelfVoting === false && isVotingPhase) {
       const spaceId = round.get('group_id')
+
+      // Lock every participant, not just current self voters, so allocations already in flight finish
+      // before self votes are found, and new ones wait and then see that self voting is off
+      await bookshelf.knex('group_memberships')
+        .where({ group_id: spaceId, active: true })
+        .orderBy('id')
+        .forUpdate()
+        .select('id')
+        .transacting(transacting)
+
       const selfVotes = await bookshelf.knex('groups_posts')
         .join('posts', 'posts.id', 'groups_posts.post_id')
         .join('posts_users', 'posts_users.post_id', 'groups_posts.post_id')
@@ -142,12 +165,15 @@ export async function updateFundingRound (userId, id, data) {
         const tokensToReturn = selfVote.tokens_allocated_to || 0
 
         if (tokensToReturn > 0) {
-          const membership = await GroupMembership.forPair(voterId, spaceId).fetch({ transacting })
-          if (membership) {
-            const currentRemaining = membership.get('settings')?.tokensRemaining || 0
-            membership.addSetting({ tokensRemaining: currentRemaining + tokensToReturn })
-            await membership.save({ settings: membership.get('settings') }, { transacting, patch: true })
-          }
+          await bookshelf.knex('group_memberships')
+            .where({ group_id: spaceId, user_id: voterId, active: true })
+            .update({
+              settings: bookshelf.knex.raw(
+                'coalesce(settings, \'{}\'::jsonb) || jsonb_build_object(\'tokensRemaining\', coalesce((settings->>\'tokensRemaining\')::int, 0) + ?::int)',
+                [tokensToReturn]
+              )
+            })
+            .transacting(transacting)
 
           // Clear the allocation
           await bookshelf.knex('posts_users')
@@ -163,10 +189,16 @@ export async function updateFundingRound (userId, id, data) {
 
     await round.save({ updated_at: new Date(), ...updatedAttrs }, { transacting, patch: true })
 
-    await doPhaseTransition(userId, round, { transacting })
+    if (updatedAttrs.submission_descriptor_plural) {
+      await syncSubmissionViewName(round.get('group_id'), updatedAttrs.submission_descriptor_plural, { transacting })
+    }
+
+    await doPhaseTransition(userId, round, { transacting, notifications })
 
     return round
   })
+  await FundingRound.queuePhaseNotifications(notifications)
+  return updatedRound
 }
 
 export async function deleteFundingRound (userId, id) {
@@ -200,19 +232,22 @@ export async function leaveFundingRound (userId, roundId) {
   return FundingRound.find(roundId)
 }
 
-// Perform a phase transition for a funding round
-export async function doPhaseTransition (userId, roundOrId, { transacting } = {}) {
+// Perform a phase transition for a funding round.
+// When the caller passes its own transaction it must also pass a `notifications` array,
+// and queue them with FundingRound.queuePhaseNotifications after that transaction commits.
+export async function doPhaseTransition (userId, roundOrId, { transacting, notifications } = {}) {
   if (!transacting) {
-    return bookshelf.transaction(async trx => {
-      return await doPhaseTransition(userId, roundOrId, { transacting: trx })
-    })
+    const pending = []
+    const round = await bookshelf.transaction(trx => doPhaseTransition(userId, roundOrId, { transacting: trx, notifications: pending }))
+    await FundingRound.queuePhaseNotifications(pending)
+    return round
   }
 
   const round = typeof roundOrId === 'object' ? roundOrId : await FundingRound.find(roundOrId)
   if (!round) throw new GraphQLError('FundingRound not found')
 
   const now = new Date()
-  const currentPhase = await round.spaceStatus({ transacting })
+  const currentPhase = await FundingRound.lockSpaceStatus(round, { transacting })
   const submissionsOpenAt = round.get('submissions_open_at')
   const submissionsCloseAt = round.get('submissions_close_at')
   const votingOpensAt = round.get('voting_opens_at')
@@ -248,7 +283,7 @@ export async function doPhaseTransition (userId, roundOrId, { transacting } = {}
   if (newPhase !== currentPhase) {
     await round.setSpaceStatus(newPhase, { transacting })
     if (newPhase !== FundingRound.PHASES.DRAFT && newPhase !== FundingRound.PHASES.PUBLISHED) {
-      Queue.classMethod('FundingRound', 'sendPhaseTransitionNotifications', { roundId: round.id, phase: newPhase })
+      notifications.push({ roundId: round.id, phase: newPhase })
     }
   }
 
@@ -281,56 +316,76 @@ export async function allocateTokensToSubmission (userId, postId, tokens) {
   const isParticipating = await fundingRound.isParticipating(userId)
   if (!isParticipating) throw new GraphQLError('You must be participating in this round to allocate tokens')
 
-  // Check if user has permission to vote
-  const canVote = await fundingRound.canUserVote(userId)
-  if (!canVote) throw new GraphQLError('You do not have the required role to vote in this funding round')
+  const savedPost = await bookshelf.transaction(async transacting => {
+    // Lock the voter's membership row so their concurrent allocations run one at a time and can't double spend the balance.
+    // Leaving the round and turning off self voting take the same lock, so the round is re-read below once we hold it.
+    const membership = await GroupMembership.query(q => {
+      q.where({ user_id: userId, group_id: fundingRound.get('group_id'), active: true })
+      q.forUpdate()
+    }).fetch({ transacting })
+    if (!membership) throw new GraphQLError('User not found in funding round')
 
-  // Check if self-voting is allowed
-  const allowSelfVoting = fundingRound.get('allow_self_voting')
-  const postCreatorId = post.get('user_id')
-  if (!allowSelfVoting && parseInt(postCreatorId) === parseInt(userId)) {
-    throw new GraphQLError('You cannot vote on your own submission')
-  }
+    const round = await FundingRound.where({ id: fundingRound.id }).fetch({ transacting })
 
-  // Check if tokens have been distributed (voting phase has started)
-  const phase = await fundingRound.spaceStatus()
-  if (phase !== FundingRound.PHASES.VOTING && phase !== FundingRound.PHASES.COMPLETED) {
-    throw new GraphQLError('Voting has not started yet')
-  }
+    // Check the voter role under lock so a role removed mid-request can't let one more vote through
+    if (!(await round.canUserVote(userId, { transacting }))) {
+      throw new GraphQLError('You do not have the required role to vote in this funding round')
+    }
 
-  // Get user's current token balance from space membership
-  const membership = await GroupMembership.forPair(userId, fundingRound.get('group_id')).fetch()
-  if (!membership) throw new GraphQLError('User not found in funding round')
+    // Check if self-voting is allowed
+    if (!round.get('allow_self_voting') && parseInt(post.get('user_id')) === parseInt(userId)) {
+      throw new GraphQLError('You cannot vote on your own submission')
+    }
 
-  // Get current allocation to this post
-  const postUser = await PostUser.find(postId, userId)
-  const currentAllocation = postUser ? postUser.get('tokens_allocated_to') || 0 : 0
+    // Votes are only accepted during voting, including before the cron moves a round past its close time
+    const phase = await round.spaceStatus({ transacting })
+    const votingClosesAt = round.get('voting_closes_at')
+    if (phase === FundingRound.PHASES.COMPLETED || (phase === FundingRound.PHASES.VOTING && votingClosesAt && new Date(votingClosesAt) <= new Date())) {
+      throw new GraphQLError('Voting has closed')
+    }
+    if (phase !== FundingRound.PHASES.VOTING) {
+      throw new GraphQLError('Voting has not started yet')
+    }
 
-  // Calculate the difference
-  const tokenDifference = tokens - currentAllocation
+    // Get current allocation to this post
+    const postUser = await PostUser.find(postId, userId, { transacting })
+    const currentAllocation = postUser ? postUser.get('tokens_allocated_to') || 0 : 0
 
-  // Check if user has enough tokens
-  const tokensRemaining = membership.get('settings')?.tokensRemaining || 0
-  if (tokenDifference > tokensRemaining) {
-    throw new GraphQLError(`Not enough tokens remaining. You have ${tokensRemaining} tokens remaining.`)
-  }
+    // Calculate the difference
+    const tokenDifference = tokens - currentAllocation
 
-  // Update or create PostUser record
-  if (postUser) {
-    await postUser.updateAndSave({ tokens_allocated_to: tokens })
-  } else {
-    await PostUser.forge({
-      post_id: postId,
-      user_id: userId,
-      tokens_allocated_to: tokens,
-      following: false,
-      active: true
-    }).save()
-  }
+    const { min, max } = round.allocationLimits()
+    if (tokens > max) {
+      throw new GraphQLError(`Cannot allocate more than ${max} tokens per submission`)
+    }
+    if (tokens > 0 && tokens < min) {
+      throw new GraphQLError(`Must allocate at least ${min} tokens or 0`)
+    }
 
-  // Update user's remaining tokens on membership settings
-  membership.addSetting({ tokensRemaining: tokensRemaining - tokenDifference })
-  await membership.save({ settings: membership.get('settings') }, { patch: true })
+    // Check if user has enough tokens
+    const tokensRemaining = membership.get('settings')?.tokensRemaining || 0
+    if (tokenDifference > tokensRemaining) {
+      throw new GraphQLError(`Not enough tokens remaining. You have ${tokensRemaining} tokens remaining.`)
+    }
 
-  return post
+    // Update or create PostUser record
+    if (postUser) {
+      await postUser.updateAndSave({ tokens_allocated_to: tokens }, { transacting })
+    } else {
+      await PostUser.forge({
+        post_id: postId,
+        user_id: userId,
+        tokens_allocated_to: tokens,
+        following: false,
+        active: true
+      }).save({}, { transacting })
+    }
+
+    await GroupMembership.mergeSettings(membership.id, { tokensRemaining: tokensRemaining - tokenDifference }, { transacting })
+
+    return post
+  })
+
+  await FundingRound.broadcastVoteTotals(fundingRound, [postId], { voterUserId: userId, tokensAllocated: tokens, postId })
+  return savedPost
 }

@@ -10,7 +10,7 @@ import CalendarHeaderActionsMode from './header/actions/calendar-header-actions-
 import CalendarProvider from './calendar-provider'
 import { DateTimeHelpers } from '@hylo/shared'
 import { getLocaleFromLocalStorage } from 'util/locale'
-import { isMultiday } from './calendar-util'
+import { calendarTimes, isMultiday } from './calendar-util'
 import CalendarBodyDay from './body/day/calendar-body-day'
 
 export default function Calendar ({
@@ -28,10 +28,11 @@ export default function Calendar ({
 }) {
   // map posts objects to calendar "event" objects
   const events = posts.map((post) => {
+    const { startTime, endTime } = calendarTimes(post)
     return {
       id: post.id,
-      start: DateTimeHelpers.toDateTime(post.startTime, { locale: getLocaleFromLocalStorage() }).toJSDate(),
-      end: DateTimeHelpers.toDateTime(post.endTime, { locale: getLocaleFromLocalStorage() }).toJSDate(),
+      start: DateTimeHelpers.toDateTime(startTime, { locale: getLocaleFromLocalStorage() }).toJSDate(),
+      end: DateTimeHelpers.toDateTime(endTime, { locale: getLocaleFromLocalStorage() }).toJSDate(),
       title: post.title,
       type: post.type,
       multiday: isMultiday(post),

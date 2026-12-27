@@ -7,6 +7,7 @@ import {
 } from 'store/constants'
 
 import reducer, {
+  approximateBoundingBox,
   fetchGroupsForMap,
   fetchMembers,
   fetchPostsForDrawer,
@@ -32,6 +33,18 @@ describe('formatBoundingBox', () => {
   })
 })
 
+describe('approximateBoundingBox', () => {
+  it('contains its center, and a closer zoom covers less ground', () => {
+    const wide = approximateBoundingBox({ lat: -14.5, lng: -138.5, zoom: 11 })
+    const close = approximateBoundingBox({ lat: -14.5, lng: -138.5, zoom: 14 })
+    expect(wide[0]).toBeLessThan(-138.5)
+    expect(wide[2]).toBeGreaterThan(-138.5)
+    expect(wide[1]).toBeLessThan(-14.5)
+    expect(wide[3]).toBeGreaterThan(-14.5)
+    expect(close[2] - close[0]).toBeLessThan(wide[2] - wide[0])
+  })
+})
+
 describe('fetchPostsforMap', () => {
   it('works for a group', () => {
     expect(fetchPostsForMap({
@@ -52,6 +65,14 @@ describe('fetchPostsforMap', () => {
       search: 'graphic design',
       filter: 'request'
     })).toMatchSnapshot()
+  })
+
+  it('asks for every post type the map draws, tasks included', () => {
+    // Without types the backend returns only the stream's default types, which leave out tasks
+    const { types } = fetchPostsForMap({ context: 'groups', slug: 'foo' }).graphql.variables
+    expect(types).toEqual(expect.arrayContaining(['task', 'project', 'event', 'discussion', 'proposal']))
+    expect(types).not.toContain('member')
+    expect(types).not.toContain('group')
   })
 
   it('stores query results under the same key the map selectors use', () => {

@@ -22,6 +22,9 @@ export const EMAIL_REASONS = new Set([
   'trackEnrollment',
   'postFulfilled',
   'postUnfulfilled',
+  'taskAssigned',
+  'taskDueSoon',
+  'taskStatusChanged',
   'fundingRoundNewSubmission',
   'fundingRoundPhaseTransition',
   'fundingRoundReminder'

@@ -127,7 +127,8 @@ describe('GlobalNav', () => {
     )
 
     const pinnedSpace = await screen.findByTestId('global-nav-space-space-id')
-    expect(pinnedSpace).toHaveAttribute('aria-label', 'Pinned Space')
+    // The sortable wrapper, not the tile, is the named keyboard stop for a pinned item
+    expect(pinnedSpace.closest('[aria-label="Pinned Space"]')).not.toBeNull()
     // The parent group's avatar fills the whole tile, like a group item
     expect(pinnedSpace).toHaveStyle({ backgroundImage: 'url(/parent-avatar.jpg)' })
     // The space's icon sits in a small badge in the corner
@@ -171,5 +172,15 @@ describe('GlobalNav', () => {
     } finally {
       mockRouteParams = {}
     }
+  })
+
+  it('exposes Settings and Help as named buttons', async () => {
+    render(
+      <GlobalNav routeParams={{ context: 'all', view: 'all' }} />,
+      { wrapper: providersWithMe() }
+    )
+
+    expect(await screen.findByRole('button', { name: 'Settings' })).toHaveAttribute('type', 'button')
+    expect(screen.getByRole('button', { name: 'Help' })).toHaveAttribute('type', 'button')
   })
 })
