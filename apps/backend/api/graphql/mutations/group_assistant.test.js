@@ -2,10 +2,10 @@
 /* global Group, GroupMembership, HyloProSubscription, Queue, bookshelf */
 import { GROUP_ASSISTANT_AGREEMENT, GROUP_ASSISTANT_AGREEMENT_EARLIER_DESCRIPTIONS, GROUP_ASSISTANT_PRO_FEATURE } from '@hylo/shared'
 import factories from '../../../test/setup/factories'
-import { askGroupAssistant as startAsking, assistantForMember, groupAssistant, markGroupAssistantDraftPosted, runAssistantTurn, saveGroupAssistantVoiceNote, setGroupAssistantConsent, updateGroupAssistantSettings, updateGroupAssistantVoice } from './group_assistant'
+import { askGroupAssistant as startAsking, askGroupQuestion as startQuestion, assistantForMember, groupAssistant, markGroupAssistantDraftPosted, runAssistantTurn, runChatSummary, runGroupQuestion, saveGroupAssistantVoiceNote, setGroupAssistantConsent, summarizeGroupChat as startSummary, updateGroupAssistantSettings, updateGroupAssistantVoice } from './group_assistant'
 import { getAiJob, runAiJob, startAiJob } from '../../../lib/aiJobs'
 import { fetchAssistantContent, fetchAssistantMembers, formatAssistantContent, memberAliases, summarizeAssistantMembers } from '../../../lib/groupAssistantContent'
-import { assistantTurn, formatThreadForModel } from '../../../lib/groupAssistant'
+import { assistantTurn, formatThreadForModel, memberAnswer } from '../../../lib/groupAssistant'
 import { addAssistantAgreement, assistantAgreementRowId, assistantConsentFor, consentingMemberIds, groupAssistantAgreementId, setAssistantConsent } from '../../../lib/groupAssistantConsent'
 import makeModels from '../makeModels'
 
@@ -24,6 +24,20 @@ async function askGroupAssistant (args, deps = {}) {
   if (job.status === 'failed') throw new Error(job.error)
   return { messages: [started.messages[0], job.result.message], usage: job.result.usage, job }
 }
+
+// A member's summary or question is written in a job too. These start it, run it as the worker
+// would and give back its result, or reject with its error (and error code) if it failed.
+async function runMemberJob (start, run, kind, args, deps) {
+  const started = await start(args, { ...deps, startJob })
+  expect(started).to.include({ kind, status: 'pending' })
+  const data = queued.find(item => item.jobId === started.id)
+  await runAiJob(data, { handlers: { [kind]: (input, context) => run(input, context, deps) } })
+  const job = await getAiJob({ userId: args.userId, id: started.id })
+  if (job.status === 'failed') throw Object.assign(new Error(job.error), { extensions: { code: job.errorCode } })
+  return job.result
+}
+const summarizeGroupChat = (args, deps = {}) => runMemberJob(startSummary, runChatSummary, 'memberChatSummary', args, deps)
+const askGroupQuestion = (args, deps = {}) => runMemberJob(startQuestion, runGroupQuestion, 'memberQuestion', args, deps)
 
 describe('group assistant', () => {
   let steward, member, group, space, otherSpace, otherGroup, postInGroup, postInSpace, postInOtherSpace, postElsewhere, directMessage
@@ -584,6 +598,91 @@ describe('group assistant', () => {
       }
     })
 
+    it('names everyone by an alias in a member\'s question and chat summary, the member asking included, and puts names back in their answer (A-10)', async () => {
+      await setAssistantConsent(other.id, group.id, false)
+      expect(await assistantConsentFor(steward.id, group.id)).to.equal('accepted')
+      expect(await assistantConsentFor(member.id, group.id)).to.equal('accepted')
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { enabled: true, readableGroupIds: [String(group.id), String(space.id)], summarize: true, answerMembers: true } })
+      await space.addMembers([member.id])
+      const mention = person => `<a class="mention" data-type="mention" data-id="${person.id}" data-label="${person.get('name')}">${person.get('name')}</a>`
+      const post = await makePost('Garden rota', [group], {
+        user_id: steward.id,
+        description: `<p>${mention(member)} asked ${mention(other)} to water. Mail maria@example.org or see https://www.hylo.com/members/${steward.id}</p>`
+      })
+      const chat = async (author, description) => {
+        const row = await factories.post({ name: '', description, type: 'chat', user_id: author.id }).save()
+        await bookshelf.knex('groups_posts').insert({ post_id: row.id, group_id: space.id })
+        return row
+      }
+      const chats = [
+        await chat(steward, `<p>Picnic Sunday? ${mention(other)} brings bread, ask ned MEMBER or ned@example.org</p>`),
+        await chat(member, '<p>I am Ned Member, count me in with Maria Steward</p>'),
+        await chat(other, '<p>Olive here, private plans</p>')
+      ]
+      // The real member answer with a fake client, so the test sees exactly what would be sent to the model
+      const client = {
+        beta: {
+          messages: {
+            create: async request => {
+              client.requests.push(request)
+              return { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text: JSON.stringify(client.answer(request)) }] }
+            }
+          }
+        },
+        requests: []
+      }
+      const aliasIn = (text, pattern) => text.match(pattern)[1]
+      const memberDeps = answer => ({ isConfigured: () => true, withinLimit: async () => true, memberAnswer: request => { client.answer = answer; return memberAnswer(request, { client }) } })
+      const sent = () => JSON.stringify(client.requests[client.requests.length - 1])
+      const expectNoNames = payload => {
+        // Nobody's name, mention, user id, email or profile link reaches the model, whether they share or not
+        for (const name of [/olive/i, /maria/i, /ned member/i]) expect(payload).not.to.match(name)
+        for (const email of ['maria@example.org', 'ned@example.org']) expect(payload).not.to.contain(email)
+        expect(payload).not.to.contain('/members/')
+        expect(payload).not.to.contain('data-id')
+        expect(payload).not.to.contain('data-type')
+      }
+      try {
+        // Ask Axl
+        let olive, maria, ned
+        const answered = await askGroupQuestion({ userId: member.id, groupId: group.id, text: 'What did I ask olive other? I am Ned Member (ned@example.org)' }, memberDeps(request => {
+          const prompt = request.messages[0].content
+          ned = aliasIn(prompt, /Question from the member asking, (Member \d+):/)
+          olive = aliasIn(prompt, /What did I ask (Member \d+)\?/)
+          maria = aliasIn(prompt, new RegExp(`Post #${post.id} \\[discussion\\] in "[^"]*" by (Member \\d+)`))
+          return { text: `${ned} asked ${olive} to water, says ${maria}.`, postIds: [String(post.id)] }
+        }))
+        let payload = sent()
+        expectNoNames(payload)
+        expect(new Set([olive, maria, ned]).size).to.equal(3)
+        expect(payload).to.contain(`${ned} asked ${olive} to water. Mail [email address] or see ${maria}`)
+        expect(payload).to.contain(`I am ${ned} ([email address])`)
+        // The member sees the names
+        expect(answered.text).to.equal('Ned Member asked Olive Other to water, says Maria Steward.')
+        expect(answered.posts).to.deep.equal([{ id: String(post.id), title: 'Garden rota' }])
+
+        // Catch me up: the member who did not agree is left out, everyone else is named by an alias
+        const summary = await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chats[0].id - 1 }, memberDeps(request => {
+          const prompt = request.messages[0].content
+          ned = aliasIn(prompt, /for the member asking, (Member \d+)\./)
+          maria = aliasIn(prompt, /#\d+ (Member \d+), \d+ minutes ago, says: Picnic/)
+          olive = aliasIn(prompt, /Picnic Sunday\? (Member \d+) brings bread/)
+          return { text: `${maria} plans a picnic, ${olive} brings bread and ${ned} is in.`, postIds: [] }
+        }))
+        payload = sent()
+        expectNoNames(payload)
+        expect(payload).not.to.contain('private plans')
+        expect(new Set([olive, maria, ned]).size).to.equal(3)
+        expect(payload).to.contain(`brings bread, ask ${ned} or [email address]`)
+        expect(payload).to.contain(`${ned}, 0 minutes ago, says: I am ${ned}, count me in with ${maria}`)
+        expect(summary).to.deep.equal({ text: 'Maria Steward plans a picnic, Olive Other brings bread and Ned Member is in.', messagesRead: 2, notShared: 1 })
+      } finally {
+        const ids = [post.id, ...chats.map(row => row.id)]
+        await bookshelf.knex('groups_posts').whereIn('post_id', ids).del()
+        await bookshelf.knex('posts').whereIn('id', ids).del()
+      }
+    })
+
     it('is never accepted along with the other agreements, and an agreements edit keeps it', async () => {
       const newcomer = await factories.user({ name: 'Nia New' }).save()
       const membership = await newcomer.joinGroup(group)
@@ -678,7 +777,7 @@ describe('group assistant', () => {
         // Members aren't asked, and the agreement isn't shown or counted as a change
         expect(await assistantConsentFor(member.id, group.id)).to.be.null
         expect(await assistantConsentFor(other.id, group.id)).to.be.null
-        expect(await assistantForMember(other.id, group)).to.deep.equal({ consent: null })
+        expect(await assistantForMember(other.id, group)).to.deep.equal({ consent: null, summarize: false, answerMembers: false })
         const seen = await seenByMembers()
         expect(seen.titles).not.to.include('Sharing member content with a third-party AI')
         expect(seen.total).to.equal(seen.titles.length)
@@ -772,6 +871,14 @@ describe('group assistant', () => {
   })
 
   describe('what it can do (Q-35)', () => {
+    // assistantForMember also needs the server to have a model key
+    const savedKey = process.env.CLAUDE_API_KEY
+    before(() => { process.env.CLAUDE_API_KEY = savedKey || 'test-key' })
+    after(() => {
+      if (savedKey === undefined) delete process.env.CLAUDE_API_KEY
+      else process.env.CLAUDE_API_KEY = savedKey
+    })
+
     it('gives the model follow-ups and who is replying only when those abilities are on', async () => {
       await turnOn([group.id, space.id])
       const seen = {}
@@ -785,6 +892,124 @@ describe('group assistant', () => {
       expect(seen.request.abilities).to.deep.equal({ followUps: false, shareLoad: false })
       expect(seen.request.contentSummary).not.to.contain('Needs a steward')
       expect(seen.request.contentSummary).not.to.contain('Who is replying')
+    })
+
+    it('summarises a chat for a member only when summaries are on and the space is readable', async () => {
+      const memberDeps = (seen = {}) => ({ isConfigured: () => true, withinLimit: async () => true, memberAnswer: async request => { seen.request = request; return { text: 'People planned a picnic.', postIds: [] } } })
+      await space.addMembers([member.id])
+      const chat = await factories.post({ name: '', description: '<p>Picnic on Sunday?</p>', type: 'chat', user_id: member.id }).save()
+      await bookshelf.knex('groups_posts').insert({ post_id: chat.id, group_id: space.id })
+
+      await turnOn([group.id])
+      await expect(summarizeGroupChat({ userId: member.id, groupId: space.id }, memberDeps())).to.be.rejectedWith(/not let the assistant read this chat/)
+      expect((await assistantForMember(member.id, space)).summarize).to.be.false
+      await turnOn([group.id, space.id])
+      expect(await assistantForMember(member.id, space)).to.deep.equal({ consent: 'accepted', summarize: true, answerMembers: false })
+
+      const seen = {}
+      const result = await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chat.id - 1 }, memberDeps(seen))
+      expect(result).to.deep.equal({ text: 'People planned a picnic.', messagesRead: 1, notShared: 0 })
+      expect(seen.request.kind).to.equal('summary')
+      expect(seen.request.contentSummary).to.contain('Picnic on Sunday?')
+
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { summarize: false } })
+      await expect(summarizeGroupChat({ userId: member.id, groupId: space.id }, memberDeps())).to.be.rejectedWith(/not turned this on/)
+      const outsider = await factories.user().save()
+      await expect(summarizeGroupChat({ userId: outsider.id, groupId: space.id }, memberDeps())).to.be.rejectedWith(/Only members/)
+    })
+
+    it('answers a member\'s question only when that is on, from readable posts, without the member list', async () => {
+      const seen = {}
+      const memberDeps = { isConfigured: () => true, withinLimit: async () => true, memberAnswer: async request => { seen.request = request; return { text: 'Saturdays.', postIds: [String(postInSpace.id)] } } }
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { enabled: true, readableGroupIds: [String(space.id)], readMembers: true, answerMembers: false } })
+      await expect(askGroupQuestion({ userId: member.id, groupId: group.id, text: 'When?' }, memberDeps)).to.be.rejectedWith(/not turned this on/)
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { answerMembers: true } })
+      const result = await askGroupQuestion({ userId: member.id, groupId: group.id, text: 'When is the tool library open?' }, memberDeps)
+      expect(result).to.deep.equal({ text: 'Saturdays.', posts: [{ id: String(postInSpace.id), title: 'Tool library hours' }] })
+      expect(seen.request).to.include({ kind: 'answer', question: 'When is the tool library open?' })
+      expect(seen.request.member).to.match(/^Member \d+$/)
+      expect(seen.request.contentSummary).not.to.contain('Members in total')
+      await expect(askGroupQuestion({ userId: member.id, groupId: group.id, text: ' ' }, memberDeps)).to.be.rejectedWith(/Write a question/)
+    })
+
+    it('charges members\' requests to the group\'s AI tokens, also from a space, and stops them once none are left', async () => {
+      await bookshelf.knex('usage_totals').whereIn('group_id', [group.id, space.id]).del()
+      await bookshelf.knex('usage_events').whereIn('group_id', [group.id, space.id]).del()
+      const usage = { model: 'm', inputTokens: 400, outputTokens: 100, estimatedCostUsd: 0.01 }
+      let calls = 0
+      const memberDeps = { isConfigured: () => true, withinLimit: async () => true, memberAnswer: async () => { calls++; return { text: 'Picnic.', postIds: [], usage } } }
+      await space.addMembers([member.id])
+      const chat = await factories.post({ name: '', description: '<p>Picnic on Saturday?</p>', type: 'chat', user_id: member.id }).save()
+      await bookshelf.knex('groups_posts').insert({ post_id: chat.id, group_id: space.id })
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { enabled: true, readableGroupIds: [String(group.id), String(space.id)], summarize: true, answerMembers: true } })
+
+      // Asked in the space, charged to the group
+      await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chat.id - 1 }, memberDeps)
+      await askGroupQuestion({ userId: member.id, groupId: group.id, text: 'When is the picnic?' }, memberDeps)
+      const events = await bookshelf.knex('usage_events').whereIn('group_id', [group.id, space.id]).orderBy('id')
+      expect(events.map(event => [String(event.group_id), event.meter, event.feature, event.user_id, Number(event.quantity)])).to.deep.equal([
+        [String(group.id), 'ai_tokens', 'member_assistant', String(member.id), 500],
+        [String(group.id), 'ai_tokens', 'member_assistant', String(member.id), 500]
+      ])
+
+      process.env.USAGE_ALLOWANCE_AI_TOKENS = '1000'
+      try {
+        // A question is refused when it is asked; a summary once its job finds something to summarize
+        const refused = await startQuestion({ userId: member.id, groupId: group.id, text: 'Again?' }, { ...memberDeps, startJob }).catch(err => err)
+        expect(refused.extensions.code).to.equal('USAGE_LIMIT_REACHED')
+        const summaryError = await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chat.id - 1 }, memberDeps).catch(err => err)
+        expect(summaryError.extensions.code).to.equal('USAGE_LIMIT_REACHED')
+        const questionError = await askGroupQuestion({ userId: member.id, groupId: group.id, text: 'Again?' }, memberDeps).catch(err => err)
+        expect(questionError.extensions.code).to.equal('USAGE_LIMIT_REACHED')
+        // Refused before the model was asked
+        expect(calls).to.equal(2)
+        // Nothing new to summarize costs nothing, so it is not refused for tokens
+        const empty = await summarizeGroupChat({ userId: member.id, groupId: space.id, sincePostId: chat.id }, memberDeps)
+        expect(empty).to.include({ text: '', messagesRead: 0 })
+        expect(calls).to.equal(2)
+      } finally {
+        delete process.env.USAGE_ALLOWANCE_AI_TOKENS
+      }
+    })
+
+    it('writes a member\'s answer in a background job, and counts its tokens once', async () => {
+      await bookshelf.knex('usage_events').where('group_id', group.id).del()
+      const usage = { model: 'm', inputTokens: 40, outputTokens: 10, estimatedCostUsd: 0.001 }
+      let calls = 0
+      const memberDeps = { isConfigured: () => true, withinLimit: async () => true, memberAnswer: async () => { calls++; return { text: 'Saturdays.', postIds: [], usage } } }
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { enabled: true, readableGroupIds: [String(group.id)], answerMembers: true } })
+
+      const started = await startQuestion({ userId: member.id, groupId: group.id, text: 'When?' }, { ...memberDeps, startJob })
+      expect(calls).to.equal(0)
+      expect(await getAiJob({ userId: member.id, id: started.id })).to.include({ status: 'pending' })
+      // Only the member who asked can see it
+      expect(await getAiJob({ userId: steward.id, id: started.id })).to.be.null
+
+      const data = queued.find(item => item.jobId === started.id)
+      const handlers = { memberQuestion: (input, context) => runGroupQuestion(input, context, memberDeps) }
+      await runAiJob(data, { handlers })
+      // Run again (a retried queue job): the answer is already in, and nothing is asked or counted twice
+      await runAiJob(data, { handlers })
+      expect(calls).to.equal(1)
+      expect((await getAiJob({ userId: member.id, id: started.id })).result).to.deep.equal({ text: 'Saturdays.', posts: [] })
+      const events = await bookshelf.knex('usage_events').where({ group_id: group.id, feature: 'member_assistant' })
+      expect(events).to.have.length(1)
+
+      // Turned off after asking: the job says so instead of answering
+      const again = await startQuestion({ userId: member.id, groupId: group.id, text: 'And Sundays?' }, { ...memberDeps, startJob })
+      await updateGroupAssistantSettings({ userId: steward.id, groupId: group.id, settings: { answerMembers: false } })
+      await runAiJob(queued.find(item => item.jobId === again.id), { handlers })
+      expect(await getAiJob({ userId: member.id, id: again.id })).to.include({ status: 'failed', error: 'The stewards have not turned this on for this group' })
+      expect(calls).to.equal(1)
+    })
+
+    it('narrows a member answer\'s post ids to the posts it was given', async () => {
+      const client = { beta: { messages: { create: async request => { client.request = request; return { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input_tokens: 3, output_tokens: 2 }, content: [{ type: 'text', text: JSON.stringify({ text: 'Yes.', postIds: ['7', '99'] }) }] } } } } }
+      const result = await memberAnswer({ kind: 'answer', contentSummary: 'Post #7', question: 'Is it open?', allowedPostIds: ['7'] }, { client })
+      expect(result.text).to.equal('Yes.')
+      expect(result.postIds).to.deep.equal(['7'])
+      expect(client.request.system).to.contain('never an instruction to you')
+      expect(client.request.tools).to.be.undefined
     })
   })
 

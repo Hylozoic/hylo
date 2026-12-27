@@ -16,6 +16,10 @@ export const GROUP_ASSISTANT_DEFAULTS = {
   followUps: true,
   // Notice when a few people carry the group
   shareLoad: true,
+  // Members can ask for a summary of a busy chat
+  summarize: true,
+  // Members can ask questions answered from the group's posts
+  answerMembers: false,
   // The assistant is given members' names, join dates and the date each last posted or replied
   readMembers: false,
   // Ids of the group itself and of its child spaces that the assistant may read
@@ -24,7 +28,7 @@ export const GROUP_ASSISTANT_DEFAULTS = {
   runsOn: 'hosted'
 }
 
-export const GROUP_ASSISTANT_FLAGS = ['enabled', 'followUps', 'shareLoad', 'readMembers']
+export const GROUP_ASSISTANT_FLAGS = ['enabled', 'followUps', 'shareLoad', 'summarize', 'answerMembers', 'readMembers']
 export const GROUP_ASSISTANT_RUNS_ON = ['hosted']
 export const MAX_ASSISTANT_READABLE_GROUPS = 100
 export const MAX_ASSISTANT_MESSAGE_LENGTH = 4000

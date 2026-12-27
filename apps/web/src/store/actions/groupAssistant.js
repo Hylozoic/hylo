@@ -1,3 +1,5 @@
+import { AI_JOB_FIELDS } from './fetchAiJob'
+
 /**
  * The Group Assistant (Axl): a private thread between a group's stewards and
  * an AI assistant. Every request is refused by the server unless the viewer
@@ -115,6 +117,8 @@ export function markGroupAssistantDraftPosted ({ messageId, partIndex, postId, c
 }
 
 export const SET_GROUP_ASSISTANT_CONSENT = 'SET_GROUP_ASSISTANT_CONSENT'
+export const SUMMARIZE_GROUP_CHAT = 'SUMMARIZE_GROUP_CHAT'
+export const ASK_GROUP_QUESTION = 'ASK_GROUP_QUESTION'
 
 /**
  * A member's own answer to the Group Assistant's data-sharing agreement.
@@ -131,5 +135,41 @@ export function setGroupAssistantConsent (groupId, accepted) {
       variables: { groupId, accepted }
     },
     meta: { groupId, accepted }
+  }
+}
+
+/**
+ * "Catch me up": a summary of a group's or space's chat since sincePostId.
+ * payload.data.summarizeGroupChat is a background job (see util/aiJob.js) whose
+ * result is { text, messagesRead, notShared }.
+ */
+export function summarizeGroupChat (groupId, sincePostId) {
+  return {
+    type: SUMMARIZE_GROUP_CHAT,
+    graphql: {
+      query: `mutation SummarizeGroupChat ($groupId: ID!, $sincePostId: ID) {
+        summarizeGroupChat(groupId: $groupId, sincePostId: $sincePostId) {${AI_JOB_FIELDS}}
+      }`,
+      variables: { groupId, sincePostId }
+    },
+    meta: { groupId }
+  }
+}
+
+/**
+ * A member asks the Group Assistant about the group.
+ * payload.data.askGroupQuestion is a background job (see util/aiJob.js) whose
+ * result is { text, posts: [{ id, title }] }.
+ */
+export function askGroupQuestion (groupId, text) {
+  return {
+    type: ASK_GROUP_QUESTION,
+    graphql: {
+      query: `mutation AskGroupQuestion ($groupId: ID!, $text: String!) {
+        askGroupQuestion(groupId: $groupId, text: $text) {${AI_JOB_FIELDS}}
+      }`,
+      variables: { groupId, text }
+    },
+    meta: { groupId }
   }
 }
