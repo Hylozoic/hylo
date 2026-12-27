@@ -1,4 +1,5 @@
-import { buildClusterLayerData } from './index'
+import mapSpriteData from './mapIconAtlas'
+import { buildClusterLayerData, markerSprite } from './index'
 
 describe('buildClusterLayerData', () => {
   it('includes posts that have a location center', () => {
@@ -31,5 +32,25 @@ describe('buildClusterLayerData', () => {
     expect(first).toHaveLength(1)
     expect(afterZoomOut).toHaveLength(2)
     expect(afterZoomOut.map(d => d.id)).toEqual([1, 9])
+  })
+})
+
+describe('markerSprite', () => {
+  it('gives a task the orange project marker, alone or in a cluster', () => {
+    expect(markerSprite(['task'])).toBe('project.png')
+    expect(markerSprite(['project'])).toBe('project.png')
+    expect(markerSprite(['task', 'project', 'task'], { cluster: true })).toBe('projects.png')
+    expect(markerSprite(['discussion', 'task', 'event'], { cluster: true })).toBe('events-projects-discussions.png')
+  })
+
+  it('gives a proposal the discussion marker', () => {
+    expect(markerSprite(['proposal'])).toBe('discussion.png')
+    expect(markerSprite(['proposal', 'offer'], { cluster: true })).toBe('offers-discussions.png')
+  })
+
+  it('only names sprites that are in the atlas', () => {
+    const types = ['discussion', 'event', 'member', 'offer', 'project', 'proposal', 'request', 'resource', 'task']
+    types.forEach(type => expect(mapSpriteData[markerSprite([type])]).toBeDefined())
+    expect(mapSpriteData[markerSprite(['task', 'request', 'member'], { cluster: true })]).toBeDefined()
   })
 })

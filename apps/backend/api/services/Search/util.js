@@ -4,6 +4,36 @@ import { DateTime } from 'luxon'
 import addTermToQueryBuilder from './addTermToQueryBuilder'
 import prefixTsQuery from './prefixTsQuery'
 
+/**
+ * Keeps the posts whose title, details or creator's name contain the search term, matched
+ * anywhere and case-insensitively (% and _ taken literally), as the stream's search does.
+ * Substring ILIKE rather than full-text search, because FTS prefix matching only hits word starts.
+ * The creator is a left join on the post's own user_id, so Postgres checks the name only for the
+ * posts the rest of the query keeps: an `IN (users whose name matches)` subquery made it scan
+ * every post's text first (see TaskStatus.tasksQuery). A blank term adds no filter.
+ */
+export function addPostSearch (q, search) {
+  const text = isEmpty(search) ? '' : String(search).trim()
+  if (!text) return
+  // Alias avoids conflicting with callers that already join `users` (e.g. forPosts)
+  const term = `%${text.replace(/[%_\\]/g, '\\$&')}%`
+  q.leftJoin('users as post_creators', 'posts.user_id', '=', 'post_creators.id')
+  q.where(function () {
+    this.whereRaw('posts.name ilike ?', [term])
+      .orWhereRaw('posts.description ilike ?', [term])
+      .orWhereRaw('post_creators.name ilike ?', [term])
+  })
+}
+
+/**
+ * Keeps the posts with a due date (end time) when hasDueDate is true, or those without one when
+ * it is false. Undefined or null keeps both.
+ */
+export function addDueDateFilter (q, hasDueDate) {
+  if (hasDueDate === true) q.whereNotNull('posts.end_time')
+  else if (hasDueDate === false) q.whereNull('posts.end_time')
+}
+
 export const filterAndSortPosts = curry((opts, q) => {
   const {
     activePostsOnly = false,
@@ -13,6 +43,7 @@ export const filterAndSortPosts = curry((opts, q) => {
     collectionToFilterOut,
     cursor,
     forCollection,
+    hasDueDate,
     isAnnouncement,
     isFulfilled,
     order,
@@ -71,6 +102,8 @@ export const filterAndSortPosts = curry((opts, q) => {
       })
   }
 
+  addDueDateFilter(q, hasDueDate)
+
   if (activePostsOnly) {
     q.whereNull('posts.fulfilled_at')
       .andWhere(q2 => {
@@ -80,17 +113,15 @@ export const filterAndSortPosts = curry((opts, q) => {
   }
 
   // NB: ongoing posts are returned in both cases
-  // NB: calendarView needs WHERE post.start_time < beforeTime AND post.end_time >= afterTime
+  // NB: calendarView needs WHERE post.start_time < beforeTime AND post.end_time >= afterTime.
+  // A post with only one of the two (a task with just a due date, which is its end time) is
+  // at that one time, so it counts as both its start and its end.
   if (afterTime) {
-    q.where(q2 =>
-      q2.where('posts.end_time', '>=', afterTime)
-    )
+    q.whereRaw('coalesce(posts.end_time, posts.start_time) >= ?', [afterTime])
   }
 
   if (beforeTime) {
-    q.where(q2 =>
-      q2.where('posts.start_time', '<', beforeTime)
-    )
+    q.whereRaw('coalesce(posts.start_time, posts.end_time) < ?', [beforeTime])
   }
 
   if (forCollection) {
@@ -157,18 +188,7 @@ export const filterAndSortPosts = curry((opts, q) => {
     q.where({ 'posts.type': type })
   }
 
-  if (!isEmpty(search)) {
-    // Alias avoids conflicting with callers that already join `users` (e.g. forPosts)
-    // Substring ILIKE so terms match anywhere in the title/description/creator name
-    // (FTS prefix matching only hits word starts).
-    const term = `%${String(search).replace(/[%_\\]/g, '\\$&')}%`
-    q.leftJoin('users as post_creators', 'posts.user_id', '=', 'post_creators.id')
-    q.where(function () {
-      this.whereRaw('posts.name ilike ?', [term])
-        .orWhereRaw('posts.description ilike ?', [term])
-        .orWhereRaw('post_creators.name ilike ?', [term])
-    })
-  }
+  addPostSearch(q, search)
 
   if (topic) {
     topics = topics.concat(topic)

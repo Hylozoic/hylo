@@ -1,5 +1,8 @@
 export const MAX_POST_TOPICS = 3
 
+/** The longest a post's title can be, for every post type. */
+export const MAX_POST_TITLE_LENGTH = 144
+
 export const INITIAL_SUBCOMMENTS_DISPLAYED = 4
 
 export const STREAM_SORT_OPTIONS = [ // LOOK UP

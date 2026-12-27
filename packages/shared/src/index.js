@@ -6,6 +6,7 @@ import * as OfferingHelpers from './OfferingHelpers'
 import * as ViewHelpers from './viewHelpers'
 import * as GroupThemeHelpers from './GroupThemeHelpers'
 
+export * from './CommonsHelpers'
 export * from './constants'
 export * from './OfferingHelpers'
 export * from './viewHelpers'

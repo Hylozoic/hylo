@@ -38,6 +38,7 @@ export default function createPost (postParams) {
     quorum,
     sendAnnouncement,
     startTime,
+    taskPlacements,
     timezone,
     title,
     topicNames,
@@ -84,6 +85,8 @@ export default function createPost (postParams) {
         votingMethod,
         quorum,
         startTime: startTime && startTime.valueOf(),
+        // Tasks only: the column to start in on each board ([{ groupId, taskStatusId }])
+        taskPlacements: type === 'task' && taskPlacements?.length ? taskPlacements : undefined,
         timezone,
         title,
         topicNames,

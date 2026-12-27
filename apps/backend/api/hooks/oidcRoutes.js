@@ -11,6 +11,20 @@ const adjustRedirectUrl = (url, req) => {
   return redirectUrl.replace(baseUrl, process.env.PROTOCOL + '://' + process.env.DOMAIN)
 }
 
+/**
+ * Login and consent are web pages. A relative redirect stays on the API port.
+ */
+function frontendUrl (path) {
+  return process.env.PROTOCOL + '://' + process.env.DOMAIN + path
+}
+
+/**
+ * Developer apps store client_name. Older clients stored name.
+ */
+function clientLabel (client) {
+  return encodeURIComponent(client.clientName || client.name || '')
+}
+
 module.exports = function (app) {
   return {
     routes: {
@@ -23,10 +37,10 @@ module.exports = function (app) {
             const client = await oidc.Client.find(params.client_id)
 
             if (prompt.name === 'login') {
-              return res.redirect('/oauth/login/' + uid + '?name=' + client.name)
+              return res.redirect(frontendUrl('/oauth/login/' + uid + '?name=' + clientLabel(client)))
             }
 
-            let redirectUrl = '/oauth/consent/' + uid + '?name=' + client.name
+            let redirectUrl = frontendUrl('/oauth/consent/' + uid + '?name=' + clientLabel(client))
             const missingOIDCScope = get('details.missingOIDCScope', prompt) || false
             if (missingOIDCScope) {
               redirectUrl += '&' + missingOIDCScope.map(s => 'missingScopes=' + s).join('&')
@@ -66,7 +80,7 @@ module.exports = function (app) {
             let redirectTo = await oidc.interactionResult(req, res, result, { mergeWithLastSubmission: false })
 
             // Add name of the client so we can display locally
-            redirectTo = adjustRedirectUrl(redirectTo, req) + '?name=' + client.name
+            redirectTo = adjustRedirectUrl(redirectTo, req) + '?name=' + clientLabel(client)
 
             return res.send({ redirectTo })
           } catch (err) {

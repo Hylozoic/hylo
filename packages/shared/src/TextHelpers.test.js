@@ -64,6 +64,11 @@ describe('insaneOptions', () => {
       '<iframe src="https://player.vimeo.com/video/70509133"></iframe>'
     )
   })
+
+  it('keeps underline and strikethrough from the editor toolbar', () => {
+    const html = '<p><u>underlined</u> and <s>struck</s></p>'
+    expect(insane(html, TextHelpers.insaneOptions())).toBe(html)
+  })
 })
 
 describe('isVideoEmbedURL', () => {

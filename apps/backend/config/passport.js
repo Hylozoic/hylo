@@ -3,7 +3,7 @@ var GoogleStrategy = require('passport-google-oauth').OAuth2Strategy
 var GoogleTokenStrategy = require('passport-google-token').Strategy
 var LinkedinStrategy = require('passport-linkedin-oauth2').Strategy
 var LinkedInTokenStrategy = require('passport-linkedin-token-oauth2').Strategy
-import { getPublicKeyFromPem } from '../lib/util'
+import { getHyloJWTPublicKey } from '../lib/HyloJWT'
 
 // -----------
 // admin login
@@ -101,7 +101,7 @@ import { ExtractJwt, Strategy as JwtStrategy } from 'passport-jwt'
 
 let opts = {}
 opts.jwtFromRequest = ExtractJwt.fromExtractors([ ExtractJwt.fromAuthHeaderAsBearerToken(), ExtractJwt.fromUrlQueryParameter('token') ])
-opts.secretOrKey = getPublicKeyFromPem(process.env.OIDC_KEYS.split(',')[0])
+opts.secretOrKeyProvider = (request, rawJwtToken, done) => done(null, getHyloJWTPublicKey(rawJwtToken))
 // TODO: in the future this could be something like accounts.hylo.com
 opts.issuer = process.env.PROTOCOL + '://' + process.env.DOMAIN
 opts.audience = process.env.PROTOCOL + '://' + process.env.DOMAIN
