@@ -7,7 +7,7 @@ const LAST_ACTIVE_WRITE_INTERVAL_MS = 5 * 60 * 1000
  */
 export function touchLastActiveAt (req, updateLastActiveAt = writeLastActiveAt) {
   const userId = req.session && req.session.userId
-  if (!userId || req.api_client) return
+  if (!userId || req.api_client || req.api_key) return
 
   const now = Date.now()
   const touchedAt = Number(req.session.lastActiveAtTouchedAt) || 0

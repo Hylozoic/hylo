@@ -39,6 +39,37 @@ export function shapeCenter (geoShape) {
   }
 }
 
+/** Positions from a Polygon, MultiPolygon, Feature, or FeatureCollection. */
+function shapeVertices (geoShape) {
+  if (!geoShape) return []
+  let geometry = geoShape
+  if (typeof geoShape === 'string') {
+    try {
+      geometry = JSON.parse(geoShape)
+    } catch (e) {
+      return []
+    }
+  }
+  if (geometry.type === 'Feature') return shapeVertices(geometry.geometry)
+  if (geometry.type === 'FeatureCollection') {
+    return (geometry.features || []).flatMap(feature => shapeVertices(feature))
+  }
+  if (geometry.type === 'Polygon') return (geometry.coordinates || []).flat()
+  if (geometry.type === 'MultiPolygon') return (geometry.coordinates || []).flat(2)
+  return []
+}
+
+/** True when any vertex of a boundary lies inside [west, south, east, north]. */
+export function shapeIntersectsBox (geoShape, boundingBox) {
+  if (!boundingBox) return false
+  const [west, south, east, north] = boundingBox
+  return shapeVertices(geoShape).some(coord => (
+    Array.isArray(coord) &&
+    coord[0] >= west && coord[0] <= east &&
+    coord[1] >= south && coord[1] <= north
+  ))
+}
+
 export function locationObjectToViewport (priorViewport, locationObject) {
   const bbox = locationObject.bbox
   if (bbox) {

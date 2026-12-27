@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react'
+import React, { Suspense, useEffect } from 'react'
 import ErrorBoundary from 'components/ErrorBoundary'
 
 const App = React.lazy(() => import('./index'))
@@ -9,13 +9,26 @@ function RootFallback () {
   return <div className='h-full min-h-screen w-full bg-midground' />
 }
 
+/**
+ * The embedded mobile screens never mount RootRouter, which is what normally
+ * dismisses the boot loader, so they report ready once their chunk has rendered.
+ */
+function BootReady ({ children }) {
+  useEffect(() => {
+    window.HyloBootLoader?.ready?.()
+  }, [])
+  return children
+}
+
 export default function Root () {
   switch (window.location.pathname) {
     case '/hyloApp/editor': {
       return (
         <ErrorBoundary>
           <Suspense fallback={null}>
-            <HyloEditorMobile />
+            <BootReady>
+              <HyloEditorMobile />
+            </BootReady>
           </Suspense>
         </ErrorBoundary>
       )
@@ -27,7 +40,9 @@ export default function Root () {
       return (
         <ErrorBoundary>
           <Suspense fallback={null}>
-            <Feature url={querystringParams.get('url')} />
+            <BootReady>
+              <Feature url={querystringParams.get('url')} />
+            </BootReady>
           </Suspense>
         </ErrorBoundary>
       )

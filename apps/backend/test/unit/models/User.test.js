@@ -172,6 +172,25 @@ describe('User', function () {
       await user.refresh()
       expect(user.get('name')).to.equal('New Name')
     })
+
+    it('accepts a tagline of up to 120 characters', async () => {
+      const tagline = 'a'.repeat(120)
+      await user.validateAndSave(null, { tagline })
+      await user.refresh()
+      expect(user.get('tagline')).to.equal(tagline)
+    })
+
+    it('rejects a tagline longer than 120 characters', async () => {
+      let error
+      try {
+        await user.validateAndSave(null, { tagline: 'a'.repeat(121) })
+      } catch (err) {
+        error = err
+      }
+      expect(error && error.message).to.equal('Tagline must be no more than 120 characters.')
+      await user.refresh()
+      expect(user.get('tagline')).to.not.equal('a'.repeat(121))
+    })
   })
 
   describe('#groupsSharedWithPost', () => {

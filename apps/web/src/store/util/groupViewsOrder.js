@@ -342,6 +342,14 @@ export function applyGroupViewsOrder ({ group, parentGroupId, targetGroupId, reo
   group.update({ groupViews: { items: structuredClone(newItems) } })
 }
 
+/** Rename the submissions view inside a menu list when the unit term changes. */
+function withSubmissionViewName (items, plural) {
+  if (!plural || !items?.length) return items
+  return items.map(view => view.type === 'funding-round-submissions'
+    ? { ...view, name: plural }
+    : view)
+}
+
 /**
  * Syncs funding-round fields onto embedded Group.fundingRound blobs used by menus
  * (parent groupViews.linkedGroup.fundingRound, space Group.fundingRound, spaces list).
@@ -354,25 +362,44 @@ export function syncFundingRoundEmbeddedData (session, fundingRoundId, patch) {
   )
   if (Object.keys(cleanPatch).length === 0) return
 
+  const roundModel = session.FundingRound?.idExists?.(fundingRoundId)
+    ? session.FundingRound.withId(fundingRoundId)
+    : null
+  const ownerGroupId = roundModel?.ref?.group
+  const plural = cleanPatch.submissionDescriptorPlural
+
   session.Group.all().toModelArray().forEach(group => {
     const updates = {}
+    const isOwner = ownerGroupId && String(group.id) === String(ownerGroupId)
+    const matchesRound = group.fundingRound && String(group.fundingRound.id) === String(fundingRoundId)
 
-    if (group.fundingRound && String(group.fundingRound.id) === String(fundingRoundId)) {
-      updates.fundingRound = { ...group.fundingRound, ...cleanPatch }
+    if (isOwner || matchesRound) {
+      updates.fundingRound = { id: String(fundingRoundId), ...(group.fundingRound || {}), ...cleanPatch }
     }
 
     const menuItems = group.groupViews?.items
     if (menuItems?.length) {
       let menuChanged = false
       const newMenuItems = menuItems.map(view => {
-        if (view.type !== 'space' || !view.linkedGroup?.fundingRound) return view
-        if (String(view.linkedGroup.fundingRound.id) !== String(fundingRoundId)) return view
+        if (isOwner && view.type === 'funding-round-submissions' && plural) {
+          menuChanged = true
+          return { ...view, name: plural }
+        }
+        if (view.type !== 'space' || !view.linkedGroup) return view
+        const linked = view.linkedGroup
+        const linkedIsRound = linked.fundingRound && String(linked.fundingRound.id) === String(fundingRoundId)
+        const linkedIsOwner = ownerGroupId && String(linked.id) === String(ownerGroupId)
+        if (!linkedIsRound && !linkedIsOwner) return view
         menuChanged = true
+        const linkedViews = linked.groupViews?.items
         return {
           ...view,
           linkedGroup: {
-            ...view.linkedGroup,
-            fundingRound: { ...view.linkedGroup.fundingRound, ...cleanPatch }
+            ...linked,
+            fundingRound: { id: String(fundingRoundId), ...(linked.fundingRound || {}), ...cleanPatch },
+            ...(plural && linkedViews
+              ? { groupViews: { ...linked.groupViews, items: withSubmissionViewName(linkedViews, plural) } }
+              : {})
           }
         }
       })
@@ -385,11 +412,13 @@ export function syncFundingRoundEmbeddedData (session, fundingRoundId, patch) {
     if (Array.isArray(spaces) && spaces.length) {
       let spacesChanged = false
       const newSpaces = spaces.map(space => {
-        if (!space?.fundingRound || String(space.fundingRound.id) !== String(fundingRoundId)) return space
+        const isThisRound = space?.fundingRound && String(space.fundingRound.id) === String(fundingRoundId)
+        const isOwnerSpace = ownerGroupId && String(space?.id) === String(ownerGroupId)
+        if (!isThisRound && !isOwnerSpace) return space
         spacesChanged = true
         return {
           ...space,
-          fundingRound: { ...space.fundingRound, ...cleanPatch }
+          fundingRound: { id: String(fundingRoundId), ...(space.fundingRound || {}), ...cleanPatch }
         }
       })
       if (spacesChanged) {
@@ -405,7 +434,7 @@ export function syncFundingRoundEmbeddedData (session, fundingRoundId, patch) {
   })
 }
 
-/** Keep loaded view posts when groupViews are refreshed without collectionPosts/pinnedPosts. */
+/** Keep loaded view posts and filter fields when groupViews are refreshed without collectionPosts/pinnedPosts/topics. */
 export function preserveViewLoadedPosts (existingItems, newItems) {
   if (!existingItems?.length || !newItems?.length) return newItems
 
@@ -435,6 +464,12 @@ export function preserveViewLoadedPosts (existingItems, newItems) {
       // without the user opening the view. Keep the higher local count unless
       // last-read actually moved forward.
       merged.newPostCount = existing.newPostCount
+    }
+    // A custom view without its topics would show every post of its types (#1841)
+    for (const field of ['topics', 'link', 'pageContent']) {
+      if (existing[field] !== undefined && newView[field] === undefined) {
+        merged[field] = existing[field]
+      }
     }
     if (existing.collectionPosts !== undefined && newView.collectionPosts === undefined) {
       merged.collectionPosts = existing.collectionPosts
