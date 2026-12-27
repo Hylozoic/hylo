@@ -1460,3 +1460,13 @@ msgstr " via Hylo"
 #, python-format
 msgid "New chats in %(group_name)s #%(chat_topic)s"
 msgstr "New chats in %(group_name)s #%(chat_topic)s"
+
+# Task Notification template strings
+msgid "View the task"
+msgstr "View the task"
+
+msgid "You get these emails about tasks you are assigned to or created."
+msgstr "You get these emails about tasks you are assigned to or created."
+
+msgid "Change your email settings"
+msgstr "Change your email settings"

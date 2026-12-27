@@ -128,9 +128,21 @@ export async function createGroupView ({ userId, groupId, type, name, icon, sett
   }
 
   const group = await Group.find(groupId)
+  if (type === GroupView.Type.TASKS) await acceptTasks(group)
   notifyGroupUpdated(context, group, groupId)
 
   return GroupView.where({ id: view.id }).fetch()
+}
+
+/**
+ * A Tasks view (the kanban board) is only shown in groups that accept tasks. Adding one to a
+ * group whose post types are limited adds task to them, so the new view shows and people can
+ * add tasks to it. A group with no limit (null) already accepts every type.
+ */
+async function acceptTasks (group) {
+  const accepted = group?.get('accepted_post_types')
+  if (!Array.isArray(accepted) || accepted.includes(Post.Type.TASK)) return
+  await group.save({ accepted_post_types: [...accepted, Post.Type.TASK] }, { patch: true })
 }
 
 export async function updateGroupView ({ userId, id, name, icon, settings, link, pageContent, topics, orderInFrontOfViewId, addToEnd, context }) {

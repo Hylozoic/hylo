@@ -6,6 +6,7 @@ import * as OfferingHelpers from './OfferingHelpers'
 import * as ViewHelpers from './viewHelpers'
 import * as DesignedViewHelpers from './DesignedViewHelpers'
 
+export * from './CommonsHelpers'
 export * from './constants'
 export * from './OfferingHelpers'
 export * from './viewHelpers'

@@ -1,6 +1,6 @@
 import { cn } from 'util/index'
 import { get } from 'lodash/fp'
-import { Compass, Globe, HelpCircle, Plus, PlusCircle, Bell, MessagesSquare, ChevronDown, Settings, LogOut, User, Edit, Users, Mail, Bell as BellIcon, Palette, Languages, UserX, Search, Shield, BookOpen, Download, Heart, Wrench } from 'lucide-react'
+import { Compass, Globe, HelpCircle, Plus, PlusCircle, Bell, MessagesSquare, ChevronDown, Settings, LogOut, User, Edit, Users, Mail, Bell as BellIcon, Palette, Languages, UserX, Search, Shield, BookOpen, Download, Heart, Wrench, KeyRound } from 'lucide-react'
 import React, { Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTour, { driveTour, isTourTestMode } from 'tours/useTour'
@@ -8,7 +8,7 @@ import { GLOBAL_CHROME_TOUR_ID, globalChromeTourSteps } from 'tours/globalChrome
 import { tourCatalog, isTourAvailable } from 'tours/catalog'
 import { useIntercom } from 'react-use-intercom'
 import { useSelector, useDispatch } from 'react-redux'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { replace } from 'redux-first-history'
 import {
   DndContext,
@@ -102,6 +102,8 @@ const TOUCH_ACTIVATION = { delay: 500, tolerance: 10 }
 // After a long-press activates, this much movement counts as a drag rather than
 // a press-and-release that should open the context menu.
 const TOUCH_DRAG_SLOP = 10
+// Enter opens a pinned group like a click, so only Space picks a tile up
+const KEYBOARD_DRAG_CODES = { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] }
 
 /**
  * Returns true when a dnd-kit drag was started by a finger, not a mouse.
@@ -137,9 +139,20 @@ function SortableGlobalNavItem ({ group, index, isVisible, showTooltip, isContai
     }
   }
 
+  // This wrapper, not the tile inside it, is the keyboard stop for a pinned group
+  const handleKeyDown = (event) => {
+    if (event.key === 'Enter' && !isDragging && event.target === event.currentTarget) {
+      event.preventDefault()
+      event.currentTarget.querySelector('.GlobalNavItemTile')?.click()
+      return
+    }
+    listeners?.onKeyDown?.(event)
+  }
+
   return (
     <div
       ref={handleRef}
+      className='rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
       style={{
         ...style,
         WebkitTouchCallout: 'none',
@@ -149,6 +162,8 @@ function SortableGlobalNavItem ({ group, index, isVisible, showTooltip, isContai
       }}
       {...attributes}
       {...listeners}
+      onKeyDown={handleKeyDown}
+      aria-label={group.name}
     >
       <GlobalNavItem
         badgeCount={group.newPostCount ? '-' : 0}
@@ -351,6 +366,10 @@ function SettingsMenu ({ currentUser, triggerClassName, contentSide = 'right', c
     navigate('/my/account')
   }
 
+  const handleAuthorizedApps = () => {
+    navigate('/my/authorized-apps')
+  }
+
   const handleManagement = () => {
     navigate('/management')
   }
@@ -382,12 +401,14 @@ function SettingsMenu ({ currentUser, triggerClassName, contentSide = 'right', c
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <span
+        <button
+          type='button'
+          aria-label={t('Settings')}
           data-testid='global-nav-settings-trigger'
           className={triggerClassName || cn('bg-primary relative transition-all ease-in-out duration-250 flex flex-col items-center justify-center w-14 rounded-lg drop-shadow-md scale-90 hover:scale-100 hover:drop-shadow-lg text-3xl border-2 border-foreground/0 hover:border-foreground/50 cursor-pointer', compactLayout ? 'h-10' : 'h-10 sm:h-8')}
         >
           <Settings className={triggerClassName ? 'w-5 h-5' : cn(compactLayout ? 'w-7 h-7' : 'w-7 h-7 sm:w-6 sm:h-6')} />
-        </span>
+        </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         side={contentSide}
@@ -520,6 +541,10 @@ function SettingsMenu ({ currentUser, triggerClassName, contentSide = 'right', c
         <DropdownMenuItem onClick={handleSavedSearches}>
           <Search className='mr-2 h-4 w-4' />
           <span>{t('Saved Searches')}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleAuthorizedApps}>
+          <KeyRound className='mr-2 h-4 w-4' />
+          <span>{t('Authorized apps')}</span>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={handleAccountSettings}>
           <Shield className='mr-2 h-4 w-4' />
@@ -973,7 +998,8 @@ export default function GlobalNav (props) {
     useSensor(MouseSensor, { activationConstraint: MOUSE_ACTIVATION }),
     useSensor(TouchSensor, { activationConstraint: TOUCH_ACTIVATION }),
     useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates
+      coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: KEYBOARD_DRAG_CODES
     })
   )
 
@@ -1216,8 +1242,10 @@ export default function GlobalNav (props) {
 
         {/* Hidden badges indicator - shows when there are badged groups below the fold */}
         {hiddenBadgeCount > 0 && (
-          <div
+          <button
+            type='button'
             onClick={scrollToNextBadgedGroup}
+            aria-label={t('{{count}} groups with new posts below', { count: hiddenBadgeCount })}
             className={cn(
               'relative cursor-pointer transition-all ease-in-out duration-250',
               'flex flex-col items-center justify-center w-10 h-10',
@@ -1231,7 +1259,7 @@ export default function GlobalNav (props) {
             <span className='absolute -top-1 -right-1 bg-white text-accent text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center shadow-md'>
               {hiddenBadgeCount}
             </span>
-          </div>
+          </button>
         )}
 
         <GlobalCreateMenu />
@@ -1243,9 +1271,9 @@ export default function GlobalNav (props) {
 
           <DropdownMenu open={helpOpen} onOpenChange={handleHelpOpenChange}>
             <DropdownMenuTrigger asChild>
-              <span className={GLOBAL_NAV_UTILITY_BUTTON} data-tour='help'>
+              <button type='button' className={GLOBAL_NAV_UTILITY_BUTTON} aria-label={t('Help')} data-tour='help'>
                 <HelpCircle className='w-5 h-5' />
-              </span>
+              </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
               side='right'
@@ -1285,6 +1313,12 @@ export default function GlobalNav (props) {
                   <BookOpen className='mr-2 h-4 w-4' />
                   <span>{t('User Guide')}</span>
                 </a>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to='/developer' className='text-foreground hover:text-foreground' data-testid='help-menu-developer'>
+                  <KeyRound className='mr-2 h-4 w-4' />
+                  <span>{t('Developer')}</span>
+                </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <a href='http://hylo.com/terms/' target='_blank' rel='noreferrer' className='text-foreground hover:text-foreground'>

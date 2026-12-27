@@ -166,6 +166,7 @@ Or use the package.json scripts: `yarn test:e2e`, `yarn screenshot`
 - GraphQL for API queries (some in `.graphql` files, most defined inline)
 - Shared logic goes in `packages/` when used by both web and backend
 - Standard.js linting for the web app
+- Always alphabetize lists you add to: GraphQL types and fields (`id` first inside a type), schema imports, resolver maps, locale keys and similar. Put new entries in alphabetical order rather than at the end
 
 ## Web App Guidelines
 - When adding new strings always translate them to the different languages in public/locales

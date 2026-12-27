@@ -706,6 +706,7 @@ export default function ContextMenuGrid ({ group = null, spaceGroup = null, cont
         isPublicContext: context === 'public',
         isMyContext: context === 'my' || context === 'all',
         isManagementContext: context === 'management',
+        isDeveloperContext: context === 'developer',
         profileUrl
       }) || []
     }
@@ -729,11 +730,13 @@ export default function ContextMenuGrid ({ group = null, spaceGroup = null, cont
     : ((spaceGroup || group)?.avatarUrl || DEFAULT_AVATAR)
   const isDefaultAvatar = !avatarUrl || avatarUrl === DEFAULT_AVATAR
   const displayName = isContextMode
-    ? (context === 'public' ? t('The Commons') : context === 'management' ? t('Management') : t('My Home'))
+    ? (context === 'public' ? t('The Commons') : context === 'management' ? t('Management') : context === 'developer' ? t('Developer') : t('My Home'))
     : (spaceGroup?.name || group?.name)
-  const displaySubtitle = isContextMode && context !== 'public' && context !== 'management' && currentUser?.name
-    ? `${currentUser.name}${currentUser.email ? ` (${currentUser.email})` : ''}`
-    : null
+  const displaySubtitle = context === 'developer'
+    ? t('Tool to integrate your app with Hylo')
+    : isContextMode && context !== 'public' && context !== 'management' && currentUser?.name
+      ? `${currentUser.name}${currentUser.email ? ` (${currentUser.email})` : ''}`
+      : null
 
   const handleBack = useCallback(() => {
     if (isSpaceLevel || isMoreSpacesLevel) {

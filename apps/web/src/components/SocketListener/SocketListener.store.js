@@ -14,6 +14,7 @@ export const RECEIVE_POST = `${MODULE_NAME}/RECEIVE_POST`
 export const RECEIVE_THREAD = `${MODULE_NAME}/RECEIVE_THREAD`
 export const RECEIVE_NOTIFICATION = `${MODULE_NAME}/RECEIVE_NOTIFICATION`
 export const RECEIVE_OPEN_JOIN_REQUEST_COUNT = `${MODULE_NAME}/RECEIVE_OPEN_JOIN_REQUEST_COUNT`
+export const RECEIVE_FUNDING_ROUND_VOTES = `${MODULE_NAME}/RECEIVE_FUNDING_ROUND_VOTES`
 
 export function receiveMessage (message, opts = {}) {
   return {
@@ -96,6 +97,15 @@ export function receiveNotification (notification) {
     meta: {
       extractModel: 'Notification'
     }
+  }
+}
+
+/** Apply live submission totals from a funding round vote. */
+export function receiveFundingRoundVotes (data, currentUserId) {
+  return {
+    type: RECEIVE_FUNDING_ROUND_VOTES,
+    payload: data,
+    meta: { currentUserId }
   }
 }
 

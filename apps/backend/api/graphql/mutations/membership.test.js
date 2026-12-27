@@ -1,5 +1,5 @@
 import '../../../test/setup'
-import { rejoinGroup, updateMembership } from './membership'
+import { rejoinGroup, updateAllMemberships, updateMembership } from './membership'
 import factories from '../../../test/setup/factories'
 
 describe('membership.test', function () {
@@ -166,5 +166,37 @@ describe('membership.test', function () {
     expect(membership.getSetting('agreementsAcceptedAt')).to.equal('2020-01-01T00:00:00.000Z')
     expect(membership.getSetting('sendPushNotifications')).to.equal(true)
     expect(membership.getSetting('postNotifications')).to.equal('all')
+  })
+
+  describe('updateAllMemberships', () => {
+    it('updates the whitelisted settings on all of the user\'s memberships', async function () {
+      const user = await factories.user().save()
+      const groups = [await factories.group().save(), await factories.group().save()]
+      for (const group of groups) await group.addMembers([user])
+
+      await updateAllMemberships(user.id, { data: { settings: { sendEmail: false, digestFrequency: 'weekly', joinQuestionsAnsweredAt: new Date() } } })
+
+      for (const group of groups) {
+        const membership = await GroupMembership.forPair(user, group).fetch()
+        expect(membership.getSetting('sendEmail')).to.equal(false)
+        expect(membership.getSetting('digestFrequency')).to.equal('weekly')
+        expect(membership.getSetting('joinQuestionsAnsweredAt')).to.not.exist
+      }
+    })
+
+    it('stores SQL in setting values as data', async function () {
+      const user = await factories.user().save()
+      const other = await factories.user().save()
+      const group = await factories.group().save()
+      await group.addMembers([user, other])
+      const injection = `x') where false; update group_memberships set settings = '{}' where user_id = ${other.id}; --`
+
+      await updateAllMemberships(user.id, { data: { settings: { postNotifications: injection } } })
+
+      const membership = await GroupMembership.forPair(user, group).fetch()
+      const otherMembership = await GroupMembership.forPair(other, group).fetch()
+      expect(membership.getSetting('postNotifications')).to.equal(injection)
+      expect(otherMembership.get('settings')).to.not.deep.equal({})
+    })
   })
 })

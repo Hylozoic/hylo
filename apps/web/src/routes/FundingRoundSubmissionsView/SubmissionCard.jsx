@@ -10,7 +10,7 @@ import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
 import deletePost from 'store/actions/deletePost'
 import removePost from 'store/actions/removePost'
-import { allocateTokensToSubmission } from 'routes/FundingRounds/FundingRounds.store'
+import { allocateTokensToSubmission, fetchFundingRound } from 'routes/FundingRounds/FundingRounds.store'
 import { editPostUrl, groupUrl, personUrl, postUrl } from '@hylo/navigation'
 import {
   DropdownMenu,
@@ -24,6 +24,7 @@ import FlagGroupContent from 'components/FlagGroupContent'
 import PostFooter from 'components/PostCard/PostFooter'
 import getMe from 'store/selectors/getMe'
 import { cn } from 'util/index'
+import tokenAllocationLimits from 'util/tokenAllocationLimits'
 
 function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, localVoteAmount, setLocalVoteAmount, currentTokensRemaining, submissionAllocations = [] }) {
   const { t } = useTranslation()
@@ -93,6 +94,8 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
   const { createdTimestamp, creator, exactCreatedTimestamp } = post
   const creatorUrl = useMemo(() => personUrl(creator.id, routeParams.groupSlug), [creator.id, routeParams.groupSlug])
 
+  const { minTokenAllocation, maxTokenAllocation } = tokenAllocationLimits(round)
+
   const validateVoteAmount = useCallback((value) => {
     // Check if self-voting is allowed
     if (!round.allowSelfVoting && parseInt(post.creator.id) === parseInt(currentUser?.id) && value > 0) {
@@ -105,17 +108,17 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     }
 
     // Check if exceeds max allocation per submission
-    if (round.maxTokenAllocation && value > round.maxTokenAllocation) {
-      return t('Cannot allocate more than {{max}} tokens per submission', { max: round.maxTokenAllocation })
+    if (value > maxTokenAllocation) {
+      return t('Cannot allocate more than {{max}} tokens per submission', { max: maxTokenAllocation })
     }
 
     // Check if below minimum allocation (when value > 0)
-    if (value > 0 && round.minTokenAllocation && value < round.minTokenAllocation) {
-      return t('Must allocate at least {{min}} tokens or 0', { min: round.minTokenAllocation })
+    if (value > 0 && value < minTokenAllocation) {
+      return t('Must allocate at least {{min}} tokens or 0', { min: minTokenAllocation })
     }
 
     return ''
-  }, [availableTokens, round.maxTokenAllocation, round.minTokenAllocation, round.allowSelfVoting, post.creator.id, currentUser?.id, t])
+  }, [availableTokens, maxTokenAllocation, minTokenAllocation, round.allowSelfVoting, post.creator.id, currentUser?.id, t])
 
   const handleVoteAmountChange = useCallback((e) => {
     const rawValue = e.target.value
@@ -131,8 +134,8 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     if (newValue < 0) newValue = 0
 
     // Enforce maximum constraints
-    if (round.maxTokenAllocation && newValue > round.maxTokenAllocation) {
-      newValue = round.maxTokenAllocation
+    if (newValue > maxTokenAllocation) {
+      newValue = maxTokenAllocation
     }
     if (newValue > availableTokens) {
       newValue = availableTokens
@@ -143,7 +146,7 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     // Validate and set error message
     const error = validateVoteAmount(newValue)
     setValidationError(error)
-  }, [availableTokens, round.maxTokenAllocation, validateVoteAmount, setLocalVoteAmount])
+  }, [availableTokens, maxTokenAllocation, validateVoteAmount, setLocalVoteAmount])
 
   const handleVoteAmountBlur = useCallback(async () => {
     setIsInputFocused(false)
@@ -157,16 +160,19 @@ function SubmissionCard ({ currentPhase, post, canManageRound, canVote, round, l
     }
 
     // Only submit if there's no validation error and the value changed
-    if (!validationError && valueToSubmit !== (post.tokensAllocated || 0)) {
+    const previousTokens = post.tokensAllocated || 0
+    if (!validationError && valueToSubmit !== previousTokens) {
       try {
-        await dispatch(allocateTokensToSubmission(post.id, valueToSubmit, routeParams.fundingRoundId))
+        await dispatch(allocateTokensToSubmission(post.id, valueToSubmit, round?.id, previousTokens))
       } catch (error) {
         console.error('Failed to allocate tokens:', error)
-        // Reset to previous value on error
-        setLocalVoteAmount(post.tokensAllocated || 0)
+        setLocalVoteAmount(previousTokens)
+        setValidationError(error?.message || t('Something went wrong. Please try again.'))
+        // The local balance may have drifted from the server's; reload it
+        if (round?.id) dispatch(fetchFundingRound(round.id))
       }
     }
-  }, [validationError, localVoteAmount, post.tokensAllocated, post.id, routeParams.fundingRoundId, dispatch, setLocalVoteAmount])
+  }, [validationError, localVoteAmount, post.tokensAllocated, post.id, round?.id, dispatch, setLocalVoteAmount, t])
 
   const handleVoteAmountFocus = useCallback((e) => {
     setIsInputFocused(true)
