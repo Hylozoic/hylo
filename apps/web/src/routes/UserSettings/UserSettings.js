@@ -2,6 +2,7 @@ import { get } from 'lodash/fp'
 import React, { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector, useDispatch } from 'react-redux'
+import { Navigate } from 'react-router-dom'
 
 import EditProfileTab from './EditProfileTab/EditProfileTab'
 import UserGroupsTab from './UserGroupsTab/'
@@ -12,6 +13,7 @@ import AppearanceTab from './AppearanceTab'
 import NotificationSettingsTab from './NotificationSettingsTab'
 import AccountSettingsTab from './AccountSettingsTab/AccountSettingsTab'
 import SavedSearchesTab from './SavedSearchesTab/SavedSearchesTab'
+import AuthorizedAppsTab from './AuthorizedAppsTab/AuthorizedAppsTab'
 import FullPageModal from 'routes/FullPageModal'
 import deactivateMe from 'store/actions/deactivateMe'
 import deleteMe from 'store/actions/deleteMe'
@@ -112,6 +114,15 @@ const UserSettings = () => {
       name: t('Saved Searches'),
       path: 'saved-searches',
       component: <SavedSearchesTab />
+    },
+    {
+      name: t('Authorized apps'),
+      path: 'authorized-apps',
+      component: <AuthorizedAppsTab />
+    },
+    {
+      path: 'subscriptions',
+      component: <Navigate to='/my/transactions' replace />
     }
   ]
 

@@ -76,7 +76,6 @@ module.exports.policies = {
   },
 
   UserController: {
-    create: ['checkClientCredentials'],
     getNotificationSettings: true,
     updateNotificationSettings: true,
 

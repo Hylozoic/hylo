@@ -32,7 +32,7 @@ export function insaneOptions (providedInsaneOptions) {
   return merge(
     {
       allowedTags: providedInsaneOptions?.allowedTags || [
-        'a', 'br', 'em', 'p', 's', 'strong',
+        'a', 'br', 'em', 'p', 's', 'strong', 'u',
         'li', 'ol', 'ul', 'img',
         'div', 'iframe', 'mark', 'span',
         'blockquote', 'code', 'hr', 'pre',

@@ -249,6 +249,7 @@ const POST_OVERLAY_ROUTE_ROOTS = [
   '/events',
   '/resources',
   '/projects',
+  '/tasks',
   '/proposals',
   '/requests-and-offers',
   '/map',
@@ -608,6 +609,7 @@ export function stripComposeModalQueryParams (url) {
     u.searchParams.delete('sourceDraftId')
     u.searchParams.delete('closePath')
     u.searchParams.delete('fromPostId')
+    u.searchParams.delete('newTaskStatusId')
     return `${u.pathname}${u.search}${u.hash}`
   } catch {
     return url

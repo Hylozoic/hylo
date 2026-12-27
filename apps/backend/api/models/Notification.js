@@ -43,6 +43,8 @@ async function groupForNotificationForUser (post, activity, userId) {
 
 const UNSENT_NOTIFICATION_BATCH_SIZE = 200
 
+const EMAIL_SKIPPED = 'skipped'
+
 const TYPE = {
   Mention: 'mention', // you are mentioned in a post or comment
   Chat: 'chat', // someone chats you in a chat room you subscribe to
@@ -55,6 +57,9 @@ const TYPE = {
   Unfollow: 'unfollow', // someone leaves your post
   PostFulfilled: 'postFulfilled', // a moderator closed a post
   PostUnfulfilled: 'postUnfulfilled', // a moderator reopened a post
+  TaskAssigned: 'taskAssigned', // someone else put you on a task
+  TaskStatusChanged: 'taskStatusChanged', // a task you are on or created moved to another column
+  TaskDueSoon: 'taskDueSoon', // a task you are on is due tomorrow or today
   Welcome: 'welcome', // a welcome post
   JoinRequest: 'joinRequest', // Someone asks to join a group
   ApprovedJoinRequest: 'approvedJoinRequest', // A request to join a group is approved
@@ -129,15 +134,16 @@ module.exports = bookshelf.Model.extend({
       return
     }
     const userId = this.reader().id
+    // A send that reports `false` throws so sendUnsent records failed_at and retries it.
     switch (this.get('medium')) {
       case MEDIUM.Push:
         if (process.env.PUSH_NOTIFICATIONS_ENABLED === 'true' || (await User.isTester(userId))) {
-          await this.sendPush()
+          if (await this.sendPush() === false) throw new Error('Push notification was not delivered')
         }
         break
       case MEDIUM.Email:
         if (process.env.EMAIL_NOTIFICATIONS_ENABLED === 'true' || (await User.isTester(userId))) {
-          await this.sendEmail()
+          if (await this.sendEmail() === false) throw new Error('Email notification was not delivered')
         }
         break
       case MEDIUM.InApp: {
@@ -203,6 +209,10 @@ module.exports = bookshelf.Model.extend({
       case 'postFulfilled':
       case 'postUnfulfilled':
         return this.sendPostModeratedFulfillmentPush()
+      case 'taskAssigned':
+      case 'taskStatusChanged':
+      case 'taskDueSoon':
+        return this.sendTaskPush()
       case 'voteReset':
         return this.sendPostPush('voteReset')
       case 'fundingRoundNewSubmission':
@@ -465,6 +475,19 @@ module.exports = bookshelf.Model.extend({
     return reader.sendPushNotification(alertText, path)
   },
 
+  sendTaskPush: async function () {
+    const post = this.post()
+    const activity = this.relations.activity
+    const reader = this.reader()
+    const locale = this.locale()
+    const meta = activity.get('meta') || {}
+    const reason = Notification.priorityReason(meta.reasons)
+    const group = await groupForNotificationForUser(post, activity, reader.id)
+    const path = routeToPath(Frontend.Route.post(post, group))
+    const alertText = PushNotification.textForTask(post, this.actor(), reason, meta, locale)
+    return reader.sendPushNotification(alertText, path)
+  },
+
   sendPostModeratedFulfillmentEmail: async function () {
     const post = this.post()
     const actor = this.actor()
@@ -503,6 +526,50 @@ module.exports = bookshelf.Model.extend({
     })
   },
 
+  // Assigned to a task, a task you're on or created changed column, or a task you're on is due
+  // soon. The message is the push text. Replies go to the task as comments, like post emails.
+  sendTaskEmail: async function () {
+    const post = this.post()
+    const actor = this.actor()
+    const reader = this.reader()
+    const activity = this.relations.activity
+    const locale = this.locale()
+    const meta = activity.get('meta') || {}
+    const reason = Notification.priorityReason(meta.reasons)
+    const replyTo = Email.postReplyAddress(post.id, reader.id)
+    const group = await groupForNotificationForUser(post, activity, reader.id)
+
+    const clickthroughParams = '?' + new URLSearchParams({
+      ctt: 'task_email',
+      cti: reader.id,
+      ...(group ? { ctcn: group.get('name') } : {})
+    }).toString()
+
+    // A due reminder isn't anyone's action, so it comes from the group rather than the task's creator
+    const senderName = reason === 'taskDueSoon' && group
+      ? await senderNameForGroup(group, locale)
+      : senderNameViaHylo(actor.get('name'), locale)
+    const message = PushNotification.textForTask(post, actor, reason, meta, locale)
+
+    return Email.sendTaskNotification({
+      email: reader.get('email'),
+      locale,
+      sender: {
+        address: replyTo,
+        reply_to: replyTo,
+        name: senderName
+      },
+      data: {
+        email_settings_url: Frontend.Route.notificationsSettings(clickthroughParams, reader),
+        group_name: group ? await groupNameForNewPostEmail(group) : null,
+        message,
+        subject: message,
+        task_title: post.summary(),
+        task_url: Frontend.Route.post(post, group, clickthroughParams)
+      }
+    })
+  },
+
   sendMemberJoinedGroupPush: async function () {
     const group = await this.relations.activity.group().fetch()
     const actor = await this.relations.activity.actor().fetch()
@@ -513,7 +580,8 @@ module.exports = bookshelf.Model.extend({
   },
 
   sendEmail: async function () {
-    switch (Notification.priorityReason(this.relations.activity.get('meta').reasons)) {
+    const reason = Notification.priorityReason(this.relations.activity.get('meta').reasons)
+    switch (reason) {
       case 'announcement':
         return this.sendAnnouncementEmail()
       case 'approvedJoinRequest':
@@ -552,6 +620,10 @@ module.exports = bookshelf.Model.extend({
       case 'postFulfilled':
       case 'postUnfulfilled':
         return this.sendPostModeratedFulfillmentEmail()
+      case 'taskAssigned':
+      case 'taskDueSoon':
+      case 'taskStatusChanged':
+        return this.sendTaskEmail()
       case 'fundingRoundNewSubmission':
         return this.sendFundingRoundNewSubmissionEmail()
       case 'fundingRoundPhaseTransition':
@@ -559,7 +631,12 @@ module.exports = bookshelf.Model.extend({
       case 'fundingRoundReminder':
         return this.sendFundingRoundReminderEmail()
       default:
-        return Promise.resolve()
+        // Must not throw: an unhandled reason would otherwise be retried until it ages out.
+        sentry.captureException(new Error('No email is defined for this notification reason'), {
+          level: 'warning',
+          extra: { notificationId: this.id, reason }
+        })
+        return EMAIL_SKIPPED
     }
   },
 
@@ -798,6 +875,13 @@ module.exports = bookshelf.Model.extend({
       ctcn: group.get('name')
     }).toString()
 
+    const introduceParams = '?' + new URLSearchParams({
+      ctt: 'approved_join_request_introduce_email',
+      cti: reader.id,
+      ctcn: group.get('name'),
+      create: 'post'
+    }).toString()
+
     return Email.sendApprovedJoinRequestNotification({
       email: reader.get('email'),
       locale,
@@ -807,6 +891,7 @@ module.exports = bookshelf.Model.extend({
         group_avatar_url: group.get('avatar_url'),
         group_name: group.get('name'),
         group_url: Frontend.Route.groupHome(group) + clickthroughParams,
+        introduce_url: Frontend.Route.groupHome(group) + introduceParams,
         approver_name: actor.get('name'),
         approver_avatar_url: actor.get('avatar_url'),
         approver_profile_url: Frontend.Route.profile(actor) + clickthroughParams
@@ -1364,6 +1449,7 @@ module.exports = bookshelf.Model.extend({
 }, {
   MEDIUM,
   TYPE,
+  EMAIL_SKIPPED,
 
   find: function (id, options) {
     if (!id) return Promise.resolve(null)

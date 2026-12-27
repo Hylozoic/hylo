@@ -1,7 +1,7 @@
 /* eslint-disable no-unused-expressions */
 import '../../../test/setup'
 import factories from '../../../test/setup/factories'
-import { joinEventProperties, latestJoinEvent } from '../../../test/setup/helpers'
+import { joinEventProperties, latestJoinEvent, mockify, unspyify } from '../../../test/setup/helpers'
 import { assignAdministrator } from '../../../test/setup/roleHelpers'
 import {
   createFundingRound,
@@ -12,6 +12,7 @@ import {
   doPhaseTransition,
   allocateTokensToSubmission
 } from './fundingRound'
+import { joinSpace } from './spaces'
 
 const MEMBER_ROLE_ERROR = 'The All Members role cannot be edited, assigned or used as a requirement'
 
@@ -74,6 +75,8 @@ describe('createFundingRound', () => {
     expect(round).to.exist
     expect(round.get('group_id')).to.equal(group.id)
     expect(round.get('allow_late_joiners')).to.not.be.true
+    expect(round.get('min_token_allocation')).to.equal(0)
+    expect(round.get('max_token_allocation')).to.equal(1)
   })
 
   it('saves allowLateJoiners when voting method is token_allocation_constant', async () => {
@@ -255,6 +258,48 @@ describe('updateFundingRound', () => {
     expect(parsed).to.deep.equal([])
   })
 
+  describe('with queued notifications', () => {
+    let queued
+
+    beforeEach(() => {
+      queued = []
+      mockify(Queue, 'classMethod', (model, method, data) => {
+        if (method === 'sendPhaseTransitionNotifications') queued.push(data)
+        return Promise.resolve()
+      })
+    })
+
+    afterEach(() => unspyify(Queue, 'classMethod'))
+
+    it('queues the phase email after the update is saved', async () => {
+      await patchRound(round, { phase: FundingRound.PHASES.SUBMISSIONS, submissions_open_at: new Date(Date.now() - 10000) })
+
+      await updateFundingRound(moderatorUser.id, round.id, { submissionsCloseAt: new Date(Date.now() - 1000) })
+
+      expect(await (await FundingRound.find(round.id)).spaceStatus()).to.equal(FundingRound.PHASES.DISCUSSION)
+      expect(queued).to.deep.equal([{ roundId: round.id, phase: FundingRound.PHASES.DISCUSSION }])
+    })
+
+    it('saves nothing and sends no email when the update would open voting with nobody able to vote', async () => {
+      const moderator = await GroupRole.findSystemRole(group.id, 'Moderator')
+      await patchRound(round, {
+        phase: FundingRound.PHASES.DISCUSSION,
+        submissions_open_at: new Date(Date.now() - 20000),
+        submissions_close_at: new Date(Date.now() - 10000),
+        total_tokens: 100,
+        voter_roles: [{ id: moderator.id }]
+      })
+
+      await expect(updateFundingRound(moderatorUser.id, round.id, { votingOpensAt: new Date(Date.now() - 1000) }))
+        .to.be.rejectedWith(/No users with required voter roles/)
+
+      const reloaded = await FundingRound.find(round.id)
+      expect(reloaded.get('voting_opens_at')).to.be.null
+      expect(await reloaded.spaceStatus()).to.equal(FundingRound.PHASES.DISCUSSION)
+      expect(queued).to.have.length(0)
+    })
+  })
+
   it('throws error when round does not exist', async () => {
     const data = { title: 'Updated Title' }
 
@@ -309,6 +354,65 @@ describe('updateFundingRound', () => {
     await updateFundingRound(moderatorUser.id, round.id, { submissionsOpenAt: pastDate.toString() })
     const freshRound = await FundingRound.find(round.id)
     expect(await freshRound.spaceStatus()).to.equal(FundingRound.PHASES.DRAFT)
+  })
+
+  describe('turning off self voting during voting', () => {
+    let space, spaceRound, voter, ownSubmission
+
+    beforeEach(async function () {
+      voter = await factories.user().save()
+      await voter.joinGroup(group)
+
+      space = await factories.group({
+        type: 'space',
+        parent_id: group.id,
+        slug: `fr-space-self-vote-${Date.now()}`
+      }).save()
+      spaceRound = await saveRound({
+        title: 'Self Voting Round',
+        group_id: space.id,
+        phase: FundingRound.PHASES.VOTING,
+        allow_self_voting: true,
+        submissions_open_at: new Date(Date.now() - 30000),
+        submissions_close_at: new Date(Date.now() - 20000),
+        voting_opens_at: new Date(Date.now() - 10000),
+        voting_method: 'token_allocation_constant',
+        max_token_allocation: 1000
+      })
+      await space.save({ funding_round_id: spaceRound.id }, { patch: true })
+
+      ownSubmission = await factories.post({ type: Post.Type.SUBMISSION, user_id: voter.id }).save()
+      await space.posts().attach(ownSubmission)
+
+      await FundingRound.join(spaceRound.id, voter.id)
+      const membership = await GroupMembership.forPair(voter.id, space).fetch()
+      membership.addSetting({ digestFrequency: 'weekly', tokensRemaining: 100 })
+      await membership.save({ settings: membership.get('settings') }, { patch: true })
+    })
+
+    it('returns self allocated tokens without dropping other membership settings', async () => {
+      await allocateTokensToSubmission(voter.id, ownSubmission.id, 40)
+
+      await updateFundingRound(moderatorUser.id, spaceRound.id, { allowSelfVoting: false })
+
+      const postUser = await PostUser.find(ownSubmission.id, voter.id)
+      expect(postUser.get('tokens_allocated_to')).to.equal(0)
+      const membership = await GroupMembership.forPair(voter.id, space).fetch()
+      expect(membership.get('settings').tokensRemaining).to.equal(100)
+      expect(membership.get('settings').digestFrequency).to.equal('weekly')
+    })
+
+    it('never leaves a self vote in place when an allocation races with turning it off', async () => {
+      await Promise.all([
+        allocateTokensToSubmission(voter.id, ownSubmission.id, 40).catch(() => null),
+        updateFundingRound(moderatorUser.id, spaceRound.id, { allowSelfVoting: false })
+      ])
+
+      const postUser = await PostUser.find(ownSubmission.id, voter.id)
+      expect(postUser ? postUser.get('tokens_allocated_to') : 0).to.equal(0)
+      const membership = await GroupMembership.forPair(voter.id, space).fetch()
+      expect(membership.get('settings').tokensRemaining).to.equal(100)
+    })
   })
 })
 
@@ -405,6 +509,21 @@ describe('joinFundingRound', () => {
 
     const membership = await GroupMembership.forPair(user.id, space).fetch()
     expect(membership.get('settings')?.tokensRemaining || 0).to.equal(0)
+  })
+
+  it('allocates tokens when joining the space during voting if allowLateJoiners is on', async () => {
+    await space.save({ accessibility: Group.Accessibility.OPEN }, { patch: true })
+    await patchRound(round, {
+      allow_late_joiners: true,
+      phase: FundingRound.PHASES.VOTING,
+      total_tokens: 100,
+      voting_method: 'token_allocation_constant'
+    })
+
+    await joinSpace(user.id, space.id)
+
+    const membership = await GroupMembership.forPair(user.id, space).fetch()
+    expect(membership.get('settings').tokensRemaining).to.equal(100)
   })
 
   it('allocates tokens when joining during voting if allowLateJoiners is on', async () => {
@@ -504,7 +623,8 @@ describe('leaveFundingRound', () => {
       phase: FundingRound.PHASES.VOTING,
       total_tokens: 100,
       voting_method: 'token_allocation_constant',
-      voting_opens_at: new Date(Date.now() - 10000)
+      voting_opens_at: new Date(Date.now() - 10000),
+      max_token_allocation: 1000
     })
 
     const userMembership = await GroupMembership.forPair(user.id, space).fetch()
@@ -534,6 +654,31 @@ describe('leaveFundingRound', () => {
 
     const rejoinedAllocation = await PostUser.find(submission.id, user.id)
     expect(rejoinedAllocation.get('tokens_allocated_to') || 0).to.equal(0)
+  })
+
+  it('does not keep a vote that was being allocated while the user left', async () => {
+    const submission = factories.post({ type: Post.Type.SUBMISSION })
+    await submission.save()
+    await space.posts().attach(submission)
+    await patchRound(round, {
+      phase: FundingRound.PHASES.VOTING,
+      total_tokens: 100,
+      voting_opens_at: new Date(Date.now() - 10000),
+      max_token_allocation: 1000
+    })
+    const membership = await GroupMembership.forPair(user.id, space).fetch()
+    membership.addSetting({ tokensRemaining: 100 })
+    await membership.save({ settings: membership.get('settings') }, { patch: true })
+
+    await Promise.all([
+      allocateTokensToSubmission(user.id, submission.id, 40).catch(() => null),
+      leaveFundingRound(user.id, round.id)
+    ])
+
+    const postUser = await PostUser.find(submission.id, user.id)
+    expect(postUser ? postUser.get('tokens_allocated_to') : 0).to.equal(0)
+    const inactive = await GroupMembership.forPair(user.id, space, { includeInactive: true }).fetch()
+    expect(inactive.get('settings')).to.not.have.property('tokensRemaining')
   })
 })
 
@@ -621,6 +766,70 @@ describe('doPhaseTransition', () => {
     expect(await updatedRound.spaceStatus()).to.equal(FundingRound.PHASES.VOTING)
   })
 
+  it('gives voters their tokens when voting opens without dropping other membership settings', async () => {
+    const space = await factories.group({
+      type: 'space',
+      parent_id: group.id,
+      slug: `fr-space-distribute-${Date.now()}`
+    }).save()
+    round = await saveRound({
+      title: 'Test Round',
+      group_id: space.id,
+      phase: FundingRound.PHASES.DISCUSSION,
+      submissions_open_at: new Date(Date.now() - 20000),
+      submissions_close_at: new Date(Date.now() - 10000),
+      voting_opens_at: new Date(Date.now() - 1000),
+      voting_method: 'token_allocation_constant',
+      total_tokens: 100
+    })
+    await user.joinGroup(group)
+    await FundingRound.join(round.id, user.id)
+    const membership = await GroupMembership.forPair(user.id, space).fetch()
+    membership.addSetting({ digestFrequency: 'weekly' })
+    await membership.save({ settings: membership.get('settings') }, { patch: true })
+
+    await doPhaseTransition(user.id, round.id)
+
+    const updatedMembership = await GroupMembership.forPair(user.id, space).fetch()
+    expect(updatedMembership.get('settings').tokensRemaining).to.equal(100)
+    expect(updatedMembership.get('settings').digestFrequency).to.equal('weekly')
+  })
+
+  it('clears balances and allocations without dropping other membership settings when voting is unscheduled', async () => {
+    const space = await factories.group({
+      type: 'space',
+      parent_id: group.id,
+      slug: `fr-space-clear-${Date.now()}`
+    }).save()
+    round = await saveRound({
+      title: 'Test Round',
+      group_id: space.id,
+      phase: FundingRound.PHASES.VOTING,
+      submissions_open_at: new Date(Date.now() - 20000),
+      submissions_close_at: new Date(Date.now() - 10000),
+      voting_opens_at: null,
+      voting_method: 'token_allocation_constant',
+      total_tokens: 100
+    })
+    await space.save({ funding_round_id: round.id }, { patch: true })
+    const submission = await factories.post({ type: Post.Type.SUBMISSION }).save()
+    await space.posts().attach(submission)
+    await user.joinGroup(group)
+    await FundingRound.join(round.id, user.id)
+    const membership = await GroupMembership.forPair(user.id, space).fetch()
+    membership.addSetting({ digestFrequency: 'weekly', tokensRemaining: 60 })
+    await membership.save({ settings: membership.get('settings') }, { patch: true })
+    await PostUser.forge({ post_id: submission.id, user_id: user.id, tokens_allocated_to: 40, following: false, active: true }).save()
+
+    await doPhaseTransition(user.id, round.id)
+
+    const updatedMembership = await GroupMembership.forPair(user.id, space).fetch()
+    expect(updatedMembership.get('settings').tokensRemaining).to.equal(0)
+    expect(updatedMembership.get('settings').digestFrequency).to.equal('weekly')
+    const postUser = await PostUser.find(submission.id, user.id)
+    expect(postUser.get('tokens_allocated_to')).to.equal(0)
+  })
+
   it('transitions from VOTING to COMPLETED when votingClosesAt passes', async () => {
     const pastDate = new Date(Date.now() - 1000) // 1 second ago
     round = await saveRound({
@@ -698,6 +907,134 @@ describe('doPhaseTransition', () => {
       expect(e.message).to.match(/FundingRound not found/)
     }
   })
+
+  describe('with queued notifications', () => {
+    let queued
+
+    beforeEach(() => {
+      queued = []
+      mockify(Queue, 'classMethod', (model, method, data) => {
+        if (method === 'sendPhaseTransitionNotifications') queued.push({ model, method, data })
+        return Promise.resolve()
+      })
+    })
+
+    afterEach(() => unspyify(Queue, 'classMethod'))
+
+    it('queues the phase email once the transition is saved', async () => {
+      round = await saveRound({
+        group_id: group.id,
+        phase: FundingRound.PHASES.SUBMISSIONS,
+        submissions_open_at: new Date(Date.now() - 10000),
+        submissions_close_at: new Date(Date.now() - 1000),
+        voting_method: 'token_allocation_constant'
+      })
+
+      await doPhaseTransition(user.id, round.id)
+
+      expect(queued).to.deep.equal([{
+        model: 'FundingRound',
+        method: 'sendPhaseTransitionNotifications',
+        data: { roundId: round.id, phase: FundingRound.PHASES.DISCUSSION }
+      }])
+    })
+
+    it('does not open voting or send emails when no member holds a voter role', async () => {
+      await GroupRole.setupSystemRoles(group.id)
+      const moderator = await GroupRole.findSystemRole(group.id, 'Moderator')
+      const space = await factories.group({
+        type: 'space',
+        parent_id: group.id,
+        slug: `fr-space-no-voters-${Date.now()}`
+      }).save()
+      round = await saveRound({
+        group_id: space.id,
+        phase: FundingRound.PHASES.DISCUSSION,
+        submissions_open_at: new Date(Date.now() - 20000),
+        submissions_close_at: new Date(Date.now() - 10000),
+        voting_opens_at: new Date(Date.now() - 1000),
+        voting_method: 'token_allocation_constant',
+        voter_roles: [{ id: moderator.id }],
+        total_tokens: 100
+      })
+      await user.joinGroup(group)
+      await FundingRound.join(round.id, user.id)
+
+      await expect(doPhaseTransition(user.id, round.id)).to.be.rejectedWith(/No users with required voter roles/)
+
+      const updatedRound = await FundingRound.find(round.id)
+      expect(await updatedRound.spaceStatus()).to.equal(FundingRound.PHASES.DISCUSSION)
+      expect(queued).to.have.length(0)
+    })
+  })
+})
+
+describe('FundingRound.checkPhaseTransitions', () => {
+  let user, group, queued
+
+  /** Create a round in discussion whose voting time has passed, optionally restricted to a voter role. */
+  async function dueForVoting (slug, voterRoles) {
+    const space = await factories.group({ type: 'space', parent_id: group.id, slug: `${slug}-${Date.now()}` }).save()
+    const round = await saveRound({
+      group_id: space.id,
+      phase: FundingRound.PHASES.DISCUSSION,
+      submissions_open_at: new Date(Date.now() - 20000),
+      submissions_close_at: new Date(Date.now() - 10000),
+      voting_opens_at: new Date(Date.now() - 1000),
+      voting_method: 'token_allocation_constant',
+      voter_roles: voterRoles || null,
+      total_tokens: 100
+    })
+    await FundingRound.join(round.id, user.id)
+    return round
+  }
+
+  beforeEach(async () => {
+    user = factories.user()
+    group = factories.group()
+    await Promise.all([user.save(), group.save()])
+    await user.joinGroup(group)
+    queued = []
+    mockify(Queue, 'classMethod', (model, method, data) => {
+      if (method === 'sendPhaseTransitionNotifications') queued.push(data)
+      return Promise.resolve()
+    })
+  })
+
+  afterEach(() => unspyify(Queue, 'classMethod'))
+
+  it('opens voting for other rounds when one round fails, and only emails about the ones that opened', async () => {
+    await GroupRole.setupSystemRoles(group.id)
+    const moderator = await GroupRole.findSystemRole(group.id, 'Moderator')
+    const goodRound = await dueForVoting('fr-cron-good')
+    const noVotersRound = await dueForVoting('fr-cron-no-voters', [{ id: moderator.id }])
+
+    await FundingRound.checkPhaseTransitions()
+
+    expect(await (await FundingRound.find(goodRound.id)).spaceStatus()).to.equal(FundingRound.PHASES.VOTING)
+    expect(await (await FundingRound.find(noVotersRound.id)).spaceStatus()).to.equal(FundingRound.PHASES.DISCUSSION)
+    const goodMembership = await GroupMembership.forPair(user.id, goodRound.get('group_id')).fetch()
+    expect(goodMembership.get('settings').tokensRemaining).to.equal(100)
+
+    const ours = queued.filter(({ roundId }) => [goodRound.id, noVotersRound.id].includes(roundId))
+    expect(ours).to.deep.equal([{ roundId: goodRound.id, phase: FundingRound.PHASES.VOTING }])
+  })
+
+  it('moves a round through every phase whose time has passed in one run', async () => {
+    const round = await saveRound({
+      group_id: group.id,
+      phase: FundingRound.PHASES.PUBLISHED,
+      submissions_open_at: new Date(Date.now() - 30000),
+      submissions_close_at: new Date(Date.now() - 20000),
+      voting_method: 'token_allocation_constant'
+    })
+
+    await FundingRound.checkPhaseTransitions()
+
+    expect(await (await FundingRound.find(round.id)).spaceStatus()).to.equal(FundingRound.PHASES.DISCUSSION)
+    expect(queued.filter(({ roundId }) => roundId === round.id).map(({ phase }) => phase))
+      .to.deep.equal([FundingRound.PHASES.SUBMISSIONS, FundingRound.PHASES.DISCUSSION])
+  })
 })
 
 describe('allocateTokensToSubmission', () => {
@@ -726,7 +1063,8 @@ describe('allocateTokensToSubmission', () => {
       submissions_open_at: new Date(Date.now() - 30000),
       submissions_close_at: new Date(Date.now() - 20000),
       voting_opens_at: new Date(Date.now() - 10000),
-      voting_method: 'token_allocation_constant'
+      voting_method: 'token_allocation_constant',
+      max_token_allocation: 1000
     })
     await space.save({ funding_round_id: round.id }, { patch: true })
 
@@ -740,6 +1078,63 @@ describe('allocateTokensToSubmission', () => {
     const membership = await GroupMembership.forPair(voter.id, space).fetch()
     membership.addSetting({ tokensRemaining: 100 })
     await membership.save({ settings: membership.get('settings') }, { patch: true })
+  })
+
+  it('tells viewers the new total when real-time votes are on', async () => {
+    await round.save({ show_realtime_votes: true }, { patch: true })
+    const sent = []
+    const original = FundingRound.broadcastVoteTotals
+    FundingRound.broadcastVoteTotals = async function (...args) {
+      const result = await original.apply(this, args)
+      if (result) sent.push(result)
+      return result
+    }
+    try {
+      await allocateTokensToSubmission(voter.id, submission.id, 50)
+      expect(sent).to.have.length(1)
+      expect(sent[0].rooms.sort()).to.deep.equal([`groups/${parentGroup.id}`, `groups/${space.id}`].sort())
+      expect(sent[0].payload.posts).to.deep.equal([{ id: String(submission.id), totalTokensAllocated: 50, tokensAllocated: 50 }])
+      expect(sent[0].payload.voterUserId).to.equal(String(voter.id))
+      expect(sent[0].payload.totalTokensAllocated).to.equal(50)
+      expect(sent[0].payload.fundingRoundId).to.equal(String(round.id))
+    } finally {
+      FundingRound.broadcastVoteTotals = original
+    }
+  })
+
+  it('does not broadcast totals when real-time votes are off', async () => {
+    const sent = []
+    const original = FundingRound.broadcastVoteTotals
+    FundingRound.broadcastVoteTotals = async function (...args) {
+      const result = await original.apply(this, args)
+      if (result) sent.push(result)
+      return result
+    }
+    try {
+      await allocateTokensToSubmission(voter.id, submission.id, 50)
+      expect(sent).to.have.length(0)
+    } finally {
+      FundingRound.broadcastVoteTotals = original
+    }
+  })
+
+  it('treats an unset maximum as 1 and an unset minimum as 0', async () => {
+    await round.save({ min_token_allocation: null, max_token_allocation: null }, { patch: true })
+
+    await allocateTokensToSubmission(voter.id, submission.id, 1)
+    const postUser = await PostUser.find(submission.id, voter.id)
+    expect(postUser.get('tokens_allocated_to')).to.equal(1)
+
+    await expect(allocateTokensToSubmission(voter.id, submission.id, 2)).to.be.rejectedWith(/Cannot allocate more than 1/)
+  })
+
+  it('rejects an allocation below the minimum unless it is 0', async () => {
+    await round.save({ min_token_allocation: 5, max_token_allocation: 1000 }, { patch: true })
+
+    await expect(allocateTokensToSubmission(voter.id, submission.id, 2)).to.be.rejectedWith(/Must allocate at least 5/)
+    await allocateTokensToSubmission(voter.id, submission.id, 0)
+    const postUser = await PostUser.find(submission.id, voter.id)
+    expect(postUser ? postUser.get('tokens_allocated_to') || 0 : 0).to.equal(0)
   })
 
   it('allows a user to allocate tokens to a submission', async () => {
@@ -862,6 +1257,41 @@ describe('allocateTokensToSubmission', () => {
     }
   })
 
+  it('does not let concurrent allocations spend more tokens than the voter has', async () => {
+    const otherSubmission = factories.post({ type: Post.Type.SUBMISSION })
+    await otherSubmission.save()
+    await space.posts().attach(otherSubmission)
+
+    const errors = await Promise.all([
+      allocateTokensToSubmission(voter.id, submission.id, 80).then(() => null, e => e),
+      allocateTokensToSubmission(voter.id, otherSubmission.id, 80).then(() => null, e => e)
+    ])
+
+    const failures = errors.filter(Boolean)
+    expect(failures).to.have.length(1)
+    expect(failures[0].message).to.match(/Not enough tokens remaining/)
+
+    const allocations = await PostUser.query(q => {
+      q.whereIn('post_id', [submission.id, otherSubmission.id])
+      q.where('user_id', voter.id)
+    }).fetchAll()
+    const totalAllocated = allocations.reduce((total, postUser) => total + postUser.get('tokens_allocated_to'), 0)
+    const membership = await GroupMembership.forPair(voter.id, space).fetch()
+    expect(totalAllocated).to.equal(80)
+    expect(membership.get('settings').tokensRemaining).to.equal(20)
+  })
+
+  it('keeps the balance in step with the allocation when the same submission is updated concurrently', async () => {
+    await Promise.all([
+      allocateTokensToSubmission(voter.id, submission.id, 30),
+      allocateTokensToSubmission(voter.id, submission.id, 50)
+    ])
+
+    const postUser = await PostUser.find(submission.id, voter.id)
+    const membership = await GroupMembership.forPair(voter.id, space).fetch()
+    expect(postUser.get('tokens_allocated_to') + membership.get('settings').tokensRemaining).to.equal(100)
+  })
+
   it('throws error when voting has not started', async () => {
     // Create a round in submissions phase
     const draftSpace = await factories.group({
@@ -890,6 +1320,18 @@ describe('allocateTokensToSubmission', () => {
     }
   })
 
+  it('throws error when voting has closed', async () => {
+    await patchRound(round, { phase: FundingRound.PHASES.COMPLETED })
+
+    await expect(allocateTokensToSubmission(voter.id, submission.id, 50)).to.be.rejectedWith(/Voting has closed/)
+  })
+
+  it('throws error when the voting close time has passed but the phase has not moved on yet', async () => {
+    await patchRound(round, { voting_closes_at: new Date(Date.now() - 1000) })
+
+    await expect(allocateTokensToSubmission(voter.id, submission.id, 50)).to.be.rejectedWith(/Voting has closed/)
+  })
+
   it('allows allocation to zero tokens', async () => {
     // First allocate some tokens
     await allocateTokensToSubmission(voter.id, submission.id, 50)
@@ -904,5 +1346,38 @@ describe('allocateTokensToSubmission', () => {
 
     const membership = await GroupMembership.forPair(voter.id, space).fetch()
     expect(membership.get('settings').tokensRemaining).to.equal(100)
+  })
+
+  describe('with voter roles', () => {
+    let moderator
+
+    beforeEach(async () => {
+      await GroupRole.setupSystemRoles(parentGroup.id)
+      moderator = await GroupRole.findSystemRole(parentGroup.id, 'Moderator')
+      await round.save({ voter_roles: [{ id: moderator.id }] }, { patch: true })
+    })
+
+    it('throws error when the voter does not have a required role', async () => {
+      await expect(allocateTokensToSubmission(voter.id, submission.id, 50)).to.be.rejectedWith(/required role to vote/)
+      expect(await PostUser.find(submission.id, voter.id)).to.not.exist
+    })
+
+    it('makes removing a voter role wait until a vote that relied on it is saved', async () => {
+      const memberRole = await MemberGroupRole.forge({ group_role_id: moderator.id, user_id: voter.id, group_id: parentGroup.id, active: true }).save()
+      let removed = false
+      let removal
+
+      await bookshelf.transaction(async transacting => {
+        const lockedRound = await FundingRound.where({ id: round.id }).fetch({ transacting })
+        expect(await lockedRound.canUserVote(voter.id, { transacting })).to.be.true
+        removal = memberRole.destroy().then(() => { removed = true })
+        await new Promise(resolve => setTimeout(resolve, 200))
+        expect(removed).to.be.false
+      })
+
+      await removal
+      expect(removed).to.be.true
+      await expect(allocateTokensToSubmission(voter.id, submission.id, 50)).to.be.rejectedWith(/required role to vote/)
+    })
   })
 })

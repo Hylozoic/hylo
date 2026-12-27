@@ -1,0 +1,16 @@
+{% snippet 'header_redesign' %}
+
+<p>{{message}}</p>
+{% if group_name %}
+<p style='font-size: 14px; color: #6b7280;'>{{group_name}}</p>
+{% endif %}
+
+<a class='btn btn-blue' href="{{task_url}}">{% trans %}View the task{% endtrans %}</a>
+<br/>
+
+<p style='font-size: 10px'>{% trans %}If the link above doesnt work you can copy and paste this link into your browser:{% endtrans %} </p>
+<a name='dontautlink' style='font-size: 10px; color: black; text-decoration: none; word-wrap: break-word; word-break: break-word;'>{{task_url}}</a>
+
+<p style='text-align: center; margin-top: 20px; font-size: 12px;'>{% trans %}You get these emails about tasks you are assigned to or created.{% endtrans %} <a href="{{email_settings_url}}">{% trans %}Change your email settings{% endtrans %}</a></p>
+
+{% snippet 'footer_redesign' %}

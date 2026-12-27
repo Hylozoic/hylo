@@ -111,9 +111,17 @@ function timeFields (page) {
     : timeframe.locator('[aria-haspopup="dialog"]')
 }
 
+/** Layout box without waiting for Playwright's stability check, which can hang on a native time input. */
+async function boxOf (locator) {
+  return locator.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return { x: r.x, y: r.y, width: r.width, height: r.height }
+  })
+}
+
 async function expectInsideField (field, button) {
-  const fieldBox = await field.boundingBox()
-  const buttonBox = await button.boundingBox()
+  const fieldBox = await boxOf(field)
+  const buttonBox = await boxOf(button)
   expect(buttonBox.x).toBeGreaterThanOrEqual(fieldBox.x)
   expect(buttonBox.y).toBeGreaterThanOrEqual(fieldBox.y - 1)
   expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(fieldBox.x + fieldBox.width + 1)
@@ -177,8 +185,9 @@ test('the remove buttons sit inside their date/time fields', async ({ page }) =>
     await page.screenshot({ path: `${SCREENSHOT_DIR}/issue-1553-inside-${project}-page.png` })
   }
 
-  // Removing a time doesn't also open its picker
-  await clearEnd.click()
+  // Removing a time doesn't also open its picker. force: a normal click can be swallowed
+  // by Chrome's native time control, which then never finishes the action.
+  await clearEnd.click({ force: true })
   await expect(page.getByText('Select End')).toBeVisible()
   await expect(clearEnd).toHaveCount(0)
   await expect(page.locator('[data-radix-popper-content-wrapper]')).toHaveCount(0)

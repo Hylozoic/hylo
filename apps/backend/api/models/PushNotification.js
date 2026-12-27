@@ -30,12 +30,13 @@ module.exports = bookshelf.Model.extend({
       disabled = process.env.PUSH_NOTIFICATIONS_TESTING_ENABLED !== 'true' || !isTester
     }
 
-    await this.save({ sent_at: new Date().toISOString(), disabled }, options)
     if (!disabled) {
-      await OneSignal.notify({
+      const result = await OneSignal.notify({
         readerId, alert, path, badgeNo
       })
+      if (result === false) return false
     }
+    await this.save({ sent_at: new Date().toISOString(), disabled }, options)
     return this
   },
 
@@ -192,6 +193,10 @@ module.exports = bookshelf.Model.extend({
 
   textForPostModeratedFulfillment: function (post, actor, reason, locale) {
     return getLocaleStrings(locale).textForPostModeratedFulfillment({ post, actor, reason })
+  },
+
+  textForTask: function (post, actor, reason, meta, locale) {
+    return getLocaleStrings(locale).textForTask({ post, actor, reason, meta })
   },
 
   textForTrackCompleted: function (trackName, actor, locale) {

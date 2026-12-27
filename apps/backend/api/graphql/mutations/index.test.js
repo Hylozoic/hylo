@@ -95,12 +95,19 @@ describe('mutations/index', () => {
     }
   })
 
-  it('fails for skills larger than 40 characters', async () => {
+  it('allows skills of up to 60 characters', async () => {
+    const name = 'a'.repeat(60)
+    await addSkill(u1.id, name)
+    const skill = await Skill.find(name)
+    expect(skill && skill.get('name')).to.equal(name)
+  })
+
+  it('fails for skills longer than 60 characters', async () => {
     try {
-      await addSkill(u1.id, '01234567890123456789012345678901234567890')
+      await addSkill(u1.id, 'a'.repeat(61))
       expect.fail('should throw')
     } catch (err) {
-      expect(err.message).to.include('must be less')
+      expect(err.message).to.equal('Skill must be 60 characters or fewer')
     }
   })
 
