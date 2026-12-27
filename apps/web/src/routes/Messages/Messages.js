@@ -29,6 +29,8 @@ import { isMobileDevice, isPhoneDevice } from 'util/mobile'
 import MessagesMobile from './MessagesMobile'
 import { canAddThreadParticipant } from './messageThreadLimits'
 import MutedThreadNotice from './MutedThreadNotice'
+import newThreadErrorMessage from './newThreadErrorMessage'
+import { addAttachment } from 'components/AttachmentManager/AttachmentManager.store'
 
 import {
   createMessage,
@@ -60,7 +62,7 @@ const Messages = () => {
   const dispatch = useDispatch()
   const location = useLocation()
   const routeParams = useParams()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { messageThreadId } = routeParams
 
   // State from mapStateToProps
@@ -91,10 +93,15 @@ const Messages = () => {
   const createMessageAction = useCallback((threadId, text, isNew, attachments) => dispatch(createMessage(threadId, text, isNew, attachments)), [dispatch])
   const changeQuerystringParamAction = useCallback((param, value) => dispatch(changeQuerystringParam(location, param, value)), [location])
   const fetchRecentContactsAction = useCallback(() => dispatch(fetchRecentContacts()), [dispatch])
-  const fetchPeopleAction = useCallback((options) => {
+  // Loads people the picker may offer: members of my groups and, when searching, my
+  // connections. PeopleSelector calls it with the typed text.
+  const fetchPeopleAction = useCallback((autocomplete) => {
+    const search = typeof autocomplete === 'string' && autocomplete.trim() ? autocomplete.trim() : undefined
+    if (search) dispatch(fetchRecentContacts({ autocomplete: search }))
     // Always include groupIds to ensure we only show people who share a group
     const groupIds = memberships.map(m => m.group?.id).filter(Boolean)
-    return dispatch(fetchPeople({ ...options, groupIds }))
+    if (groupIds.length === 0) return
+    return dispatch(fetchPeople({ autocomplete: search, groupIds }))
   }, [dispatch, memberships])
   const updateThreadReadTimeAction = useCallback((threadId, time) => dispatch(updateThreadReadTime(threadId, time)), [dispatch])
   const fetchThreadAction = useCallback(() => dispatch(fetchThread(messageThreadId)), [dispatch, messageThreadId])
@@ -104,6 +111,8 @@ const Messages = () => {
   // Starting a new thread opens the recipient picker immediately
   const [peopleSelectorOpen, setPeopleSelectorOpen] = useState(messageThreadId === NEW_THREAD_ID)
   const [participants, setParticipants] = useState([])
+  // Why the last attempt to start a thread failed, shown above the message form
+  const [sendError, setSendError] = useState(null)
   const formRef = useRef(null)
   const peopleSelectorRef = useRef(null)
   /** Avoid re-applying server draft whenever draft ORM updates (e.g. after saves). */
@@ -168,11 +177,8 @@ const Messages = () => {
   })
 
   useEffect(() => {
-    // Get group IDs from user's memberships to filter people who share a group
-    const groupIds = memberships.map(m => m.group?.id).filter(Boolean)
-    if (groupIds.length > 0) {
-      fetchPeopleAction({ groupIds })
-    }
+    // Members of my groups, for the recipient picker
+    fetchPeopleAction()
 
     if (forParticipants) {
       forParticipants.forEach(p => addParticipant(p))
@@ -191,6 +197,7 @@ const Messages = () => {
       const newForNewThread = messageThreadId === NEW_THREAD_ID
       setForNewThread(newForNewThread)
       setPeopleSelectorOpen(newForNewThread)
+      setSendError(null)
       if (!newForNewThread) {
         fetchThreadAction()
       }
@@ -280,7 +287,16 @@ const Messages = () => {
     if ((!hasText && !hasAttachments) || messageCreatePending) return false
     const messageBody = hasText ? TextHelpers.markdown(text) : ''
     if (forNewThread) {
-      await sendNewMessage(messageBody, attachments)
+      setSendError(null)
+      try {
+        await sendNewMessage(messageBody, attachments)
+      } catch (error) {
+        // Keep the recipients, text and attachments so the person can fix the list and resend
+        setSendError(newThreadErrorMessage(error, participants, t, i18n.language))
+        updateMessageTextAction(text)
+        attachments?.forEach(attachment => dispatch(addAttachment('message', 'new', attachment)))
+        return false
+      }
     } else {
       await sendForExisting(messageBody, attachments)
     }
@@ -296,13 +312,16 @@ const Messages = () => {
   const sendNewMessage = async (messageBody, attachments) => {
     const participantIds = participants.map(p => p.id)
     const createThreadResponse = await findOrCreateThreadAction(participantIds)
+    if (createThreadResponse?.error) throw createThreadResponse.payload
     const newMessageThreadId = get('payload.data.findOrCreateThread.id', createThreadResponse) ||
       get('data.findOrCreateThread.id', createThreadResponse)
+    if (!newMessageThreadId) throw new Error('No message thread was created')
     await createMessageAction(newMessageThreadId, messageBody, true, attachments)
     goToThreadAction(newMessageThreadId)
   }
 
   const addParticipant = (participant) => {
+    setSendError(null)
     setParticipants(prevParticipants => {
       if (!canAddThreadParticipant([...prevParticipants, participant], currentUser?.id)) {
         return prevParticipants
@@ -312,6 +331,7 @@ const Messages = () => {
   }
 
   const removeParticipant = (participant) => {
+    setSendError(null)
     setParticipants(prevParticipants =>
       !participant
         ? prevParticipants.slice(0, prevParticipants.length - 1)
@@ -404,6 +424,7 @@ const Messages = () => {
         updateMessageTextAction={updateMessageTextAction}
         addParticipant={addParticipant}
         removeParticipant={removeParticipant}
+        sendError={forNewThread ? sendError : null}
       />
     )
   }
@@ -480,6 +501,9 @@ const Messages = () => {
             </div>
             <div className='flex-shrink-0 pb-3 w-full'>
               {messageThread?.isMuted && <MutedThreadNotice />}
+              {forNewThread && sendError && (
+                <p role='alert' data-testid='new-thread-error' className='text-sm text-destructive px-2 pb-2'>{sendError}</p>
+              )}
               <MessageForm
                 disabled={!messageThreadId && participants.length === 0}
                 onSubmit={sendMessage}

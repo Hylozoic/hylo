@@ -12,6 +12,7 @@ const OIDCAdapter = require('./api/services/oidc/KnexAdapter')
 const { computeDueSnapshots } = require('./lib/analytics/snapshots')
 const { computeDailyCounts } = require('./lib/analytics/dailyCounts')
 const { utcDay } = require('./lib/analytics/periods')
+const { sendTaskDueReminders } = require('./api/models/task/notifications')
 const { syncLiveRoomUsageSafely } = require('./lib/liveRoomUsage')
 const { refreshLiveRoomRecordingsSafely } = require('./api/graphql/mutations/live_room_recordings')
 const { syncLiveRoomTranscriptsSafely } = require('./api/graphql/mutations/live_room_transcripts')
@@ -33,6 +34,7 @@ const daily = now => {
 
   sails.log.debug('Removing old kue jobs')
   tasks.push(Queue.removeOldJobs('complete', 20000))
+  tasks.push(Queue.removeOldJobs('failed', 20000, 7).then(count => sails.log.debug(`Removed ${count} failed kue jobs`)))
 
   sails.log.debug('Computing platform and group metric snapshots')
   tasks.push(computeDueSnapshots(bookshelf.knex)
@@ -63,6 +65,12 @@ const daily = now => {
     .then(result => sails.log.debug(result.skipped ? 'Open Collective sync skipped' : `Synced ${result.count} Open Collective contributions`))
     .catch(err => sails.log.error('Open Collective sync failed; continuing daily tasks', err)))
 
+  sails.log.debug('Emailing API key expiry reminders')
+  tasks.push(ApiKey.sendExpiryReminders().then(count => {
+    sails.log.debug(`Sent ${count} API key expiry reminders`)
+    return count
+  }).catch(err => sails.log.error('API key expiry reminders failed; continuing daily tasks', err)))
+
   sails.log.debug('Cleaning up expired OIDC payloads')
   tasks.push(OIDCAdapter.cleanupExpired().then(count => {
     sails.log.debug(`Removed ${count} expired OIDC payloads`)
@@ -81,6 +89,12 @@ const resyncHyloPro = now =>
 
 const hourly = now => {
   const tasks = [
+    sendTaskDueReminders()
+      .then(count => sails.log.debug(`Sent ${count} task due reminders`))
+      .catch(err => {
+        sails.log.error('Task due reminders failed; continuing hourly tasks', err)
+        return 0
+      }),
     GroupViewUser.sendDigests()
       .then(count => sails.log.debug(`Sent ${count} chat digests`))
       .catch(err => {
@@ -112,9 +126,11 @@ const hourly = now => {
 }
 
 const every10minutes = now => {
-  sails.log.debug('Refreshing full-text search index, sending comment digests, updating member counts, updating proposal statuses, and checking funding round phase transitions')
+  sails.log.debug('Refreshing full-text search index, sending unsent notifications and comment digests, updating member counts, updating proposal statuses, and checking funding round phase transitions')
   return [
     FullTextSearch.refreshView(),
+    // Retries failed notifications; claimUnsentIds skips rows a worker job has locked.
+    Notification.sendUnsent(),
     Comment.sendDigests().then(count => sails.log.debug(`Sent ${count} comment/message digests`)),
     Group.updateAllMemberCounts(),
     Post.updateProposalStatuses(),

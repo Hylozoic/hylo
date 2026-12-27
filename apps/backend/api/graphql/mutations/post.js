@@ -13,6 +13,9 @@ import {
   isPostCreator
 } from '../../models/post/postEditPermissions'
 import { deleteDraftAfterCreate, deletePostDraftForCreate } from './draft'
+import { pushTaskUpdated } from '../../models/task/liveUpdates'
+import { assertTaskPlacements } from '../../models/task/placement'
+import { setTaskDone } from './task'
 
 export async function completePost (userId, postId, completionResponse) {
   const post = await Post.find(postId)
@@ -35,12 +38,22 @@ export async function completePost (userId, postId, completionResponse) {
   return Post.find(postId)
 }
 
+// The old createProject mutation still refuses (see mutations/project.js). createPost allows a
+// project when the destination groups accept that type.
+export const NO_NEW_PROJECTS_MESSAGE = 'Projects can no longer be created. Create a task, or a space for a larger project.'
+
 export function createPost (userId, data) {
   return convertGraphqlPostData(data)
     .tap(convertedData => validatePostData(userId, convertedData))
     .tap(convertedData => convertedData.groupAdminsCanEdit && assertCanAllowGroupAdminEdits(userId, convertedData.group_ids))
+    .tap(convertedData => assertTaskPlacements(userId, {
+      groupIds: convertedData.group_ids,
+      placements: convertedData.taskPlacements,
+      type: convertedData.type
+    }))
     .then(async validatedData => {
       const createdPost = await underlyingCreatePost(userId, validatedData)
+      if (createdPost.get('type') === Post.Type.TASK) await pushTaskUpdated(createdPost.id, userId)
       await deleteDraftAfterCreate(() => deletePostDraftForCreate(userId, {
         groupId: validatedData.group_ids?.[0],
         topicName: validatedData.type === 'chat' ? validatedData.topicNames?.[0] : null,
@@ -61,10 +74,13 @@ export function deletePost (userId, postId) {
       }
       const isEvent = post.isEvent()
       const isChat = post.get('type') === Post.Type.CHAT
+      const isTask = post.get('type') === Post.Type.TASK
       // Rebuild the hour card before the response, so a refresh does not bring
       // back a notice whose only chats are already deleted. The queued job is
       // a backup when this request never reaches the rebuild.
-      return Post.deactivate(postId).then(() => {
+      return Post.deactivate(postId).then(async () => {
+        // The task leaves its boards; its groups_posts rows stay, so its boards can still be found
+        if (isTask) await pushTaskUpdated(postId, userId)
         if (!isChat) return isEvent
         return Post.upsertChatActivityNotice({ postId }).then(() => isEvent)
       })
@@ -93,11 +109,14 @@ export async function updatePost (userId, { id, data }) {
     delete convertedData.groupAdminsCanEdit
     await validatePostData(userId, convertedData, { skipMembershipCheck: true })
   }
-  return underlyingUpdatePost(userId, id, convertedData)
+  const updated = await underlyingUpdatePost(userId, id, convertedData)
+  if (post.get('type') === Post.Type.TASK) await pushTaskUpdated(post.id, userId)
+  return updated
 }
 
 export async function fulfillPost (userId, postId) {
   const post = await Post.find(postId)
+  if (post?.get('type') === Post.Type.TASK) return setTaskDone(userId, { postId, done: true })
   await assertCanFulfillPost(userId, post)
   const isModeratorAction = post.get('user_id') !== userId
   await post.fulfill()
@@ -110,6 +129,7 @@ export async function fulfillPost (userId, postId) {
 
 export async function unfulfillPost (userId, postId) {
   const post = await Post.find(postId)
+  if (post?.get('type') === Post.Type.TASK) return setTaskDone(userId, { postId, done: false })
   await assertCanFulfillPost(userId, post)
   const isModeratorAction = post.get('user_id') !== userId
   await post.unfulfill()

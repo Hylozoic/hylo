@@ -188,6 +188,7 @@ Object {
   $filter: String,
   $first: Int,
   $forCollection: ID,
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $offset: Int,
   $order: String,
@@ -217,6 +218,7 @@ posts: viewPosts(
   filter: $filter,
   first: $first,
   forCollection: $forCollection,
+  hasDueDate: $hasDueDate,
   isFulfilled: $isFulfilled,
   offset: $offset,
   order: $order,
@@ -264,6 +266,14 @@ posts: viewPosts(
     }
   }
   fulfilledAt
+  taskPlacements {
+    id
+    groupId
+    taskStatusId
+    statusName
+    statusCategory
+    position
+  }
   groupAdminsCanEdit
   isAnonymousVote
   isPublic
@@ -453,6 +463,7 @@ Object {
   $filter: String,
   $first: Int,
   $forCollection: ID,
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $offset: Int,
   $order: String,
@@ -480,6 +491,7 @@ Object {
       filter: $filter,
       first: $first,
       forCollection: $forCollection,
+      hasDueDate: $hasDueDate,
       isFulfilled: $isFulfilled,
       offset: $offset,
       order: $order,
@@ -540,6 +552,16 @@ Object {
       "sortBy": undefined,
       "topic": null,
       "topics": undefined,
+      "types": Array [
+        "discussion",
+        "event",
+        "offer",
+        "request",
+        "resource",
+        "project",
+        "task",
+        "proposal",
+      ],
     },
   },
   "meta": Object {
@@ -570,6 +592,7 @@ Object {
   $first: Int,
   $forCollection: ID,
   $groupSlugs: [String]
+  $hasDueDate: Boolean,
   $isFulfilled: Boolean,
   $interactedWithBy: [ID],
   $mentionsOf: [ID]
@@ -596,6 +619,7 @@ Object {
       first: $first,
       forCollection: $forCollection,
       groupSlugs: $groupSlugs,
+      hasDueDate: $hasDueDate,
       isFulfilled: $isFulfilled,
       interactedWithBy: $interactedWithBy,
       mentionsOf: $mentionsOf
@@ -654,6 +678,16 @@ Object {
       "sortBy": undefined,
       "topic": null,
       "topics": undefined,
+      "types": Array [
+        "discussion",
+        "event",
+        "offer",
+        "request",
+        "resource",
+        "project",
+        "task",
+        "proposal",
+      ],
     },
   },
   "meta": Object {

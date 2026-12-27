@@ -2,6 +2,7 @@ import { get } from 'lodash/fp'
 import React, { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector, useDispatch } from 'react-redux'
+import { Navigate } from 'react-router-dom'
 
 import EditProfileTab from './EditProfileTab/EditProfileTab'
 import UserGroupsTab from './UserGroupsTab/'
@@ -13,6 +14,7 @@ import NotificationSettingsTab from './NotificationSettingsTab'
 import AccountSettingsTab from './AccountSettingsTab/AccountSettingsTab'
 import SavedSearchesTab from './SavedSearchesTab/SavedSearchesTab'
 import SupportHyloTab from './SupportHyloTab/SupportHyloTab'
+import AuthorizedAppsTab from './AuthorizedAppsTab/AuthorizedAppsTab'
 import FullPageModal from 'routes/FullPageModal'
 import deactivateMe from 'store/actions/deactivateMe'
 import deleteMe from 'store/actions/deleteMe'
@@ -118,6 +120,15 @@ const UserSettings = () => {
       name: t('Support Hylo'),
       path: 'support',
       component: <SupportHyloTab />
+    },
+    {
+      name: t('Authorized apps'),
+      path: 'authorized-apps',
+      component: <AuthorizedAppsTab />
+    },
+    {
+      path: 'subscriptions',
+      component: <Navigate to='/my/transactions' replace />
     }
   ]
 

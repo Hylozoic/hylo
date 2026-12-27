@@ -71,6 +71,8 @@ const {
   offeringSubscriptionStats,
   offeringSubscribers
 } = mock.reRequire('./stripe')
+// Files loaded later (models, controllers) must get the real service, not this partial mock
+mock.stop('../../services/StripeService')
 
 describe('Stripe Queries', () => {
   let user, adminUser, group

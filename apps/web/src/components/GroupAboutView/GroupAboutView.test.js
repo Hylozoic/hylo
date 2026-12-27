@@ -102,3 +102,52 @@ describe('GroupAboutView global nav pin', () => {
     expect(screen.queryByTestId('space-global-nav-pin')).not.toBeInTheDocument()
   })
 })
+
+describe('GroupAboutView description and purpose', () => {
+  function renderAbout (attrs) {
+    const session = orm.mutableSession(orm.getEmptyState())
+    session.Me.create({ id: 'user-1' })
+    session.Group.create({ id: 'group-id', name: 'Group', slug: 'group', ...attrs })
+    mockGraphqlServer.use(
+      graphql.query('FetchGroupRelationships', () => HttpResponse.json({ data: { group: null } }))
+    )
+    const { container } = render(
+      <GroupAboutView group={session.Group.withId('group-id')} />,
+      { wrapper: AllTheProviders({ orm: session.state }, ['/groups/group/about']) }
+    )
+    return container
+  }
+
+  function card (container, title) {
+    return [...container.querySelectorAll('section')].find(section => section.querySelector('h2')?.textContent === title)
+  }
+
+  it('keeps the paragraphs and line breaks of a plain-text description', () => {
+    const container = renderAbout({
+      description: 'First paragraph.\n\nSecond paragraph,\nwith a line of its own.'
+    })
+
+    const paragraphs = card(container, 'Description').querySelectorAll('p')
+    expect(paragraphs).toHaveLength(2)
+    expect(paragraphs[0]).toHaveTextContent('First paragraph.')
+    expect(paragraphs[1].innerHTML).toMatch(/^Second paragraph,<br>\s*with a line of its own\.$/)
+  })
+
+  it('keeps the line breaks of the purpose', () => {
+    const container = renderAbout({ purpose: 'Grow the coalition.\nWelcome new members.' })
+
+    const purpose = card(container, 'Purpose')
+    expect(purpose.querySelector('p').innerHTML).toMatch(/^Grow the coalition\.<br>\s*Welcome new members\.$/)
+  })
+
+  it('still renders links and strips unsafe HTML', () => {
+    const container = renderAbout({
+      description: 'Visit https://hylo.com\n\n<img src="x" onerror="alert(1)"><script>alert(2)</script>'
+    })
+
+    const description = card(container, 'Description')
+    expect(description.querySelector('a[href="https://hylo.com"]')).toBeInTheDocument()
+    expect(description.querySelector('script')).not.toBeInTheDocument()
+    expect(description.querySelector('[onerror]')).not.toBeInTheDocument()
+  })
+})

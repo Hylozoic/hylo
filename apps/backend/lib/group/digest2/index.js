@@ -10,6 +10,7 @@ import {
   shouldSendData
 } from './util'
 import { senderNameViaHylo } from '../../email/senderNameViaHylo'
+import sentry from '../../sentry'
 
 const DIGEST_TEMPLATE_ID = 'tem_t7rmGfJKvqXrvmrVWJjjWkg4'
 const SAVED_SEARCH_TEMPLATE_ID = 'tem_yfgPbhVHbRHYpy6Dc3hgKjcX'
@@ -68,25 +69,38 @@ export const sendToUser = (user, type, data, opts = {}) => {
 
   return personalizeData(user, type, data, opts)
     .then(data => {
+      if (!data) return false
+      if (opts.dryRun) return true
       const locale = user.getLocale()
-      return opts.dryRun || !data
-        ? false
-        : Email.sendSimpleEmail(user.get('email'), templateId, data, {
-          sender: {
-            name: senderNameViaHylo(senderName, locale),
-            reply_to: 'DoNotReply@hylo.com'
-          },
-          version: 'Spaces'
-        }, locale)
+      return Email.sendSimpleEmail(user.get('email'), templateId, data, {
+        sender: {
+          name: senderNameViaHylo(senderName, locale),
+          reply_to: 'DoNotReply@hylo.com'
+        },
+        version: 'Spaces'
+      }, locale)
     })
+}
+
+// One failing recipient must not stop the rest of the group's digest
+const sendToEach = async (users, type, data, opts, groupId) => {
+  let sent = 0
+  for (const user of users) {
+    try {
+      if (await sendToUser(user, type, data, opts) !== false) sent += 1
+    } catch (err) {
+      sails.log.error(`digest2: error sending ${type} digest for group ${groupId} to user ${user.id}: ${err.message}`, err.stack)
+      sentry.error(err, null, { groupId, userId: user.id, type })
+    }
+  }
+  return sent
 }
 
 export const sendDigest = (id, type, opts = {}) => {
   return prepareDigestData(id, type, opts).then(data =>
     shouldSendData(data, id)
       .then(ok => ok && getRecipients(id, type)
-        .then(users => Promise.each(users, user => sendToUser(user, type, data, opts)))
-        .then(users => users.length)))
+        .then(users => sendToEach(users, type, data, opts, id))))
 }
 
 /** True when this person asked for one digest per frequency instead of one per group. */
@@ -125,28 +139,41 @@ export const sendAllDigests = async (type, opts = {}) => {
   const ids = await query.pluck('id')
   const unifiedByUserId = new Map()
 
+  // A failure in one group (or for one person) is logged and skipped so the rest still go out
   const results = await Promise.map(ids, async id => {
-    const data = await prepareDigestData(id, type, opts)
-    if (!data || !(await shouldSendData(data, id))) return null
+    try {
+      const data = await prepareDigestData(id, type, opts)
+      if (!data || !(await shouldSendData(data, id))) return null
 
-    const users = await getRecipients(id, type)
-    const regular = []
-    users.forEach(user => {
-      if (wantsUnifiedDigest(user)) {
-        const bucket = unifiedByUserId.get(user.id) || { user, datasets: [] }
-        bucket.datasets.push(data)
-        unifiedByUserId.set(user.id, bucket)
-      } else {
-        regular.push(user)
-      }
-    })
+      const users = await getRecipients(id, type)
+      const regular = []
+      users.forEach(user => {
+        if (wantsUnifiedDigest(user)) {
+          const bucket = unifiedByUserId.get(user.id) || { user, datasets: [] }
+          bucket.datasets.push(data)
+          unifiedByUserId.set(user.id, bucket)
+        } else {
+          regular.push(user)
+        }
+      })
 
-    await Promise.each(regular, user => sendToUser(user, type, data, opts))
-    return regular.length ? [id, regular.length] : null
+      const sent = await sendToEach(regular, type, data, opts, id)
+      return sent ? [id, sent] : null
+    } catch (err) {
+      sails.log.error(`digest2: error sending ${type} digests for group ${id}: ${err.message}`, err.stack)
+      sentry.error(err, null, { groupId: id, type })
+      return null
+    }
   }, { concurrency: DIGEST_GROUP_CONCURRENCY })
 
-  await Promise.map([...unifiedByUserId.values()], ({ user, datasets }) =>
-    sendUnifiedToUser(user, type, datasets, opts), { concurrency: DIGEST_USER_CONCURRENCY })
+  await Promise.map([...unifiedByUserId.values()], async ({ user, datasets }) => {
+    try {
+      await sendUnifiedToUser(user, type, datasets, opts)
+    } catch (err) {
+      sails.log.error(`digest2: error sending unified ${type} digest to user ${user.id}: ${err.message}`, err.stack)
+      sentry.error(err, null, { userId: user.id, type })
+    }
+  }, { concurrency: DIGEST_USER_CONCURRENCY })
 
   return compact(results)
 }

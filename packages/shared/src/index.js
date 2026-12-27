@@ -5,6 +5,7 @@ import * as LocationHelpers from './LocationHelpers'
 import * as OfferingHelpers from './OfferingHelpers'
 import * as ViewHelpers from './viewHelpers'
 
+export * from './CommonsHelpers'
 export * from './constants'
 export * from './OfferingHelpers'
 export * from './viewHelpers'

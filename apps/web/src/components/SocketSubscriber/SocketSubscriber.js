@@ -1,16 +1,21 @@
 import PropTypes from 'prop-types'
 import { useEffect } from 'react'
+import { useSelector } from 'react-redux'
 import { getSocket, socketUrl } from 'client/websockets'
-import { isEqual } from 'lodash'
-import errorReporter from 'client/errorReporter'
+import reportSocketSubscribeFailure from 'client/reportSocketSubscribeFailure'
+import getMe from 'store/selectors/getMe'
 
 export default function SocketSubscriber ({ id, type }) {
+  const currentUserId = useSelector(getMe)?.id
+
   useEffect(() => {
     if (!['post', 'group', 'user'].includes(type)) {
       throw new Error(`unrecognized SocketSubscriber type "${type}"`)
     }
 
-    if (!id) {
+    // Subscribe endpoints need a session, so logged-out visitors to public
+    // pages would only get "Unauthorized" back
+    if (!id || !currentUserId) {
       return undefined
     }
 
@@ -28,11 +33,8 @@ export default function SocketSubscriber ({ id, type }) {
         if (process.env.NODE_ENV === 'development') {
           console.log(`connecting ${label} ${id}...`)
         }
-        socket.post(socketUrl(`/noo/${type}/${id}/subscribe`), (body, jwr) => {
-          if (!isEqual(body, {})) {
-            errorReporter.error(`Failed to connect ${label}: ${body}`)
-          }
-        })
+        socket.post(socketUrl(`/noo/${type}/${id}/subscribe`), (body, jwr) =>
+          reportSocketSubscribeFailure(label, body, jwr))
       }
 
       // 'connect' fires on every successful connection, including reconnections
@@ -66,7 +68,7 @@ export default function SocketSubscriber ({ id, type }) {
       document.removeEventListener('visibilitychange', handleVisible)
       unsubscribe(reconnectHandler)
     }
-  }, [id, type])
+  }, [id, type, currentUserId])
 
   return null
 }

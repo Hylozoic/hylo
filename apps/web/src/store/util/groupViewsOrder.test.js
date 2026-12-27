@@ -61,6 +61,24 @@ describe('preserveViewLoadedPosts', () => {
     expect(merged[0].order).toBe(0)
   })
 
+  it('keeps a custom view\'s topics when refreshed groupViews omit them', () => {
+    const existing = [{ id: 'v1', type: 'custom', topics: ['webinardiscussions'], link: null, pageContent: null }]
+    const refreshed = [{ id: 'v1', type: 'custom', name: 'Recordings', settings: { postTypes: ['discussion'] } }]
+
+    const merged = preserveViewLoadedPosts(existing, refreshed)
+
+    expect(merged[0].topics).toEqual(['webinardiscussions'])
+    expect(merged[0].name).toBe('Recordings')
+    expect(merged[0]).toHaveProperty('link', null)
+  })
+
+  it('takes the refreshed topics when they are included', () => {
+    const existing = [{ id: 'v1', type: 'custom', topics: ['old'] }]
+    const refreshed = [{ id: 'v1', type: 'custom', topics: [] }]
+
+    expect(preserveViewLoadedPosts(existing, refreshed)[0].topics).toEqual([])
+  })
+
   it('keeps nested space menus and linkedGroup fields when a refresh omits them', () => {
     const existing = [{
       id: 'space-view',
