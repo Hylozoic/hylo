@@ -6,6 +6,7 @@ import { GROUP_ASSISTANT_PRO_FEATURE, sanitizeGroupAssistantSettings, TextHelper
 import { assistantForMember } from './mutations/group_assistant'
 import { agreementsLastUpdatedAt, hiddenAssistantAgreementId } from '../../lib/groupAssistantConsent'
 import { messageThreadSearchFilter } from './messageThreadSearch'
+import meHasAnyGetters from './meHasAny'
 import searchQuerySet from './searchQuerySet'
 import { groupSetupChecklist } from './groupSetupChecklist'
 import { getPendingEmail } from './mutations/emailChange'
@@ -429,6 +430,7 @@ export default function makeModels (userId, isAdmin) {
         { cookieConsent: { alias: 'cookieConsentPreferences' } }
       ],
       getters: {
+        ...meHasAnyGetters(userId),
         blockedUsers: u => u.blockedUsers().fetch(),
         emailUndeliverable: u => !!u.getSetting(EMAIL_UNDELIVERABLE_SETTING),
         hasStripeAccount: u => u.hasStripeAccount(),

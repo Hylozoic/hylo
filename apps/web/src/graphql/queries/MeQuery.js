@@ -57,7 +57,11 @@ export default gql`
       }
     }
     intercomHash
+    hasFundingRounds
+    hasSavedSearches
     hasStripeAccount
+    hasTracks
+    hasTransactions
     isProfilePublic
     rsvpCalendarUrl
     settings {

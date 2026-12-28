@@ -31,6 +31,7 @@ import getMe from 'store/selectors/getMe'
 import isPendingFor from 'store/selectors/isPendingFor'
 import getMyMemberships from 'store/selectors/getMyMemberships'
 import { filterMoreSpacesSections, filterSpaceViewsForMenuVisibility, spaceMenuVisibilityOpts } from 'util/spaceVisibility'
+import { markEmptyMyHomeViews } from 'util/myHomeMenu'
 import useAppearance from 'hooks/useAppearance'
 import usePublishedOfferings from 'hooks/usePublishedOfferings'
 import useGroupViews from 'hooks/useGroupViews'
@@ -703,13 +704,14 @@ export default function ContextMenuGrid ({ group = null, spaceGroup = null, cont
   const visibleViews = useMemo(() => {
     if (isContextMode) {
       const profileUrl = personUrl(currentUser?.id)
-      return getStaticMenuViews({
+      const views = getStaticMenuViews({
         isPublicContext: context === 'public',
         isMyContext: context === 'my' || context === 'all',
         isManagementContext: context === 'management',
         isDeveloperContext: context === 'developer',
         profileUrl
       }) || []
+      return context === 'my' || context === 'all' ? markEmptyMyHomeViews(views, currentUser) : views
     }
     const views = filterSpaceViewsForMenuVisibility(
       (groupViews || []).filter(view => isMenuViewVisible(view, menuGroup?.acceptedPostTypes)),
@@ -719,7 +721,7 @@ export default function ContextMenuGrid ({ group = null, spaceGroup = null, cont
       return [...views, MANAGE_ROUND_VIEW]
     }
     return views
-  }, [isContextMode, context, currentUser?.id, groupViews, menuGroup?.acceptedPostTypes, spaceGroup?.fundingRound?.id, canAdminister, spaceVisibilityOpts])
+  }, [isContextMode, context, currentUser, groupViews, menuGroup?.acceptedPostTypes, spaceGroup?.fundingRound?.id, canAdminister, spaceVisibilityOpts])
 
   const sections = useMemo(() => partitionViewsIntoSections(visibleViews), [visibleViews])
 

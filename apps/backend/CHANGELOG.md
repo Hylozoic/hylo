@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The person who sent an email invitation gets an in-app and push notification when it is accepted, instead of the general one about new members. `checkInvitation` returns `invitedBy` for email invitations.
 - RSVP, export and comment digest emails use the reader's language.
 - "Introduce yourself" in the join-approved email opens the post composer.
+- `Me` has four new fields for the My Home menu: `hasTracks`, `hasFundingRounds`, `hasTransactions` and `hasSavedSearches`.
 
 ### Fixed
 - Reactions with flags and a few other emoji are saved instead of failing, and some emoji no longer get the wrong label

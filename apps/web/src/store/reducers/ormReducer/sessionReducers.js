@@ -6,6 +6,8 @@ redux-orm API on models in the session. Their return values are ignored.
 
 export { handleNotificationActions } from './notifications'
 
+export { ormSessionReducer as myHomeItemsReducer } from './myHomeItems'
+
 export {
   ormSessionReducer as postHeaderReducer
 } from 'components/PostCard/PostHeader/PostHeader.store'

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Hylo opens on All My Groups if you are in 3 or more groups, and on the Group Explorer if you are in none. With 1 or 2 groups it still opens the group you viewed last.
 - The feed of posts from all your groups is called All My Groups everywhere.
+- In My Home, Tracks, Funding Rounds, My Transactions and Saved Searches are faint while you have nothing in them. You can still open them.
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. Both limits are double what they were in the editor.
 - In list view on phones and in narrow columns, the post title gets its own space, with the creator, post type and comment count below it. The post type is now translated.
 - Invitation links open the group's About page, with who invited you and a Sign up button. After signing up you go straight back to join, and Hylo asks for a photo and location once, after your first post.
