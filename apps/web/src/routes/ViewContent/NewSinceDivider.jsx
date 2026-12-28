@@ -1,3 +1,4 @@
+import { ArrowUp } from 'lucide-react'
 import React, { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -55,7 +56,11 @@ export default function NewSinceDivider () {
   return (
     <div className='flex items-center gap-3 my-3 px-2 text-xs font-semibold text-foreground/70' role='separator' aria-label={t('New since your last visit')} data-testid='new-since-divider'>
       <span className='h-px flex-1 bg-foreground/20' />
-      <span>{t('New since your last visit')}</span>
+      <span className='inline-flex items-center gap-1'>
+        {/* The new posts are above the line, not below it */}
+        <ArrowUp className='w-3.5 h-3.5' aria-hidden='true' />
+        {t('New since your last visit')}
+      </span>
       <span className='h-px flex-1 bg-foreground/20' />
     </div>
   )
