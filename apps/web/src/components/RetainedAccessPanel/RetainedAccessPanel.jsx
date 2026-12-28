@@ -42,7 +42,7 @@ export default function RetainedAccessPanel ({
           )}
       {error && (
         <p role='alert' className='mt-3 mb-0 text-sm text-red-500'>
-          {t('Your access may have expired. Refresh this page to check your options.')}
+          {typeof error === 'string' ? error : t('Your access may have expired. Refresh this page to check your options.')}
         </p>
       )}
     </section>

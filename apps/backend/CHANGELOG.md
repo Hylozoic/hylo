@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- `removeMember` takes `block`, which stops the person from joining the group or its spaces again by any route. `Group.blockedMembers` and `unblockMember` need the Remove Members responsibility.
+- Blocking someone cancels their paid subscriptions to the group at Stripe, without a refund. If Stripe keeps failing, the group's Administrators get a message.
+
 ### Changed
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. The API now enforces the tagline limit, and both limits are shared with the web app through `@hylo/shared`.
 - Password reset, verification, purchase, renewal and refund emails are no longer marked as bulk mail, so they are less likely to land in spam or Promotions.

@@ -1,6 +1,7 @@
 import { get } from 'lodash/fp'
 import React, { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { useDispatch, useSelector } from 'react-redux'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Check, X, Users, CircleOff, UserPlus } from 'lucide-react'
@@ -13,6 +14,7 @@ import { useEffectiveGroupSlug, useGroupRouteOpts } from 'contexts/SpaceGroupCon
 import presentGroup from 'store/presenters/presentGroup'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import { formatLocalizedDate } from 'util/dateFormat'
+import { blockedMessage } from 'util/joinErrors'
 import { fetchGroupSettings } from '../GroupSettings.store'
 import {
   acceptJoinRequest,
@@ -50,7 +52,9 @@ export default function MembershipRequestsTab ({
   const requestCreatedAt = (joinRequestId) => joinRequests.find(r => r.id === joinRequestId)?.createdAt
 
   const submitAccept = (joinRequestId) => {
-    dispatch(acceptJoinRequest(joinRequestId, group.id, requestCreatedAt(joinRequestId)))
+    dispatch(acceptJoinRequest(joinRequestId, group.id, requestCreatedAt(joinRequestId))).catch(error => {
+      toast.error(blockedMessage(error, t) || t('Something went wrong. Please try again.'))
+    })
   }
 
   const submitDecline = (joinRequestId) => {

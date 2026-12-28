@@ -106,7 +106,7 @@ export async function convertProjectToSpace (userId, { postId, groupId }, contex
       .pluck('posts_users.user_id')
     if (memberRows.length > 0) {
       const now = new Date()
-      await space.addMembers(memberRows, { lastReadAt: now }, { transacting })
+      await space.addMembers(memberRows, { lastReadAt: now }, { transacting, skipBlocked: true })
     }
 
     if (requestIds.length > 0) {

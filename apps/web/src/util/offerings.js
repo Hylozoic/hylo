@@ -71,7 +71,8 @@ export async function createStripeCheckoutSession ({
   const result = await response.json()
 
   if (result.errors) {
-    throw new Error(result.errors[0].message)
+    const { message, extensions } = result.errors[0]
+    throw Object.assign(new Error(message), { extensions })
   }
 
   const checkoutData = result.data?.createStripeCheckoutSession

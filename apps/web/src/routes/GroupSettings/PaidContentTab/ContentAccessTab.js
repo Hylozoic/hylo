@@ -40,6 +40,7 @@ import revokeContentAccess from 'store/actions/revokeContentAccess'
 import refundContentAccess from 'store/actions/refundContentAccess'
 import useDebounce from 'hooks/useDebounce'
 import { formatLocalizedDate } from 'util/dateFormat'
+import { blockedMessage } from 'util/joinErrors'
 
 /** Max members loaded for the grant-access default picker list */
 const GROUP_MEMBERS_PAGE_SIZE = 100
@@ -769,7 +770,7 @@ function GrantAccessForm ({ group, offerings, spaces, initialSpaceId, onSuccess,
 
       onSuccess()
     } catch (err) {
-      setError(err.message || t('Failed to grant access'))
+      setError(blockedMessage(err, t) || err.message || t('Failed to grant access'))
     } finally {
       setSubmitting(false)
     }

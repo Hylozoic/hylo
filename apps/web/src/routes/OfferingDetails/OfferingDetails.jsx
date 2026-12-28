@@ -11,6 +11,7 @@ import { CreditCard, LogIn } from 'lucide-react'
 import { DEFAULT_BANNER, DEFAULT_AVATAR } from 'store/models/Group'
 import { offeringUrl, origin } from '@hylo/navigation'
 import { offeringGrantsGroupAccess, parseAccessGrants } from 'util/accessGrants'
+import { blockedMessage } from 'util/joinErrors'
 import { createStripeCheckoutSession } from 'util/offerings'
 import fetchPublicStripeOffering from 'store/actions/fetchPublicStripeOffering'
 import getMe from 'store/selectors/getMe'
@@ -143,7 +144,7 @@ export default function OfferingDetails () {
       window.location.href = checkoutData.url
     } catch (err) {
       console.error('Error creating checkout session:', err)
-      window.alert(t('Failed to start payment process: {{error}}', { error: err.message }))
+      window.alert(blockedMessage(err, t) || t('Failed to start payment process: {{error}}', { error: err.message }))
       setCheckoutLoading(false)
     }
   }, [offering, offeringId, t])

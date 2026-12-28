@@ -2,6 +2,7 @@ import { filter, isFunction } from 'lodash'
 import { Pencil, Trash2, X } from 'lucide-react'
 import React, { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import CopyToClipboard from 'react-copy-to-clipboard'
 import { Helmet } from 'react-helmet'
 import { useSelector, useDispatch } from 'react-redux'
@@ -15,6 +16,7 @@ import Button from 'components/Button'
 import BadgeEmoji from 'components/BadgeEmoji'
 import ClickCatcher from 'components/ClickCatcher'
 import Dropdown from 'components/Dropdown'
+import BlockFromRejoiningCheckbox from 'components/BlockFromRejoiningCheckbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from 'components/ui/dialog'
 import HyloHTML from 'components/HyloHTML'
 import Icon from 'components/Icon'
@@ -122,7 +124,7 @@ const MemberProfile = ({ currentTab = 'Overview', blockConfirmMessage, isSingleC
 
   const fetchPersonAction = (id) => dispatch(fetchPerson(id))
   const blockUserAction = (id) => dispatch(blockUser(id))
-  const removeMemberAction = (id) => dispatch(removeMember(id, group.id, groupSlug))
+  const removeMemberAction = (id, block) => dispatch(removeMember(id, group.id, groupSlug, block))
   const push = (url) => navigate(url)
   const goToPreviousLocation = () => navigate(previousLocation)
 
@@ -147,6 +149,7 @@ const MemberProfile = ({ currentTab = 'Overview', blockConfirmMessage, isSingleC
     if (isPublicView) setCurrentTabState('Posts')
   }, [isPublicView])
   const [confirmingRemove, setConfirmingRemove] = useState(false)
+  const [blockOnRemove, setBlockOnRemove] = useState(false)
 
   const { setHeaderDetails } = useViewHeader()
   const postOverlayOpen = /\/post\/\d+/.test(location.pathname)
@@ -231,9 +234,16 @@ const MemberProfile = ({ currentTab = 'Overview', blockConfirmMessage, isSingleC
     }
   }
 
+  const openRemoveDialog = () => {
+    setBlockOnRemove(false)
+    setConfirmingRemove(true)
+  }
+
   const confirmRemoveMember = () => {
     setConfirmingRemove(false)
-    removeMemberAction(personId).then(goToPreviousLocation)
+    removeMemberAction(personId, blockOnRemove)
+      .then(goToPreviousLocation)
+      .catch(() => toast.error(t('Something went wrong. Please try again.')))
   }
 
   const toggleShowAllGroups = () => {
@@ -283,7 +293,7 @@ const MemberProfile = ({ currentTab = 'Overview', blockConfirmMessage, isSingleC
   const actionDropdownItems = [
     { icon: <Pencil className='w-4 h-4 text-foreground' />, label: t('Edit Profile'), onClick: () => push(currentUserSettingsUrl()), hide: !isCurrentUser },
     { icon: <X className='w-4 h-4 text-foreground' />, label: t('Block this Member'), onClick: () => handleBlockUser(personId), hide: isCurrentUser || isAxolotl },
-    { icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Remove member from group'), onClick: () => setConfirmingRemove(true), hide: isCurrentUser || isAxolotl || !canRemove }
+    { icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Remove member from group'), onClick: openRemoveDialog, hide: isCurrentUser || isAxolotl || !canRemove }
   ]
   // Fall back to the first available tab if the current one isn't in the list
   // (e.g. a tab hidden in the public view)
@@ -339,6 +349,7 @@ const MemberProfile = ({ currentTab = 'Overview', blockConfirmMessage, isSingleC
                     <span>{t('from the group. Are you sure?')}</span>
                   </div>
                 </DialogDescription>
+                {!group.parentId && <BlockFromRejoiningCheckbox checked={blockOnRemove} onChange={setBlockOnRemove} />}
                 <DialogFooter>
                   <button
                     type='button'

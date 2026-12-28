@@ -3,6 +3,7 @@ import React, { useEffect, useLayoutEffect, useCallback, useMemo, useRef, useSta
 import { useTranslation } from 'react-i18next'
 import { Helmet } from 'react-helmet'
 import { useLocation } from 'react-router-dom'
+import { toast } from 'sonner'
 import { useSelector, useDispatch } from 'react-redux'
 import { createSelector as ormCreateSelector } from 'redux-orm'
 import { isSystemGroupRole, sortCustomGroupRoles, sortSystemGroupRoles } from '@hylo/hooks/groupRoleHelpers'
@@ -20,7 +21,7 @@ import { MembersBootstrapSkeleton } from 'components/Skeleton/RouteBootstrapPlac
 import { useViewHeader } from 'contexts/ViewHeaderContext'
 import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import usePillRowClamp from 'hooks/usePillRowClamp'
-import { RESP_ADD_MEMBERS, RESP_ADMINISTRATION } from 'store/constants'
+import { RESP_ADD_MEMBERS, RESP_ADMINISTRATION, RESP_REMOVE_MEMBERS } from 'store/constants'
 import { isPhoneDevice } from 'util/mobile'
 import { FETCH_MEMBERS, FETCH_MEMBERS_FOR_GRAPH, fetchMembers, fetchMembersForGraph, fetchRoleMemberCounts, fetchFundingRoundMemberCounts, getMembers, getGraphMembers, getHasFetchedGraphMembers, getHasMoreMembers, getHasFetchedMembers, getMemberQueryProps, removeMember } from './Members.store'
 import { fetchTrack } from 'store/actions/trackActions'
@@ -37,6 +38,7 @@ import { cn } from 'util/index'
 import { CENTER_COLUMN_ID } from 'util/scrolling'
 import orm from 'store/models'
 
+import BlockedMembers from './BlockedMembers'
 import classes from './Members.module.scss'
 
 /** Parent group when the current group is a space; otherwise the group itself. */
@@ -100,6 +102,8 @@ function Members (props) {
   // Track spaces: members with Administration, or the Moderator/Host system role, can see who completed the track.
   const trackId = group?.track?.id
   const canAdminister = useSelector(state => hasResponsibilityForGroup(state, { groupId: roleGroupId, responsibility: RESP_ADMINISTRATION }))
+  // Blocks are only made on groups, but a group that became a space keeps the ones it had
+  const canSeeBlockedMembers = useSelector(state => hasResponsibilityForGroup(state, { groupId: roleGroupId, responsibility: RESP_REMOVE_MEMBERS }))
   const myRoles = useSelector(state => getRolesForGroup(state, { groupId: roleGroupId }))
   const myRoleNames = useMemo(() => myRoles.map(role => role.name), [myRoles])
   const canSeeTrackCompletion = Boolean(trackId) && (canAdminister || myRoleNames.some(name => TRACK_COMPLETION_VISIBLE_ROLES.includes(name)))
@@ -212,16 +216,23 @@ function Members (props) {
   const clearMemberFilters = useCallback(() => {
     dispatch(changeQuerystringParams(location, { r: null, tc: null, fr: null }))
   }, [location, dispatch])
-  const removeMemberAction = useCallback((id) => {
-    if (!group?.id) return
-    // We pass slug and group.id because slug is needed to optimistically update the query results, which are based on slug
-    // TODO: ideally switch removeMember to also use slug so we dont need to pass in group.id too
-    dispatch(removeMember(id, group.id, slug))
-  }, [dispatch, group?.id, slug])
   const fetchMembersAction = useCallback((offset = 0) => {
     if (!group?.id || !slug) return
     dispatch(fetchMembers({ slug, groupId: group.id, sortBy, offset, search, groupRoleIds, trackCompleted, fundingRoundCapability, highlightMemberId }))
   }, [dispatch, slug, group?.id, sortBy, search, groupRoleIds, trackCompleted, fundingRoundCapability, highlightMemberId])
+  const [blockedMembersKey, setBlockedMembersKey] = useState(0)
+  const removeMemberAction = useCallback(async (id, block) => {
+    if (!group?.id) return
+    try {
+      // We pass slug and group.id because slug is needed to optimistically update the query results, which are based on slug
+      // TODO: ideally switch removeMember to also use slug so we dont need to pass in group.id too
+      await dispatch(removeMember(id, group.id, slug, block))
+      if (block) setBlockedMembersKey(key => key + 1)
+    } catch (error) {
+      toast.error(t('Something went wrong. Please try again.'))
+      fetchMembersAction(0) // the person was taken off the list before the request finished
+    }
+  }, [dispatch, group?.id, slug, fetchMembersAction, t])
 
   useLayoutEffect(() => {
     const centerColumn = document.getElementById(CENTER_COLUMN_ID)
@@ -473,6 +484,7 @@ function Members (props) {
             </div>
           )}
         </div>
+        {canSeeBlockedMembers && <BlockedMembers key={group.id} groupId={group.id} refreshKey={blockedMembersKey} />}
         <MasonryGrid
           enabled={displayMode === 'card'}
           gap={12}
