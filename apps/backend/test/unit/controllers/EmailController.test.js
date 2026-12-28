@@ -6,7 +6,6 @@ import jwt from 'jsonwebtoken'
 import passport from 'passport'
 import setup from '../../setup'
 import factories from '../../setup/factories'
-import customMiddleware from '../../../config/customMiddleware'
 import { decodeHyloJWT } from '../../../lib/HyloJWT'
 import { createUnsubscribeToken, readUnsubscribeToken } from '../../../lib/email/unsubscribeToken'
 import { redactUrl } from '../../../lib/redactUrl'
@@ -375,6 +374,9 @@ describe('EmailController', () => {
     })
 
     it('gets the raw body through the app\'s middleware', async () => {
+      // Not imported at the top: that loads all of GraphQL before Sails reloads its modules, and specs that
+      // mock a shared module then hold a different copy of it
+      const { default: customMiddleware } = require('../../../config/customMiddleware')
       const app = express()
       customMiddleware(app)
       app.post('/noo/hook/email-events', EmailController.events)
