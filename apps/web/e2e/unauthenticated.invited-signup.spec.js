@@ -136,6 +136,7 @@ test('an email invitation: About page, short signup, join, then one question aft
   await createDiscussion(page, group.slug, 'Hello from the new neighbor')
   await expect(nudge).toBeVisible(uiTimeout)
   await expect(nudge.getByPlaceholder('Where do you call home?')).toBeVisible()
+  await expect.poll(() => nudge.evaluate(el => el.getAnimations().filter(a => a.playState === 'running').length)).toBe(0)
   await shot(page, 'photo-and-location')
   await nudge.getByTestId('profile-nudge-not-now').click()
   await expect(nudge).toHaveCount(0)

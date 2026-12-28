@@ -135,7 +135,7 @@ export default function ProfileNudge () {
           )}
         </div>
         <DialogFooter className='gap-2'>
-          <Button variant='outline' onClick={dismiss} data-testid='profile-nudge-not-now'>{t('Not now')}</Button>
+          <Button variant='outline' className='justify-center' onClick={dismiss} data-testid='profile-nudge-not-now'>{t('Not now')}</Button>
           <Button variant='highVisibility' onClick={save} disabled={!canSave} data-testid='profile-nudge-save'>{t('Save')}</Button>
         </DialogFooter>
       </DialogContent>
