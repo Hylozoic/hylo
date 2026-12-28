@@ -1,4 +1,4 @@
-import { isEmpty } from 'lodash'
+import { escape, isEmpty } from 'lodash'
 import { get, includes } from 'lodash/fp'
 import { refineOne } from './util/relations'
 import sentry from '../../lib/sentry'
@@ -222,6 +222,8 @@ module.exports = bookshelf.Model.extend({
         return this.sendFundingRoundPhaseTransitionPush()
       case 'fundingRoundReminder':
         return this.sendFundingRoundReminderPush()
+      case 'usageAlmostOut':
+        return this.sendUsageAlmostOutPush()
       default:
         return Promise.resolve()
     }
@@ -631,6 +633,8 @@ module.exports = bookshelf.Model.extend({
         return this.sendFundingRoundPhaseTransitionEmail()
       case 'fundingRoundReminder':
         return this.sendFundingRoundReminderEmail()
+      case 'usageAlmostOut':
+        return this.sendUsageAlmostOutEmail()
       default:
         // Must not throw: an unhandled reason would otherwise be retried until it ages out.
         sentry.captureException(new Error('No email is defined for this notification reason'), {
@@ -1380,6 +1384,40 @@ module.exports = bookshelf.Model.extend({
         action_url: Frontend.Route.fundingRound(fundingRound, group, 'submissions') + clickthroughParams,
         button_text: L.fundingRoundTransitionButtonText({ phase }),
         transition_text: L.textForFundingRoundReminder({ reminderType })
+      }
+    })
+  },
+
+  // Hylo sends these, so there is no actor: the locale is always the reader's own
+  sendUsageAlmostOutPush: async function () {
+    const { group } = this.relations.activity.relations
+    const { usageMeter, usagePercent } = this.relations.activity.get('meta')
+    const reader = this.reader()
+    const alertText = PushNotification.textForUsageAlmostOut(group, usageMeter, usagePercent, reader.getLocale())
+    return reader.sendPushNotification(alertText, routeToPath(Frontend.Route.groupUsage(group)))
+  },
+
+  sendUsageAlmostOutEmail: async function () {
+    const { group } = this.relations.activity.relations
+    const { usageMeter, usagePercent } = this.relations.activity.get('meta')
+    const reader = this.reader()
+    const L = getLocaleStrings(reader.getLocale())
+    const usageUrl = Frontend.Route.groupUsage(group) + '?' + new URLSearchParams({
+      ctt: 'usage_almost_out_email',
+      cti: reader.id,
+      ctcn: group.get('name')
+    }).toString()
+    return Email.sendRawEmail({
+      email: reader.get('email'),
+      data: {
+        subject: L.usageAlmostOutEmailSubject({ groupName: group.get('name'), meter: usageMeter }),
+        body: [
+          L.usageAlmostOutEmailBody({ groupName: escape(group.get('name')), meter: usageMeter, percent: usagePercent }),
+          `<a href="${escape(usageUrl)}">${L.usageAlmostOutEmailLink()}</a>`
+        ].join('<br/>\n<br/>\n')
+      },
+      extraOptions: {
+        sender: { name: L.theTeamAtHylo }
       }
     })
   },

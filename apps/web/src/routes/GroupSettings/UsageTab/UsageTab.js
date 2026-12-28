@@ -57,7 +57,7 @@ export default function UsageTab ({ group }) {
     caption_seconds: [t('Caption minutes'), t('Speech turned into live captions.')],
     storage_bytes: [t('Storage'), t('Room recordings. This does not start again each month.')]
   }
-  const firstWarning = usage.thresholds?.[0] || 90
+  const firstWarning = usage.thresholds?.[0] || 80
   const addMoreUrl = groupUrl(group.slug, 'settings/billing')
 
   return (

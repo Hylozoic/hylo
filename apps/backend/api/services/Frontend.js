@@ -154,6 +154,10 @@ module.exports = {
       return this.group(group) + '/settings'
     },
 
+    groupUsage: function (group) {
+      return this.groupSettings(group) + '/usage'
+    },
+
     groupJoinRequests: function (group) {
       const isGroupObject = group && typeof group.get === 'function'
       const isSpace = isGroupObject && group.get('type') === 'space'

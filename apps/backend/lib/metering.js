@@ -28,7 +28,7 @@ export const METERS = {
   storage_bytes: { unit: 'bytes', label: 'storage', cumulative: true }
 }
 
-export const USAGE_THRESHOLDS = [90, 95, 99]
+export const USAGE_THRESHOLDS = [80, 90, 99]
 export const USAGE_LIMIT_REACHED = 'USAGE_LIMIT_REACHED'
 const ALL_TIME = '1970-01-01'
 
@@ -200,9 +200,10 @@ export function setUsageNotifier (fn) {
 }
 
 /**
- * Tells a group's stewards, in their Hylo notifications, that the group is
- * almost out of something: "Almost out of AI tokens", with a link to the
- * group's usage page, where they can add more. One notification for each
+ * Tells a group's stewards that the group is almost out of something:
+ * "Almost out of AI tokens", with a link to the group's usage page, where
+ * they can add more. In their Hylo notifications, and by push and email if
+ * they have those on for the group. One notification for each
  * steward each time a threshold is crossed (see recordUsage).
  */
 async function notifyStewards ({ groupId, meter, percent }) {

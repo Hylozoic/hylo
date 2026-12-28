@@ -1,3 +1,13 @@
+// What a group can run out of (the meters in lib/metering.js), as it reads in a sentence
+const usageMeterNames = {
+  ai_tokens: 'AI tokens',
+  room_video_seconds: 'video room minutes',
+  room_audio_seconds: 'audio room minutes',
+  recording_seconds: 'recording minutes',
+  caption_seconds: 'caption minutes',
+  storage_bytes: 'storage'
+}
+
 exports.en = {
   apiInviteMessageContent: (name) => `${name} is excited to invite you to join our community on Hylo.`,
   apiInviteMessageSubject: (name) => `Join me in ${name} on Hylo!`,
@@ -127,6 +137,10 @@ exports.en = {
     }
     return `${reminderMessages[reminderType] || 'Deadline approaching'}`
   },
+  textForUsageAlmostOut: ({ groupName, meter, percent }) => `Almost out of ${usageMeterNames[meter] || 'what its plan includes'}: ${groupName} has used ${percent}% of its allowance`,
+  usageAlmostOutEmailSubject: ({ groupName, meter }) => `${groupName} is almost out of ${usageMeterNames[meter] || 'what its plan includes'}`,
+  usageAlmostOutEmailBody: ({ groupName, meter, percent }) => `${groupName} has used ${percent}% of its allowance of ${usageMeterNames[meter] || 'what its plan includes'}. When it runs out, what uses it stops until you add more or a new allowance starts. You are never charged extra.`,
+  usageAlmostOutEmailLink: () => 'See usage and add more',
   publicListingApprovedSubject: (name) => `Your group ${name} has been added to the commons`,
   publicListingDeniedSubject: (name) => `Update on your request to add ${name} to the commons`,
   publicListingApprovedBody: (name) => `Good news! ${name} has been added to the commons. Your group now appears in the public Group Explorer and on the public map, and members can share posts to the public stream.`,

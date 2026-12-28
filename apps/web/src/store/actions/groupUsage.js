@@ -4,7 +4,7 @@
 export const FETCH_GROUP_USAGE = 'FETCH_GROUP_USAGE'
 
 /**
- * payload.data.groupUsage: { thresholds: [90, 95, 99],
+ * payload.data.groupUsage: { thresholds: [80, 90, 99],
  *   meters: [{ meter, unit, label, cumulative, period, used, allowance, percent }] }
  * allowance and percent are null where there is no limit.
  */

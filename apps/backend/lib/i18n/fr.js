@@ -1,3 +1,13 @@
+// What a group can run out of (the meters in lib/metering.js), as it reads in a sentence
+const usageMeterNames = {
+  ai_tokens: 'jetons IA',
+  room_video_seconds: 'minutes de salon vidéo',
+  room_audio_seconds: 'minutes de salon audio',
+  recording_seconds: "minutes d'enregistrement",
+  caption_seconds: 'minutes de sous-titres',
+  storage_bytes: 'stockage'
+}
+
 exports.fr = {
   apiInviteMessageContent: (name) => `${name} a le plaisir de vous inviter à rejoindre notre communauté sur Hylo.`,
   apiInviteMessageSubject: (name) => `Rejoignez-moi dans ${name} sur Hylo !`,
@@ -127,6 +137,10 @@ exports.fr = {
     }
     return `${reminderMessages[reminderType] || 'Échéance proche'}`
   },
+  textForUsageAlmostOut: ({ groupName, meter, percent }) => `Presque plus de ${usageMeterNames[meter] || 'ressources'} : ${groupName} a utilisé ${percent} % de son quota`,
+  usageAlmostOutEmailSubject: ({ groupName, meter }) => `${groupName} n'a presque plus de ${usageMeterNames[meter] || 'ressources'}`,
+  usageAlmostOutEmailBody: ({ groupName, meter, percent }) => `${groupName} a utilisé ${percent} % de son quota de ${usageMeterNames[meter] || 'ressources'}. Une fois le quota épuisé, ce qui l'utilise s'arrête jusqu'à ce que vous en ajoutiez ou qu'un nouveau quota commence. Vous ne payez jamais de supplément.`,
+  usageAlmostOutEmailLink: () => "Voir l'utilisation et en ajouter",
   publicListingApprovedSubject: (name) => `Votre groupe ${name} a été ajouté aux communs`,
   publicListingDeniedSubject: (name) => `Mise à jour de votre demande d’ajout de ${name} aux communs`,
   publicListingApprovedBody: (name) => `Bonne nouvelle ! ${name} a été ajouté aux communs. Votre groupe apparaît désormais dans l’explorateur de groupes public et sur la carte publique, et les membres peuvent partager des publications dans le fil public.`,

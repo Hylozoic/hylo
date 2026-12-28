@@ -334,9 +334,6 @@ module.exports = bookshelf.Model.extend({
     ].includes(reason)
     if (!skipPostLoad) await activity.load('post.groups')
 
-    // Shown in Hylo only for now: there is no push text or email for it yet
-    if (reason === this.Reason.UsageAlmostOut) return [Notification.MEDIUM.InApp]
-
     // Invitees are not members yet, so skip membership-based email.
     // Invitation.send already emails them; in-app (and push) are for existing Hylo users.
     if (reason === this.Reason.GroupInvitation) {

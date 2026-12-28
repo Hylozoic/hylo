@@ -107,27 +107,27 @@ describe('metering', () => {
     expect(await allowanceFor(group.id, 'ai_tokens', '2027-01-01')).to.equal(1100)
   })
 
-  it('tells stewards once at each of 90, 95 and 99 percent', async () => {
-    expect([0, 89, 90, 94, 95, 98, 99, 250].map(thresholdReached)).to.deep.equal([0, 0, 90, 90, 95, 95, 99, 99])
+  it('tells stewards once at each of 80, 90 and 99 percent', async () => {
+    expect([0, 79, 80, 89, 90, 98, 99, 250].map(thresholdReached)).to.deep.equal([0, 0, 80, 80, 90, 90, 99, 99])
     setPlan('ai_tokens', 1000)
 
-    await use(890)
+    await use(790)
     expect(notices).to.have.length(0)
     await use(15)
-    expect(notices.map(n => n.percent)).to.deep.equal([90])
-    expect(notices[0]).to.include({ groupId: group.id, meter: 'ai_tokens', used: 905, allowance: 1000 })
+    expect(notices.map(n => n.percent)).to.deep.equal([80])
+    expect(notices[0]).to.include({ groupId: group.id, meter: 'ai_tokens', used: 805, allowance: 1000 })
     await use(20)
-    expect(notices.map(n => n.percent)).to.deep.equal([90])
-    await use(30)
-    expect(notices.map(n => n.percent)).to.deep.equal([90, 95])
+    expect(notices.map(n => n.percent)).to.deep.equal([80])
+    await use(100)
+    expect(notices.map(n => n.percent)).to.deep.equal([80, 90])
     // One jump past two thresholds sends only the higher
     await use(500)
-    expect(notices.map(n => n.percent)).to.deep.equal([90, 95, 99])
+    expect(notices.map(n => n.percent)).to.deep.equal([80, 90, 99])
     await use(500)
     expect(notices).to.have.length(3)
   })
 
-  it('puts "almost out" in each steward\'s Hylo notifications, and nobody else\'s', async () => {
+  it('tells each steward it is almost out in Hylo, by push and by email as they chose, and nobody else', async () => {
     setUsageNotifier(null)
     setPlan('ai_tokens', 1000)
     await bookshelf.knex('notifications').whereIn('activity_id', bookshelf.knex('activities').where('group_id', group.id).select('id')).del()
@@ -138,10 +138,9 @@ describe('metering', () => {
     expect(activities).to.have.length(1)
     expect(activities[0].reader_id).to.equal(String(steward.id))
     expect(activities[0].actor_id).to.be.null
-    expect(activities[0].meta).to.deep.equal({ reasons: ['usageAlmostOut'], usageMeter: 'ai_tokens', usagePercent: 95 })
-    // In Hylo only: no push or email exists for it yet
+    expect(activities[0].meta).to.deep.equal({ reasons: ['usageAlmostOut'], usageMeter: 'ai_tokens', usagePercent: 90 })
     const notifications = await bookshelf.knex('notifications').where('activity_id', activities[0].id)
-    expect(notifications.map(n => n.medium)).to.deep.equal([Notification.MEDIUM.InApp])
+    expect(notifications.map(n => n.medium)).to.have.members([Notification.MEDIUM.InApp, Notification.MEDIUM.Push, Notification.MEDIUM.Email])
     expect(Notification.priorityReason(activities[0].meta.reasons)).to.equal('usageAlmostOut')
   })
 
@@ -149,11 +148,11 @@ describe('metering', () => {
     setPlan('storage_bytes', 1000)
     const store = quantity => recordUsage({ groupId: group.id, meter: 'storage_bytes', quantity, feature: 'uploads' })
     await store(950)
-    expect(notices.map(n => n.percent)).to.deep.equal([95])
+    expect(notices.map(n => n.percent)).to.deep.equal([90])
     await store(-400)
     expect((await canUse(group.id, 'storage_bytes')).used).to.equal(550)
-    await store(360)
-    expect(notices.map(n => n.percent)).to.deep.equal([95, 90])
+    await store(300)
+    expect(notices.map(n => n.percent)).to.deep.equal([90, 80])
     await store(-5000)
     expect((await canUse(group.id, 'storage_bytes')).used).to.equal(0)
   })
@@ -177,7 +176,7 @@ describe('metering', () => {
     setPlan('ai_tokens', 1000)
     await use(250)
     const usage = await groupUsage({ userId: steward.id, groupId: group.id })
-    expect(usage.thresholds).to.deep.equal([90, 95, 99])
+    expect(usage.thresholds).to.deep.equal([80, 90, 99])
     const tokens = usage.meters.find(m => m.meter === 'ai_tokens')
     expect(tokens).to.include({ unit: 'tokens', used: 250, allowance: 1000, percent: 25, cumulative: false })
     expect(usage.meters.find(m => m.meter === 'storage_bytes')).to.include({ used: 0, allowance: null, percent: null, cumulative: true })

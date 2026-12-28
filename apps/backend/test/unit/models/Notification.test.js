@@ -301,6 +301,38 @@ describe('Notification', function () {
         })
     })
 
+    describe('when a group is almost out of something', () => {
+      const almostOut = medium => preloadNotification({
+        reader_id: reader.id,
+        group_id: group.id,
+        meta: { reasons: ['usageAlmostOut'], usageMeter: 'ai_tokens', usagePercent: 80 }
+      }, medium)
+
+      it('sends a push that opens the usage page', async () => {
+        const notification = await almostOut(Notification.MEDIUM.Push)
+        await notification.send()
+        const pns = await PushNotification.where({ user_id: reader.id }).fetchAll()
+        expect(pns.length).to.equal(1)
+        expect(pns.first().get('alert')).to.equal('Almost out of AI tokens: My Group has used 80% of its allowance')
+        expect(pns.first().get('path')).to.equal('/groups/my-group/settings/usage')
+      })
+
+      it('sends an email in the steward\'s language, with a link to the usage page', async () => {
+        const notification = await almostOut(Notification.MEDIUM.Email)
+        notification.relations.activity.relations.reader.getLocale = () => 'es-ES'
+        let sent
+        mockify(Email, 'sendRawEmail', options => { sent = options; return Promise.resolve(true) })
+        try {
+          await notification.send()
+        } finally {
+          unspyify(Email, 'sendRawEmail')
+        }
+        expect(sent.email).to.equal(reader.get('email'))
+        expect(sent.data.subject).to.equal('My Group está casi sin tokens de IA')
+        expect(sent.data.body).to.contain('80%').and.to.contain('/groups/my-group/settings/usage?')
+      })
+    })
+
     it('sends an email for a mention in a post', () => {
       spyify(Email, 'sendPostMentionNotification', opts => {
         expect(opts).to.contain({

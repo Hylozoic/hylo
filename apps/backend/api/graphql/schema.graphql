@@ -313,7 +313,7 @@ type Query {
   ): GroupTopicQuerySet
 
   # What a group has used of the things Hylo Pro meters, for its stewards:
-  # { thresholds: [90, 95, 99], meters: [{ meter, unit, label, cumulative, period, used, allowance, percent }] }.
+  # { thresholds: [80, 90, 99], meters: [{ meter, unit, label, cumulative, period, used, allowance, percent }] }.
   # allowance and percent are null where there is no limit.
   groupUsage(groupId: ID!): JSON
 
@@ -736,7 +736,7 @@ type ActivityMeta {
   reasons: [String]
   # The type of reminder for this activity if it is a reminder (for funding rounds)
   reminderType: String
-  # For 'usageAlmostOut': what the group is almost out of (a meter such as ai_tokens) and how much it has used (90, 95 or 99)
+  # For 'usageAlmostOut': what the group is almost out of (a meter such as ai_tokens) and how much it has used (80, 90 or 99)
   usageMeter: String
   usagePercent: Int
 }
