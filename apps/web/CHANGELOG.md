@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Line breaks and paragraphs show in the Description and Purpose on group and space About pages
 
 ### Fixed
+- The page after a purchase only says access was granted once it has been. Otherwise it says access is still being set up, and you can try again.
 - Reactions with flags and a few other emoji no longer disappear right after you add them
 - Custom views with a topic filter no longer show posts without that topic, and saving a view's settings no longer clears its topics
 - New posts with a matching topic show up in custom views without a refresh

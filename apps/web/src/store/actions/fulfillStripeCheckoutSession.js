@@ -14,6 +14,8 @@ export default function fulfillStripeCheckoutSession (sessionId, offeringId) {
         }
       }`,
       variables: { sessionId, offeringId }
-    }
+    },
+    // PaymentSuccess reports failures with only the session id
+    meta: { reportsOwnErrors: true }
   }
 }

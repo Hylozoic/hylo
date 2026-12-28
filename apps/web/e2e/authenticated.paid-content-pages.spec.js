@@ -27,17 +27,13 @@ test.describe('Batch P4: my transactions & payment result pages', () => {
     await expect(page.getByRole('heading', { name: /No transactions yet/i })).toBeVisible(uiTimeout)
   })
 
-  test('GET group payment success shows confirmation shell', async ({ page }) => {
+  test('GET group payment success without a purchase does not say access was granted', async ({ page }) => {
     await seedGroupMembershipLastViewed(page, PUBLIC_GROUP_SLUG)
     await page.goto(`/groups/${PUBLIC_GROUP_SLUG}/payment/success`)
-    // Session is already loaded from the seed visit; skip the 15s "wait for
-    // loader to appear" or the 5s auto-redirect wins and the shell is gone.
     await waitPastRootSessionLoading(page, { waitForLoaderVisibleTimeoutMs: 0 })
 
-    await expect(page.getByRole('heading', { name: /Payment Successful!/i })).toBeVisible(uiTimeout)
-    await expect(
-      page.getByText(/Thank you for your purchase/i)
-    ).toBeVisible(uiTimeout)
+    await expect(page.getByRole('heading', { name: /We couldn't find your purchase/i })).toBeVisible(uiTimeout)
+    await expect(page.locator('#center-column-container')).not.toContainText(/access to this group has been granted/i)
   })
 
   test('GET group payment cancel shows cancelled shell', async ({ page }) => {
