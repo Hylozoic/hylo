@@ -127,6 +127,10 @@ test('an email invitation: About page, short signup, join, then one question aft
   const notices = () => sql(`select count(*) from activities where reader_id = ${group.inviterId} and actor_id = ${memberId} and meta->'reasons' ? 'invitationAccepted'`)
   await expect.poll(notices, uiTimeout).toBe('1')
 
+  // The group's own welcome covers the page until it is answered
+  await page.getByTestId('group-welcome-modal').getByRole('button', { name: 'Jump in!' }).click()
+  await expect(page.getByTestId('group-welcome-modal')).toHaveCount(0, uiTimeout)
+
   const nudge = page.getByTestId('profile-nudge')
   await expect(nudge).toHaveCount(0)
   await createDiscussion(page, group.slug, 'Hello from the new neighbor')
