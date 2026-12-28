@@ -26,9 +26,11 @@ import {
   UPDATE_MEMBERSHIP_NAV_ORDER_PENDING,
   UPDATE_POST,
   UPDATE_POST_PENDING,
+  REACT_ON_COMMENT,
   REACT_ON_POST_PENDING,
   REMOVE_POST_PENDING,
-  REMOVE_REACT_ON_POST_PENDING
+  REMOVE_REACT_ON_POST_PENDING,
+  UPDATE_THREAD_READ_TIME
 } from 'store/constants'
 import {
   UPDATE_MEMBERSHIP_SETTINGS_PENDING,
@@ -156,6 +158,45 @@ describe('on REMOVE_REACT_ON_POST_PENDING', () => {
     })
 
     expect(orm.session(newState).Post.withId('1').postReactions).toEqual([{ emojiFull: '\uD83D\uDC4D' }])
+  })
+})
+
+describe('on a failed REACT_ON_COMMENT', () => {
+  it('takes back only my new reaction on the comment or message', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', name: 'Mary' })
+    const theirs = { emojiFull: '🇧🇷', user: { id: '2', name: 'Pat' } }
+    const mine = { emojiFull: '🇧🇷', user: { id: '1', name: 'Mary' } }
+    session.Comment.create({ id: '5', commentReactions: [theirs, mine] })
+    session.Message.create({ id: '5', commentReactions: [theirs, mine] })
+
+    const newState = ormReducer(session.state, {
+      type: REACT_ON_COMMENT,
+      error: true,
+      payload: new Error('failed'),
+      meta: { commentId: '5', postId: '9', data: { emojiFull: '🇧🇷', entityType: 'comment' } }
+    })
+
+    const newSession = orm.session(newState)
+    expect(newSession.Comment.withId('5').commentReactions).toEqual([theirs])
+    expect(newSession.Message.withId('5').commentReactions).toEqual([theirs])
+  })
+})
+
+describe('on REACT_ON_POST_PENDING for a "react to complete" post', () => {
+  it('keeps an earlier completion, as the server does', () => {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', name: 'Mary' })
+    session.Post.create({ id: '1', postReactions: [], completionAction: 'reaction', completedAt: '2026-01-01T00:00:00.000Z', completionResponse: ['🌱'] })
+
+    const newState = ormReducer(session.state, {
+      type: REACT_ON_POST_PENDING,
+      meta: { postId: '1', data: { emojiFull: '🎉' } }
+    })
+
+    const post = orm.session(newState).Post.withId('1')
+    expect(post.completedAt).toEqual('2026-01-01T00:00:00.000Z')
+    expect(post.completionResponse).toEqual(['🌱'])
   })
 })
 
@@ -564,6 +605,39 @@ describe('on FETCH_NOTIFICATIONS', () => {
     const newSession = orm.session(newState)
 
     expect(newSession.Me.first().newNotificationCount).toEqual(0)
+  })
+})
+
+describe('on UPDATE_THREAD_READ_TIME', () => {
+  function setup () {
+    const session = orm.session(orm.getEmptyState())
+    session.Me.create({ id: '1', unseenThreadCount: 2 })
+    session.MessageThread.create({ id: '10', unreadCount: 3 })
+    session.MessageThread.create({ id: '11', unreadCount: 0 })
+    return session.state
+  }
+
+  const action = id => ({ type: UPDATE_THREAD_READ_TIME, payload: {}, meta: { id } })
+
+  it('marks an unread thread read and lowers unseenThreadCount', () => {
+    const newSession = orm.session(ormReducer(setup(), action('10')))
+    expect(newSession.MessageThread.withId('10').unreadCount).toEqual(0)
+    expect(newSession.Me.first().unseenThreadCount).toEqual(1)
+  })
+
+  it('leaves unseenThreadCount alone when the thread was already read', () => {
+    let state = ormReducer(setup(), action('10'))
+    state = ormReducer(state, action('10'))
+    state = ormReducer(state, action('11'))
+    expect(orm.session(state).Me.first().unseenThreadCount).toEqual(1)
+  })
+
+  it('ignores a failed or skipped update', () => {
+    const state = setup()
+    expect(ormReducer(state, { ...action('10'), error: true })).toBe(state)
+    const skipped = orm.session(ormReducer(state, { type: UPDATE_THREAD_READ_TIME, meta: { skipped: true } }))
+    expect(skipped.Me.first().unseenThreadCount).toEqual(2)
+    expect(skipped.MessageThread.withId('10').unreadCount).toEqual(3)
   })
 })
 

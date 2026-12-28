@@ -79,6 +79,9 @@ const groupViewFields = `
         name
         order
         icon
+        link
+        pageContent
+        topics
         settings
         newPostCount
         pinnedPostIds

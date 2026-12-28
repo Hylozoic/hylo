@@ -11,18 +11,13 @@ import {
 import { fetchTaskStatuses, moveTask } from 'store/actions/taskActions'
 import { cn } from 'util/index'
 import { showTaskDoneToast, undoTaskDoneChange } from 'components/TaskBoard/taskDoneToast'
+import { taskPlacementFor } from './taskPlacement'
 
 /** Dot colour for each status category (literal class names so Tailwind's scanner picks them up). */
 const CATEGORY_DOT = {
   todo: 'bg-foreground/40',
   active: 'bg-focus',
   done: 'bg-selected'
-}
-
-/** The placement to show: the one for the group being viewed, otherwise the task's first board. */
-export function taskPlacementFor (post, groupId) {
-  const placements = (post?.taskPlacements || []).filter(p => p.taskStatusId)
-  return placements.find(p => String(p.groupId) === String(groupId)) || placements[0] || null
 }
 
 /**

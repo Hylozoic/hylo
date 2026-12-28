@@ -434,7 +434,7 @@ export function syncFundingRoundEmbeddedData (session, fundingRoundId, patch) {
   })
 }
 
-/** Keep loaded view posts when groupViews are refreshed without collectionPosts/pinnedPosts. */
+/** Keep loaded view posts and filter fields when groupViews are refreshed without collectionPosts/pinnedPosts/topics. */
 export function preserveViewLoadedPosts (existingItems, newItems) {
   if (!existingItems?.length || !newItems?.length) return newItems
 
@@ -464,6 +464,12 @@ export function preserveViewLoadedPosts (existingItems, newItems) {
       // without the user opening the view. Keep the higher local count unless
       // last-read actually moved forward.
       merged.newPostCount = existing.newPostCount
+    }
+    // A custom view without its topics would show every post of its types (#1841)
+    for (const field of ['topics', 'link', 'pageContent']) {
+      if (existing[field] !== undefined && newView[field] === undefined) {
+        merged[field] = existing[field]
+      }
     }
     if (existing.collectionPosts !== undefined && newView.collectionPosts === undefined) {
       merged.collectionPosts = existing.collectionPosts

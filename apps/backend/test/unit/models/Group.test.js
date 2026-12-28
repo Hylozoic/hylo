@@ -191,6 +191,22 @@ describe('Group', function () {
     })
   })
 
+  describe('.isStoredSlugValid', function () {
+    it('accepts a space slug made of two 40 character slugs', function () {
+      const forty = 'abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd'
+      expect(Group.isStoredSlugValid(`${forty}-${forty}`)).to.be.true
+      expect(Group.isStoredSlugValid('my-group')).to.be.true
+    })
+
+    it('rejects invalid slugs', function () {
+      expect(Group.isStoredSlugValid('a b')).to.be.false
+      expect(Group.isStoredSlugValid('IAM')).to.be.false
+      expect(Group.isStoredSlugValid('uh_')).to.be.false
+      expect(Group.isStoredSlugValid('a')).to.be.false
+      expect(Group.isStoredSlugValid('a'.repeat(82))).to.be.false
+    })
+  })
+
   describe('.deactivate', function () {
     it('sets active to false and calls Group.deactivate', async function () {
       const group = await factories.group({ active: true }).save()
@@ -663,6 +679,23 @@ describe('Group', function () {
       expect(ids).to.include(parentPost.id)
       expect(ids).to.include(spacePost.id)
       expect(ids).to.include(childGroupPost.id)
+    })
+
+    it('returns only the group\'s own public posts when there is no user', async function () {
+      const parent = await factories.group().save()
+      const childGroup = await factories.group().save()
+      await parent.addChild(childGroup)
+      const author = await factories.user().save()
+
+      const publicPost = await factories.post({ user_id: author.id, is_public: true }).save()
+      await publicPost.groups().attach(parent.id)
+      const privatePost = await factories.post({ user_id: author.id, is_public: false }).save()
+      await privatePost.groups().attach(parent.id)
+      const childPublicPost = await factories.post({ user_id: author.id, is_public: true }).save()
+      await childPublicPost.groups().attach(childGroup.id)
+
+      const ids = await fetchViewPostIds(parent, undefined)
+      expect(ids).to.deep.equal([publicPost.id])
     })
 
     it('excludes posts from a child space after the user leaves it', async function () {

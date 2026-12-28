@@ -1,1 +1,2 @@
-export { default, taskPlacementFor } from './TaskStatusChip'
+export { default } from './TaskStatusChip'
+export { taskPlacementFor } from './taskPlacement'

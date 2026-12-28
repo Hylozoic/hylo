@@ -79,6 +79,8 @@ const mockStripeService = {
 mock('../../services/StripeService', mockStripeService)
 
 const { membershipChangeCommit } = mock.reRequire('./membershipChange')
+// Files loaded later (models, controllers) must get the real service, not this partial mock
+mock.stop('../../services/StripeService')
 
 /**
  * Creates a recurring monthly offering for the group (membership change eligible).

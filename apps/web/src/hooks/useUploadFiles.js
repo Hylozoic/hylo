@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useDispatch } from 'react-redux'
 import { attachmentFromUpload, uploadFile, uploadedFileToAttachment } from 'client/filestack'
-import { ID_FOR_NEW } from 'components/AttachmentManager/AttachmentManager.store'
+import { ID_FOR_NEW, uploadTargetId } from 'components/AttachmentManager/AttachmentManager.store'
 import uploadAttachment from 'store/actions/uploadAttachment'
 
 /**
@@ -23,7 +23,7 @@ export default function useUploadFiles ({ type, id = ID_FOR_NEW }) {
       try {
         const fileUploaded = await uploadFile(file)
         const attachment = uploadedFileToAttachment(fileUploaded)
-        const response = await dispatch(uploadAttachment(type, id, attachment))
+        const response = await dispatch(uploadAttachment(type, id, attachment, uploadTargetId(id)))
         if (!response || response.error || !response.payload?.url) {
           throw response?.payload || new Error('No response returned from uploader')
         }

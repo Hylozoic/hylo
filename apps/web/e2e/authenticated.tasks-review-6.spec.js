@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
+import { holdToast } from './helpers/holdToast.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 
 /**
@@ -91,7 +92,7 @@ test('Undo on the board puts a completed task back in its column and place on ev
   const toast = page.locator('[data-sonner-toast]').filter({ hasText: `Marked "${titles[1]}"` })
 
   // Completed with the card's check: it goes to the done column on both boards
-  await todo.getByTestId('task-card').filter({ hasText: titles[1] }).getByTestId('task-card-done-toggle').click()
+  await holdToast(toast, () => todo.getByTestId('task-card').filter({ hasText: titles[1] }).getByTestId('task-card-done-toggle').click())
   await expect(toast).toContainText(`Marked "${titles[1]}" as done`, uiTimeout)
   await expect(columnIn(board)('Complete').getByTestId('task-card').filter({ hasText: titles[1] })).toBeVisible(uiTimeout)
   await expect.poll(async () => (await serverBoard(page, second.id)).Complete, uiTimeout).toEqual([ids[1]])
@@ -116,7 +117,7 @@ test('Undo from the post puts a completed task back in its column and place on e
   await waitPastRootSessionLoading(page)
   const stillOpen = page.locator('.PostCompletion').getByRole('switch')
   await expect(stillOpen).toBeVisible(uiTimeout)
-  await stillOpen.click()
+  await holdToast(toast, () => stillOpen.click())
   await expect(toast).toContainText(`Marked "${titles[1]}" as done`, uiTimeout)
   await expect.poll(async () => (await serverBoard(page, first.id)).Complete, uiTimeout).toEqual([ids[1]])
   await screenshot(page, 'issue-1770-r6-undo-post')

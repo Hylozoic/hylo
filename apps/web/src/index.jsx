@@ -7,17 +7,14 @@ import './client/websockets.js'
 import './css/global/index.scss'
 import './i18n.mjs'
 import { isSandboxMode } from 'sandbox/isSandbox'
+import { handleVitePreloadError } from 'client/chunkReload'
 
 // The boot loading screen's second milestone: the module graph has loaded
 window.HyloBootLoader?.milestone?.('modules')
 
-// Reload once when Vite fails to fetch a dynamic import (stale chunks after deploy)
-window.addEventListener('vite:preloadError', () => {
-  if (!window.sessionStorage.getItem('vite-reload-attempted')) {
-    window.sessionStorage.setItem('vite-reload-attempted', '1')
-    window.location.reload()
-  }
-})
+// Reload when Vite fails to fetch a dynamic import (stale chunks after deploy),
+// at most once per cooldown so a file that keeps failing can't loop the page
+window.addEventListener('vite:preloadError', handleVitePreloadError)
 
 async function boot () {
   // Install before React mounts so escape-hatch fetches never hit the real API.
@@ -29,8 +26,6 @@ async function boot () {
   const container = document.getElementById(rootDomId)
   const root = createRoot(container)
   root.render(<Root />)
-  // Clear the reload flag after a successful render so future deploys work
-  window.sessionStorage.removeItem('vite-reload-attempted')
 }
 
 boot()

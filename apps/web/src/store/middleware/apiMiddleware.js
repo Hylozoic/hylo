@@ -2,6 +2,31 @@ import fetch from 'isomorphic-fetch'
 import { debugCheckLogin } from 'config/index'
 import { isSandboxMode } from 'sandbox/isSandbox'
 
+// Used only by the startup session check, which must fail fast so the app can
+// show "Can't reach Hylo" instead of an endless loader. Every other request is
+// left to finish: pages on large groups (or slow networks) can legitimately take
+// longer, and abandoning them leaves empty lists behind.
+export const SESSION_CHECK_TIMEOUT_MS = 20000
+
+/**
+ * True for failures that say nothing about the request itself: the network
+ * dropped, the request timed out, or the server errored. These are worth
+ * retrying and must not be read as "signed out" or "not found".
+ */
+export function isTransientApiError (error) {
+  if (!error) return false
+  if (error.isNetworkError) return true
+  const status = error.response?.status
+  return typeof status === 'number' && status >= 500
+}
+
+function networkError (message, cause) {
+  const error = new Error(message)
+  error.isNetworkError = true
+  if (cause) error.cause = cause
+  return error
+}
+
 export default function apiMiddleware (req) {
   return store => next => action => {
     const { payload, meta } = action
@@ -13,7 +38,12 @@ export default function apiMiddleware (req) {
 
     let promise = isSandboxMode()
       ? sandboxFetch(path, params, method)
-      : fetchJSON(path, params, { method, cookie, host: getHost() })
+      : fetchJSON(path, params, {
+        method,
+        cookie,
+        host: getHost(),
+        timeout: meta?.timeout || 0
+      })
 
     if (meta && meta.then) {
       promise = promise.then(meta.then)
@@ -53,10 +83,23 @@ export function currentGroupSlugFromLocation () {
   }
 }
 
+/**
+ * `options.timeout` (ms; unset or 0 means no timeout) aborts a request
+ * that never completes and rejects with a network error.
+ */
 export function fetchJSON (path, params, options = {}) {
   const groupSlug = path === '/noo/graphql' ? currentGroupSlugFromLocation() : null
   const method = options.method ? options.method.toLowerCase() : 'get'
   const fetchURL = (options.host) + path + (method === 'get' && params ? '?' + Object.keys(params).map(k => `${k}=${params[k]}`).join('&') : '')
+  const timeout = options.timeout || 0
+  const controller = timeout > 0 && typeof AbortController !== 'undefined' ? new AbortController() : null
+  let timedOut = false
+  const timer = controller
+    ? setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, timeout)
+    : null
   const fetchOptions = {
     method,
     headers: {
@@ -66,8 +109,10 @@ export function fetchJSON (path, params, options = {}) {
       ...(groupSlug ? { 'X-Hylo-Group-Slug': groupSlug } : {})
     },
     credentials: 'same-origin',
-    body: method === 'post' ? JSON.stringify(params) : null
+    body: method === 'post' ? JSON.stringify(params) : null,
+    ...(controller ? { signal: controller.signal } : {})
   }
+  const timeoutError = () => networkError(`Request to ${path} timed out after ${timeout}ms`)
   const processResults = (resp) => {
     const { status, statusText, url } = resp
     if (status === 200) return resp.json()
@@ -83,6 +128,9 @@ export function fetchJSON (path, params, options = {}) {
     typeof performance !== 'undefined'
   const t0 = logGraphql ? performance.now() : 0
   return fetch(fetchURL, fetchOptions)
+    .catch(error => {
+      throw timedOut ? timeoutError() : networkError(error?.message || 'Network request failed', error)
+    })
     .then(resp => {
       if (logGraphql) {
         console.info(
@@ -99,4 +147,10 @@ export function fetchJSON (path, params, options = {}) {
         return data
       })
     })
+    .catch(error => {
+      // The abort can also land while the body is still streaming
+      if (timedOut && !error?.isNetworkError) throw timeoutError()
+      throw error
+    })
+    .finally(() => clearTimeout(timer))
 }

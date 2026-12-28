@@ -1,6 +1,7 @@
 import React from 'react'
 import { render, screen } from 'util/testing/reactTestingLibraryExtended'
-import ProjectColumnsFields, { defaultProjectColumns, projectColumnsForCreate, projectColumnsValid, projectSpaceViewTypes } from './ProjectColumnsFields'
+import ProjectColumnsFields from './ProjectColumnsFields'
+import { defaultProjectColumns, projectColumnsForCreate, projectColumnsValid, projectSpaceViewTypes } from './projectColumns'
 
 const t = key => key
 

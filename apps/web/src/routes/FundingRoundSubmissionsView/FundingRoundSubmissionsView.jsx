@@ -34,6 +34,7 @@ import { seededShuffle } from 'util/seededRandom'
 import RoundPhaseStatus from './RoundPhaseStatus'
 import SubmissionCard from './SubmissionCard'
 import { getRoundPhaseMeta } from './phaseUtils'
+import { sortSubmissions } from './sortSubmissions'
 
 // Stable reference for the no-round branch below — a fresh [] each call reads as a
 // changed selection and rerenders on every store event.
@@ -45,13 +46,7 @@ const getPosts = ormCreateSelector(
   (session, round, sortByTokens) => sortByTokens,
   (session, posts, sortByTokens) => {
     if (isEmpty(posts)) return []
-    const sorted = posts.sort((a, b) => {
-      if (sortByTokens) {
-        return (b.totalTokensAllocated || 0) - (a.totalTokensAllocated || 0) || b.id - a.id
-      }
-      return b.id - a.id
-    })
-    return sorted.map(p => presentPost(p))
+    return sortSubmissions(posts, sortByTokens).map(p => presentPost(p))
   }
 )
 

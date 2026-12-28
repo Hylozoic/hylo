@@ -3,49 +3,26 @@
  * editor route (the one the post detail's Edit uses), which has a Save button.
  * With a mouse, Edit still edits the message inline in the chat room.
  *
- * Each test creates its own chat post in e2e-public-group, so no seeded data changes.
+ * Each test chats in a group of its own: another spec's message arriving in the room would move
+ * the message being pressed.
  */
 import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
+import { graphql, newGroup } from './helpers/newGroup.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 
-const GROUP = 'e2e-public-group'
-const CHAT_PATH = `/groups/${GROUP}/chat`
 const uiTimeout = { timeout: 60000 }
 const screenshotDir = path.resolve(import.meta.dirname, 'screenshots')
 
 test.use({ storageState: 'e2e/.auth/session.json' })
 test.describe.configure({ timeout: 180000 })
 
-async function createChatPost (page, text) {
-  return page.evaluate(async ({ slug, text }) => {
-    const gql = async (query, variables) => {
-      const res = await fetch('/noo/graphql', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ query, variables })
-      })
-      const json = await res.json()
-      if (json.errors) throw new Error(JSON.stringify(json.errors))
-      return json.data
-    }
-    const { group } = await gql('query ($slug: String) { group(slug: $slug) { id } }', { slug })
-    if (!group) throw new Error(`group ${slug} not found`)
-    const create = () => gql(
-      'mutation ($data: PostInput) { createPost(data: $data) { id } }',
-      { data: { type: 'chat', details: `<p>${text}</p>`, groupIds: [group.id] } }
-    )
-    // The chromium and mobile tests post to the same chat room at the same time, and two
-    // simultaneous first posts can race on the view's group_views_users row: retry once
-    const data = await create().catch(error => {
-      if (!String(error.message).includes('group_views_users')) throw error
-      return create()
-    })
-    if (!data.createPost) throw new Error(`createPost returned ${JSON.stringify(data)}`)
-    return data.createPost.id
-  }, { slug: GROUP, text })
+async function createChatPost (page, groupId, text) {
+  const { createPost } = await graphql(page, 'mutation ($data: PostInput) { createPost(data: $data) { id } }', {
+    data: { type: 'chat', details: `<p>${text}</p>`, groupIds: [groupId] }
+  })
+  return createPost.id
 }
 
 async function longPress (page, locator) {
@@ -61,25 +38,25 @@ async function longPress (page, locator) {
 }
 
 async function openChatWithNewPost (page, text) {
-  await page.goto('/')
-  await waitPastRootSessionLoading(page)
-  const postId = await createChatPost(page, text)
-  await page.goto(CHAT_PATH)
+  const group = await newGroup(page, 'chat-edit')
+  const chatPath = `/groups/${group.slug}/chat`
+  const postId = await createChatPost(page, group.id, text)
+  await page.goto(chatPath)
   await waitPastRootSessionLoading(page)
   const chatPost = page.getByTestId('chat-post').filter({ hasText: text })
   await expect(chatPost).toBeVisible(uiTimeout)
-  return { postId, chatPost }
+  return { chatPath, chatPost, group, postId }
 }
 
 test('touch: action menu Edit opens the post editor route, and saving returns to the chat room', async ({ page }) => {
   test.skip(test.info().project.name !== 'mobile-chrome', 'touch long-press is a phone gesture')
   const original = `E2E touch chat edit ${Date.now()}`
   const edited = `${original} (edited)`
-  const { postId, chatPost } = await openChatWithNewPost(page, original)
+  const { chatPath, chatPost, group, postId } = await openChatWithNewPost(page, original)
   const editButton = chatPost.locator('[data-tooltip-content="Edit post"]')
   const modal = page.locator('#create-modal-content')
-  const editUrl = new RegExp(`${CHAT_PATH}/post/${postId}/edit$`)
-  const chatUrl = new RegExp(`${CHAT_PATH}/?$`)
+  const editUrl = new RegExp(`${chatPath}/post/${postId}/edit$`)
+  const chatUrl = new RegExp(`${chatPath}/?$`)
 
   // Closing the editor without changes goes back to the chat room
   await longPress(page, chatPost)
@@ -97,9 +74,10 @@ test('touch: action menu Edit opens the post editor route, and saving returns to
   await editButton.click()
   await expect(page).toHaveURL(editUrl, uiTimeout)
   await expect(modal.getByText('Editing Chat')).toBeVisible(uiTimeout)
-  await expect(modal.getByText(/(Option|Alt)-Enter to save/)).toBeVisible()
   const saveButton = modal.getByTestId('post-editor-submit')
   await expect(saveButton).toBeVisible()
+  // The keyboard-shortcut hint beside the button is hidden on touch devices
+  await expect(modal.getByText(/(Option|Alt)-Enter to (save|post)/)).toHaveCount(0)
 
   const editor = modal.locator('.ProseMirror').filter({ hasText: original })
   await editor.click()
@@ -124,7 +102,7 @@ test('touch: action menu Edit opens the post editor route, and saving returns to
     })
     return (await res.json()).data.post.groups.map(g => g.slug)
   }, postId)
-  expect(savedGroups).toEqual([GROUP])
+  expect(savedGroups).toEqual([group.slug])
   if (screenshotDir && fs.existsSync(screenshotDir)) {
     await page.screenshot({ path: path.join(screenshotDir, 'issue-1683-touch-after-save.png') })
   }
@@ -134,14 +112,14 @@ test('mouse: action menu Edit still edits inline in the chat room', async ({ pag
   test.skip(test.info().project.name !== 'chromium', 'hover is a mouse interaction')
   await page.setViewportSize({ width: 1600, height: 900 })
   const original = `E2E desktop chat edit ${Date.now()}`
-  const { chatPost } = await openChatWithNewPost(page, original)
+  const { chatPath, chatPost } = await openChatWithNewPost(page, original)
 
   await chatPost.hover()
   const editButton = chatPost.locator('[data-tooltip-content="Edit post"]')
   await expect(editButton).toBeVisible()
   await editButton.click()
 
-  await expect(page).toHaveURL(new RegExp(`${CHAT_PATH}/?$`))
+  await expect(page).toHaveURL(new RegExp(`${chatPath}/?$`))
   await expect(chatPost.getByTestId('Save')).toBeVisible()
   await expect(chatPost.getByTestId('Cancel')).toBeVisible()
   await expect(page.locator('#create-modal-content')).toHaveCount(0)

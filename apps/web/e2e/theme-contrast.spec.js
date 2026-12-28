@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
+import { graphql } from './helpers/newGroup.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 import { themes } from '../src/themes/index.js'
 
@@ -118,13 +119,16 @@ test('the muted text colour in every theme and mode', async ({ page }) => {
     }
   }
 
-  // A post, opened from the feed
+  // A post, opened from the feed. One of its own, by its title: other specs post here too, and
+  // a click on the middle of a proposal votes instead of opening it
+  const title = `E2E theme contrast ${Date.now()}`
+  const { group } = await graphql(page, 'query ($slug: String) { group(slug: $slug) { id } }', { slug: GROUP })
+  await graphql(page, 'mutation ($data: PostInput) { createPost(data: $data) { id } }', {
+    data: { type: 'discussion', title, details: '<p>Opened in every theme</p>', groupIds: [group.id] }
+  })
   await page.goto(`/groups/${GROUP}/stream`)
   await waitPastRootSessionLoading(page)
-  const firstPost = page.getByTestId('post-card').first()
-  const hasPost = await firstPost.waitFor({ state: 'visible', timeout: 30000 }).then(() => true, () => false)
-  test.skip(!hasPost, 'no post to open in the seeded group')
-  await firstPost.click()
+  await page.getByTestId('post-card').getByRole('link', { name: title, exact: true }).click(uiTimeout)
   await expect(page).toHaveURL(/\/post\//, uiTimeout)
   for (const theme of Object.keys(themes)) {
     for (const mode of ['light', 'dark']) {

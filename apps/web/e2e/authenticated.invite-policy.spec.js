@@ -43,7 +43,8 @@ async function capture (page, testInfo, name, focus) {
   if (!dir) return
   if (focus) await focus.scrollIntoViewIfNeeded()
   fs.mkdirSync(dir, { recursive: true })
-  await page.screenshot({ path: path.join(dir, `${testInfo.project.name}-${name}.png`) })
+  // Finish open/close transitions so a dialog is not captured half faded in
+  await page.screenshot({ path: path.join(dir, `${testInfo.project.name}-${name}.png`), animations: 'disabled' })
 }
 
 /**

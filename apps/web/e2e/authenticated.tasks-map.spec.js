@@ -54,12 +54,17 @@ test('a task with a location has a project marker on the map', async ({ page }) 
     data: { type: 'task', title, groupIds: [group.id], locationId: location.id, location: `Pacific ${project}` }
   })
 
-  // The pin query (500 at a time) must ask for tasks: without types the backend leaves them out
-  const pinRequest = page.waitForRequest(req => req.url().includes('/noo/graphql') &&
-    /"first":\s*500/.test(req.postData() || ''), uiTimeout)
+  // The pin query (500 at a time) must ask for tasks: without types the backend leaves them out.
+  // Listen from before the page loads, but start the clock once it is up: loading alone can take
+  // most of a minute late in a full run.
+  const pinRequests = []
+  page.on('request', req => {
+    if (req.url().includes('/noo/graphql') && /"first":\s*500/.test(req.postData() || '')) pinRequests.push(req)
+  })
   await page.goto(`/groups/${GROUP_SLUG}/map?center=${center.lat}%2C${center.lng}&zoom=11`)
   await waitPastRootSessionLoading(page)
-  const variables = JSON.parse((await pinRequest).postData()).variables
+  await expect.poll(() => pinRequests.length, uiTimeout).toBeGreaterThan(0)
+  const variables = JSON.parse(pinRequests[0].postData()).variables
   expect(variables.types).toContain('task')
 
   // The drawer lists what the map loaded, so the task is there whether or not the map draws.

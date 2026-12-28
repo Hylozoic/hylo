@@ -627,9 +627,59 @@ describe('graphql request handler', () => {
     })
   })
 
+  describe('with a malformed id', () => {
+    it('returns null for post and person instead of a database error', async () => {
+      const { executionResult } = await handler.inject({
+        document: `{
+          post(id: "${post.id}View") { id }
+          person(id: "${user.id}View") { id }
+        }`,
+        serverContext: { req, res }
+      })
+
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data).to.deep.equal({ post: null, person: null })
+    })
+  })
+
   describe('without a logged-in user', () => {
     beforeEach(() => {
       req.session = {}
+    })
+
+    it('returns null for a malformed post or person id', async () => {
+      const { executionResult } = await handler.inject({
+        document: `{
+          post(id: "56667View") { id }
+          person(id: "56667View") { id }
+        }`,
+        serverContext: { req, res }
+      })
+
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data).to.deep.equal({ post: null, person: null })
+    })
+
+    it('returns only the public posts of a public group from viewPosts', async () => {
+      const publicGroup = await factories.group({ visibility: Group.Visibility.PUBLIC }).save()
+      const author = await factories.user().save()
+      await publicGroup.addMembers([author.id])
+      const publicPost = await factories.post({ type: Post.Type.DISCUSSION, user_id: author.id, is_public: true }).save()
+      await publicPost.groups().attach(publicGroup.id)
+      const privatePost = await factories.post({ type: Post.Type.DISCUSSION, user_id: author.id, is_public: false }).save()
+      await privatePost.groups().attach(publicGroup.id)
+
+      const { executionResult } = await handler.inject({
+        document: `{
+          group(id: ${publicGroup.id}) {
+            viewPosts(first: 10) { items { id } }
+          }
+        }`,
+        serverContext: { req, res }
+      })
+
+      expect(executionResult.errors).to.be.undefined
+      expect(executionResult.data.group.viewPosts.items).to.deep.equal([{ id: String(publicPost.id) }])
     })
 
     it('shows "not logged in" errors for most queries', async () => {
@@ -1110,6 +1160,41 @@ describe('graphql request handler', () => {
     })
   })
 
+  describe('reactOn', () => {
+    // The #1839 report: a public post cross-posted to several groups, by someone else,
+    // where the reactor is a member of only one of them
+    let crossPost
+
+    before(async () => {
+      const author = await factories.user().save()
+      const groups = await Promise.all([1, 2, 3].map(() => factories.group().save()))
+      crossPost = await factories.post({ type: Post.Type.DISCUSSION, user_id: author.id, is_public: true }).save()
+      for (const g of groups) await g.posts().attach(crossPost)
+      await groups[0].addMembers([user.id])
+    })
+
+    const reactOn = async emojiFull => {
+      const { executionResult } = await handler.inject({
+        document: `mutation ($entityId: ID, $data: ReactionInput) {
+          reactOn(entityId: $entityId, data: $data) { id }
+        }`,
+        variables: { entityId: String(crossPost.id), data: { emojiFull, entityType: 'post' } },
+        serverContext: { req, res }
+      })
+      return executionResult
+    }
+
+    it('saves a reaction with any emoji the picker offers, including country flags', async () => {
+      for (const emojiFull of ['🎉', '🇧🇷', '🙂‍↔️']) {
+        const result = await reactOn(emojiFull)
+        expect(result.errors, emojiFull).to.not.be.ok
+        expect(result.data.reactOn).to.deep.equal({ id: String(crossPost.id) })
+      }
+      await crossPost.refresh()
+      expect(crossPost.get('reactions_summary')).to.deep.equal({ '🎉': 1, '🇧🇷': 1, '🙂‍↔️': 1 })
+    })
+  })
+
   describe('search', () => {
     let searchTitle
 
@@ -1534,6 +1619,12 @@ describe('makeAuthenticatedQueries', () => {
 
     it('returns false if the slug is not in use', () => {
       return queries.groupExists(null, { slug: 'sofadogtotherescue' })
+        .then(result => expect(result.exists).to.be.false)
+    })
+
+    it('accepts a space slug longer than 40 characters', () => {
+      const slug = 'a-forty-character-parent-group-handle-xx-a-forty-character-local-space-handle-xx'
+      return queries.groupExists(null, { slug })
         .then(result => expect(result.exists).to.be.false)
     })
   })
