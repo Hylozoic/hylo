@@ -100,6 +100,9 @@ const dropPostResults = makeDropQueryResults(FETCH_POSTS)
 // which the stream itself shows only in its summary card. Only posts with a date are on it.
 export const CALENDAR_POST_TYPES = [...STREAM_POST_TYPES, 'task']
 
+// Every type of post someone can be mentioned in, chat messages and tasks included
+export const MENTION_POST_TYPES = ['chat', ...STREAM_POST_TYPES, 'task']
+
 const MOUSE_ACTIVATION = { distance: 5 }
 const TOUCH_ACTIVATION = { delay: 180, tolerance: 8 }
 
@@ -384,6 +387,7 @@ export default function ViewContent (props) {
       switch (view) {
         case VIEW_MENTIONS:
           params.mentionsOf = [currentUser.id]
+          params.types = MENTION_POST_TYPES
           break
         case VIEW_ANNOUNCEMENTS:
           params.announcementsOnly = true

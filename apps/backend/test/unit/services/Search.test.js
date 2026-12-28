@@ -2,6 +2,7 @@ import { DateTime } from 'luxon'
 import { expectEqualQuery } from '../../setup/helpers'
 import setup from '../../setup'
 import factories from '../../setup/factories'
+import { postFilter } from '../../../api/graphql/filters'
 import { RECENT_ACTIVITY_WINDOW_DAYS } from '../../../api/services/Search/util'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -82,6 +83,86 @@ describe('Search', function () {
     it('accepts an option to change the name of the total column', () => {
       const query = Search.forPosts({totalColumnName: 'wowee'}).query().toString()
       expect(query).to.contain('count(*) over () as wowee')
+    })
+
+    describe('with mentionsOf', () => {
+      // What the web's My Mentions view asks for
+      const types = ['chat', 'discussion', 'request', 'offer', 'project', 'proposal', 'event', 'resource', 'task']
+      let author, reader, other, group, otherGroup
+
+      const mentionTag = user => `<span class="mention" data-type="mention" data-id="${user.id}" data-label="person">person</span>`
+
+      async function addPost (attrs, inGroup = group) {
+        const post = await factories.post({ user_id: author.id, type: 'discussion', ...attrs }).save()
+        await inGroup.posts().attach(post)
+        await post.createActivities()
+        return post
+      }
+
+      async function addComment (post, attrs) {
+        const comment = await factories.comment({ post_id: post.id, user_id: author.id, ...attrs }).save()
+        await comment.createActivities()
+        return comment
+      }
+
+      // The posts query as the API runs it: the search plus the filter for what the viewer can see
+      const search = async opts => {
+        const relation = Search.forPosts({ mentionsOf: [reader.id], types, sort: 'created', limit: 20, ...opts })
+        const posts = await postFilter(reader.id, false)(relation).fetchAll()
+        return { ids: posts.map(p => p.id), total: posts.length ? Number(posts.first().get('total')) : 0 }
+      }
+
+      beforeEach(async () => {
+        author = await factories.user().save()
+        reader = await factories.user().save()
+        other = await factories.user().save()
+        group = await factories.group().save()
+        otherGroup = await factories.group().save()
+        await Promise.all([author, reader, other].map(u => u.joinGroup(group)))
+        await author.joinGroup(otherGroup)
+      })
+
+      it('finds mentions in posts, chat messages, tasks and comments, newest first', async () => {
+        const at = minutes => new Date(Date.now() - minutes * 60000)
+        const discussion = await addPost({ description: mentionTag(reader), created_at: at(4) })
+        const commented = await addPost({ created_at: at(3) })
+        await addComment(commented, { text: mentionTag(reader) })
+        const task = await addPost({ type: 'task', description: mentionTag(reader), created_at: at(2) })
+        const chat = await addPost({ type: 'chat', description: mentionTag(reader), created_at: at(1) })
+
+        expect((await search()).ids).to.deep.equal([chat.id, task.id, commented.id, discussion.id])
+      })
+
+      it('leaves out posts and comments that mention someone else or nobody', async () => {
+        await addPost({ description: mentionTag(other) })
+        const post = await addPost({ type: 'chat', description: 'hello' })
+        await addComment(post, { text: mentionTag(other) })
+
+        expect((await search()).ids).to.deep.equal([])
+      })
+
+      it('lists and counts a post once however many times it mentions the person', async () => {
+        const post = await addPost({ description: mentionTag(reader) })
+        await addComment(post, { text: mentionTag(reader) })
+        await addComment(post, { text: mentionTag(reader) })
+
+        expect(await search()).to.deep.equal({ ids: [post.id], total: 1 })
+      })
+
+      it('leaves out a post whose only mention was in a deleted comment', async () => {
+        const post = await addPost({})
+        await addComment(post, { text: mentionTag(reader), active: false })
+
+        expect((await search()).ids).to.deep.equal([])
+      })
+
+      it('leaves out posts in groups the person is not in', async () => {
+        const hidden = await addPost({ type: 'chat', description: mentionTag(reader) }, otherGroup)
+        const activities = await Activity.where({ post_id: hidden.id, reader_id: reader.id }).fetchAll()
+        expect(activities.length).to.equal(1)
+
+        expect((await search()).ids).to.deep.equal([])
+      })
     })
   })
 
