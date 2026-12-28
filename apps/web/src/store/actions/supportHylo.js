@@ -28,10 +28,7 @@ export function fetchSupportHylo () {
           contributions {
             id
             frequency
-            status
             createdAt
-            lastChargedAt
-            isIncognito
             qualifies
             group { id name }
           }
@@ -47,7 +44,7 @@ export function checkOpenCollectiveContributions () {
     type: CHECK_OPEN_COLLECTIVE_CONTRIBUTIONS,
     graphql: {
       query: `mutation CheckOpenCollectiveContributions {
-        checkOpenCollectiveContributions { found linkedCount linkedElsewhere supporterStatus }
+        checkOpenCollectiveContributions { found linkedCount linkedElsewhere }
       }`
     }
   }
@@ -94,7 +91,7 @@ export function createSupportIntent (groupId) {
     type: CREATE_SUPPORT_INTENT,
     graphql: {
       query: `mutation CreateSupportIntent ($groupId: ID) {
-        createSupportIntent(groupId: $groupId) { token tag }
+        createSupportIntent(groupId: $groupId) { tag }
       }`,
       variables: { groupId: groupId || null }
     }
@@ -106,7 +103,7 @@ export function confirmSupportIntent (orderId) {
     type: CONFIRM_SUPPORT_INTENT,
     graphql: {
       query: `mutation ConfirmSupportIntent ($orderId: String!) {
-        confirmSupportIntent(orderId: $orderId) { outcome supporterStatus group { id name slug } }
+        confirmSupportIntent(orderId: $orderId) { outcome group { id name slug } }
       }`,
       variables: { orderId }
     }

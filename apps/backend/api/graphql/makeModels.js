@@ -2583,16 +2583,13 @@ export default function makeModels (userId, isAdmin) {
       model: OpenCollectiveOrder,
       attributes: [
         'id',
-        'frequency',
-        'status'
+        'frequency'
       ],
       relations: [
         { attributedGroup: { alias: 'group' } }
       ],
       getters: {
         createdAt: o => o.get('oc_created_at'),
-        lastChargedAt: o => o.get('last_charged_at'),
-        isIncognito: o => !!o.get('is_incognito'),
         qualifies: o => orderQualifies(o.attributes)
       }
     },

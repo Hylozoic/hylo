@@ -12,7 +12,7 @@ const baseInfo = {
   manualGrant: false,
   manualGrantExpiresAt: null,
   contributions: [
-    { id: '11', frequency: 'MONTHLY', status: 'ACTIVE', createdAt: '2026-01-05T00:00:00Z', lastChargedAt: null, isIncognito: false, qualifies: true, group: null }
+    { id: '11', frequency: 'MONTHLY', createdAt: '2026-01-05T00:00:00Z', qualifies: true, group: null }
   ],
   adminGroups: [{ id: '7', name: 'Garden Club', slug: 'garden', avatarUrl: null }]
 }

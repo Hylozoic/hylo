@@ -34,7 +34,7 @@ export default function SupportThanks () {
       .then(res => {
         const result = res?.payload?.data?.confirmSupportIntent
         if (!result) throw res
-        if (!cancelled) setState({ status: result.outcome, group: result.group, supporterStatus: result.supporterStatus })
+        if (!cancelled) setState({ status: result.outcome, group: result.group })
       })
       .catch(e => {
         if (cancelled) return

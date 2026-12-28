@@ -110,8 +110,7 @@ const SupporterService = {
     return {
       found: accounts.length > 0,
       linkedCount,
-      linkedElsewhere,
-      supporterStatus: await SupporterService.userStatus(userId)
+      linkedElsewhere
     }
   },
 
@@ -120,7 +119,7 @@ const SupporterService = {
     if (groupId) await assertGroupAdmin(userId, groupId)
     const token = crypto.randomBytes(16).toString('hex')
     await SupportIntent.forge({ token, user_id: userId, group_id: groupId || null }).save()
-    return { token, tag: SupportIntent.tagFor(token) }
+    return { tag: SupportIntent.tagFor(token) }
   },
 
   /**
@@ -172,7 +171,7 @@ const SupporterService = {
       } catch (e) {
         if (!e.extensions || e.extensions.code !== 'EMAIL_NOT_VERIFIED') throw e
       }
-      return { outcome: found ? 'email_match' : 'unmatched', supporterStatus: await SupporterService.userStatus(userId), groupId: null }
+      return { outcome: found ? 'email_match' : 'unmatched', groupId: null }
     }
 
     const intent = await SupportIntent.findByToken(token)
@@ -183,14 +182,14 @@ const SupporterService = {
 
     if (PENDING_STATUSES.includes(node.status)) {
       // The daily sync (or webhook) finishes the intent once OC marks it paid
-      return { outcome: 'pending', supporterStatus: await SupporterService.userStatus(userId), groupId: intent.get('group_id') }
+      return { outcome: 'pending', groupId: intent.get('group_id') }
     }
     if (!PAID_STATUSES.includes(node.status)) {
       throw supportError('That contribution has not been paid', 'SUPPORT_ORDER_NOT_PAID', { orderStatus: node.status })
     }
 
     const groupId = await SupporterService.completeIntent(intent, row)
-    return { outcome: 'confirmed', supporterStatus: await SupporterService.userStatus(userId), groupId }
+    return { outcome: 'confirmed', groupId }
   },
 
   /** After a sync: finish intents whose orders are now paid (e.g. the user never came back to Hylo). */

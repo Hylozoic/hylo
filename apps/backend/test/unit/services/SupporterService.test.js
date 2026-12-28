@@ -261,7 +261,8 @@ describe('Hylo supporters (Open Collective)', () => {
       })
 
       const result = await SupporterService.claimByEmail(user.id)
-      expect(result).to.include({ found: true, linkedCount: 1, supporterStatus: 'supporter' })
+      expect(result).to.include({ found: true, linkedCount: 1 })
+      expect(await SupporterService.userStatus(user.id)).to.equal('supporter')
       const membersCall = calls.find(c => c.body.query.includes('HyloMembersByEmail'))
       expect(membersCall.body.variables).to.deep.equal({ slug: 'hylo', email: user.get('email') })
 
@@ -273,7 +274,8 @@ describe('Hylo supporters (Open Collective)', () => {
     it('reports no match and links nothing when OC has no contributor with that email', async () => {
       const user = await factories.user({ email_validated: true }).save()
       mockOC({ HyloMembersByEmail: members([]) })
-      expect(await SupporterService.claimByEmail(user.id)).to.include({ found: false, linkedCount: 0, supporterStatus: 'none' })
+      expect(await SupporterService.claimByEmail(user.id)).to.include({ found: false, linkedCount: 0 })
+      expect(await SupporterService.userStatus(user.id)).to.equal('none')
     })
 
     it('does not move an account already linked to someone else', async () => {
@@ -301,8 +303,7 @@ describe('Hylo supporters (Open Collective)', () => {
     it('only lets group admins attribute a donation to a group', async () => {
       expect(await codeOf(SupporterService.createIntent(other.id, group.id))).to.equal('NOT_GROUP_ADMIN')
       const intent = await SupporterService.createIntent(user.id, group.id)
-      expect(intent.token).to.match(/^[0-9a-f]{32}$/)
-      expect(intent.tag).to.equal(`hylo-${intent.token}`)
+      expect(intent.tag).to.match(/^hylo-[0-9a-f]{32}$/)
     })
 
     it('confirms a paid order carrying this user\'s tag and attributes it to the group', async () => {
@@ -311,7 +312,7 @@ describe('Hylo supporters (Open Collective)', () => {
       mockOC({ HyloOrder: singleOrder(node) })
 
       const result = await SupporterService.confirmIntent(user.id, node.id)
-      expect(result).to.include({ outcome: 'confirmed', supporterStatus: 'supporter' })
+      expect(result).to.include({ outcome: 'confirmed' })
       expect(String(result.groupId)).to.equal(String(group.id))
       expect(await groupIsSupporter(group.id)).to.be.true
 
@@ -341,7 +342,7 @@ describe('Hylo supporters (Open Collective)', () => {
       mockOC({ HyloOrder: ({ id }) => singleOrder([failed, pending].find(o => o.id === id))() })
 
       expect(await codeOf(SupporterService.confirmIntent(user.id, failed.id))).to.equal('SUPPORT_ORDER_NOT_PAID')
-      expect(await SupporterService.confirmIntent(user.id, pending.id)).to.include({ outcome: 'pending', supporterStatus: 'none' })
+      expect(await SupporterService.confirmIntent(user.id, pending.id)).to.include({ outcome: 'pending' })
       expect(await SupporterLink.where({ oc_account_id: 'acct-1' }).fetch()).to.be.null
     })
 
@@ -357,7 +358,7 @@ describe('Hylo supporters (Open Collective)', () => {
         HyloMembersByEmail: members([{ id: 'acct-1', slug: 'alice' }]),
         HyloIncomingOrders: incomingOrders([node])
       })
-      expect(await SupporterService.confirmIntent(user.id, node.id)).to.deep.equal({ outcome: 'email_match', supporterStatus: 'supporter', groupId: null })
+      expect(await SupporterService.confirmIntent(user.id, node.id)).to.deep.equal({ outcome: 'email_match', groupId: null })
     })
 
     it('finishes intents during a sync when the user never came back', async () => {
@@ -494,7 +495,7 @@ describe('Hylo supporters (Open Collective)', () => {
 
       result = await run(`{ supportHylo {
         checkAvailable supporterStatus showSupporterBadge manualGrant
-        contributions { frequency status isIncognito qualifies group { id } }
+        contributions { frequency qualifies group { id } }
         adminGroups { id }
       } }`, user.id)
       expect(result.errors).to.be.undefined
@@ -503,7 +504,7 @@ describe('Hylo supporters (Open Collective)', () => {
         supporterStatus: 'supporter',
         showSupporterBadge: true,
         manualGrant: false,
-        contributions: [{ frequency: 'MONTHLY', status: 'ACTIVE', isIncognito: false, qualifies: true, group: { id: String(group.id) } }],
+        contributions: [{ frequency: 'MONTHLY', qualifies: true, group: { id: String(group.id) } }],
         adminGroups: [{ id: String(group.id) }]
       })
 

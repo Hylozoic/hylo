@@ -123,14 +123,14 @@ test('capture screenshot supporter badges', async ({ page }) => {
     await settle(page)
     await page.screenshot({ path: shot('thanks-not-configured') })
 
-    await mockOperation(page, 'ConfirmSupportIntent', { confirmSupportIntent: { outcome: 'confirmed', supporterStatus: 'supporter', group: { id: String(groupId), name: 'E2E Private Group', slug: GROUP_SLUG } } })
+    await mockOperation(page, 'ConfirmSupportIntent', { confirmSupportIntent: { outcome: 'confirmed', group: { id: String(groupId), name: 'E2E Private Group', slug: GROUP_SLUG } } })
     await page.goto('/support/thanks?orderIdV2=e2e-order&status=PAID')
     await expect(page.getByTestId('support-thanks')).toHaveAttribute('data-status', 'confirmed', uiTimeout)
     await settle(page)
     await page.screenshot({ path: shot('thanks-confirmed') })
 
     await page.unrouteAll({ behavior: 'ignoreErrors' })
-    await mockOperation(page, 'ConfirmSupportIntent', { confirmSupportIntent: { outcome: 'pending', supporterStatus: 'none', group: null } })
+    await mockOperation(page, 'ConfirmSupportIntent', { confirmSupportIntent: { outcome: 'pending', group: null } })
     await page.goto('/support/thanks?orderIdV2=e2e-order&status=PENDING')
     await expect(page.getByTestId('support-thanks')).toHaveAttribute('data-status', 'pending', uiTimeout)
     await settle(page)

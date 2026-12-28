@@ -3540,44 +3540,40 @@ type SupporterContribution {
   id: ID
   # ONETIME, MONTHLY or YEARLY
   frequency: String
-  # The Open Collective order status, e.g. ACTIVE, PAID, CANCELLED
-  status: String
   createdAt: Date
-  lastChargedAt: Date
-  isIncognito: Boolean
   # Whether this contribution currently makes its owner a supporter
   qualifies: Boolean
   # The group this contribution counts for, if any
   group: Group
 }
 
+# What a steward sees in Group Settings: whether the group counts as a supporter, and shows it
 type GroupSupporterInfo {
   # supporter or none
   supporterStatus: String
   showSupporterBadge: Boolean
 }
 
+# What to tell someone who asked Hylo to look for their Open Collective contributions. The lookup
+# itself runs on the server
 type OpenCollectiveCheckResult {
   # Whether the email matched any contributor on Open Collective
   found: Boolean
   linkedCount: Int
   # Whether a matching Open Collective account is already linked to another Hylo account
   linkedElsewhere: Boolean
-  # supporter or none
-  supporterStatus: String
 }
 
+# A donation started from Hylo, before the person is sent to Open Collective to pay
 type SupportIntent {
-  token: String
-  # The tag to pass to Open Collective, hylo-<token>
+  # Goes in the Open Collective donation link, so the server can match the contribution afterwards
   tag: String
 }
 
+# What to show someone who is back from donating on Open Collective
 type SupportConfirmation {
   # confirmed, pending, email_match or unmatched
   outcome: String
-  # supporter or none
-  supporterStatus: String
   # The group the contribution now counts for, if any
   group: Group
 }
