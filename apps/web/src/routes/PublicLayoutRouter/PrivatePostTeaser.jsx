@@ -48,7 +48,7 @@ export default function PrivatePostTeaser ({ group, postPath }) {
           <div className='flex flex-col sm:flex-row gap-3 w-full sm:w-auto pt-2'>
             <Link
               to={authPathWithReturnTo('/signup', group ? groupUrl(group.slug) : postPath)}
-              className='bg-accent text-white px-4 py-2 rounded-md hover:bg-selected/90 transition-colors font-medium'
+              className='bg-accent border-2 border-transparent text-white px-4 py-2 rounded-md hover:bg-selected/90 transition-colors font-medium'
             >
               {group ? t('Sign up to request access') : t('Sign up')}
             </Link>
