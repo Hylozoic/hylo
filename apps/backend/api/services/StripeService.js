@@ -27,6 +27,12 @@ const cachedDonationPriceIds = {}
 // Key: `${accountId || 'platform'}:${currency}`, Value: priceId
 const cachedSlidingScaleUnitPriceIds = {}
 
+// The only payment methods paid-content Checkout offers. Access is granted when Checkout completes, so a method
+// that Stripe confirms days later (bank debits, vouchers, bank transfers) would take the money and grant nothing (#1894).
+// 'card' includes Apple Pay and Google Pay. Before adding a method, check that its Stripe docs page says
+// "Payment confirmation timing: Immediate": Checkout can offer a method listed here even if the group hasn't turned it on.
+const CHECKOUT_PAYMENT_METHOD_TYPES = ['card', 'link']
+
 function normalizeLocale (locale) {
   if (!locale || typeof locale !== 'string') {
     return 'en'
@@ -884,6 +890,8 @@ module.exports = {
       const sessionConfig = {
         line_items: [lineItem],
         mode,
+        // Stripe drops the ones that can't be used for this account and currency
+        allowed_payment_method_types: CHECKOUT_PAYMENT_METHOD_TYPES,
         success_url: successUrl,
         cancel_url: cancelUrl,
         metadata
