@@ -57,6 +57,7 @@ export const ACTION_GROUP_PARENT_GROUP_JOIN_REQUEST = 'groupParentGroupJoinReque
 export const ACTION_GROUP_PARENT_GROUP_JOIN_REQUEST_ACCEPTED = 'groupParentGroupJoinRequestAccepted'
 export const ACTION_GROUP_PEER_GROUP_INVITE = 'groupPeerGroupInvite'
 export const ACTION_GROUP_PEER_GROUP_INVITE_ACCEPTED = 'groupPeerGroupInviteAccepted'
+export const ACTION_INVITATION_ACCEPTED = 'invitationAccepted'
 export const ACTION_JOIN_REQUEST = 'joinRequest'
 export const ACTION_MEMBER_JOINED_GROUP = 'memberJoinedGroup'
 export const ACTION_GROUP_ASSISTANT_AGREEMENT = 'groupAssistantAgreement'
@@ -166,6 +167,8 @@ export function titleForNotification (notification, t) {
       return t('Your group has been invited to form a peer relationship')
     case ACTION_GROUP_PEER_GROUP_INVITE_ACCEPTED:
       return t('Peer Groups Connected')
+    case ACTION_INVITATION_ACCEPTED:
+      return t('<strong>{{name}}</strong> joined <strong>{{groupName}}</strong>, say hi', { name, groupName: group.name })
     case ACTION_MEMBER_JOINED_GROUP:
       return t('New Member joined <strong>{{groupName}}</strong>', { groupName: group.name })
     case ACTION_GROUP_ASSISTANT_AGREEMENT:
@@ -255,6 +258,8 @@ export function bodyForNotification (notification, t) {
       return t('<strong>{{groupName}}</strong> has invited <strong>{{otherGroupName}}</strong> to form a peer relationship', { groupName: group.name, otherGroupName: otherGroup.name })
     case ACTION_GROUP_PEER_GROUP_INVITE_ACCEPTED:
       return t('<strong>{{groupName}}</strong> has connected with <strong>{{otherGroupName}}</strong> as peer groups', { groupName: group.name, otherGroupName: otherGroup.name })
+    case ACTION_INVITATION_ACCEPTED:
+      return t('They accepted your invitation')
     case ACTION_MEMBER_JOINED_GROUP:
       return t('<strong>{{name}}</strong> joined your group. Time to welcome them in!', { name })
     case ACTION_GROUP_ASSISTANT_AGREEMENT:
@@ -370,6 +375,9 @@ export function urlForNotification ({ id, activity: { action, actor, post, comme
     case ACTION_MENTION: {
       return primaryPostUrl(post, postOpts)
     }
+    case ACTION_INVITATION_ACCEPTED:
+      // For a space, open the profile in its parent group: the inviter may not be in the space
+      return personUrl(actor.id, otherGroupSlug || groupSlug)
     case ACTION_MEMBER_JOINED_GROUP:
       return personUrl(actor.id, groupSlug)
     case ACTION_GROUP_ASSISTANT_AGREEMENT:

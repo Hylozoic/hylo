@@ -136,6 +136,7 @@ export async function joinGroup (groupId, userId, questionAnswers, accessCode, i
   })
 
   const wasMember = !!(await GroupMembership.forPair(userId, group.id).fetch())
+  const wasSpaceMember = inviteIsForChildSpace && !!(await GroupMembership.forPair(userId, inviteCheck.groupId).fetch())
   const joinAttribution = hasValidInvitation
     ? await GroupMembership.inviteJoinAttribution({ accessCode, invitationToken })
     : { analyticsSource: GroupMembership.JoinSource.OPEN }
@@ -163,11 +164,11 @@ export async function joinGroup (groupId, userId, questionAnswers, accessCode, i
   // A member invitation is only used here for the group just joined: using it
   // joins its own group, which may need approval.
   if (inviteIsForChildSpace && inviteCheck.groupId) {
-    await joinSpace(userId, inviteCheck.groupId, accessCode, invitationToken)
+    await joinSpace(userId, inviteCheck.groupId, accessCode, invitationToken, { wasMember: wasSpaceMember })
   } else if (invitationToken && hasValidInvitation) {
     const invitation = checkedInvitation || await Invitation.find(invitationToken)
     if (invitation && String(invitation.get('group_id')) === String(group.id)) {
-      await invitation.use(userId)
+      await invitation.use(userId, { wasMember })
     }
   }
 

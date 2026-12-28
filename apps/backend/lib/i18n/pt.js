@@ -89,6 +89,7 @@ exports.pt = {
   textForJoinRequest: ({ actor, groupName, parentGroupName }) => parentGroupName
     ? `${actor.get('name')} pediu para entrar em ${groupName} em ${parentGroupName}`
     : `${actor.get('name')} pediu para entrar em ${groupName}`,
+  textForInvitationAccepted: ({ group, actor }) => `${actor.get('name')} entrou em ${group.get('name')}, diga oi`,
   textForMemberJoinedGroup: ({ group, actor }) => `Novo membro entrou em ${group.get('name')}: ${actor.get('name')}`,
   textForTask: ({ post, actor, reason, meta = {} }) => {
     const name = post.summary()

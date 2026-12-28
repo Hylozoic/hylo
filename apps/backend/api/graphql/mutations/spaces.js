@@ -712,8 +712,10 @@ export async function convertGroupToSpace (userId, { id, parentGroupId }, contex
  * @param spaceId {string}
  * @param accessCode {string} optional join-link access code
  * @param invitationToken {string} optional email-invite token
+ * @param wasMember {boolean} whether they were in the space before this join flow began. joinGroup
+ *   passes it, as joining the parent group can add people to the space in the background.
  */
-export async function joinSpace (userId, spaceId, accessCode, invitationToken) {
+export async function joinSpace (userId, spaceId, accessCode, invitationToken, { wasMember } = {}) {
   if (!userId) throw new GraphQLError('No userId passed into function')
   if (!spaceId) throw new GraphQLError('No spaceId passed into function')
 
@@ -726,6 +728,8 @@ export async function joinSpace (userId, spaceId, accessCode, invitationToken) {
   const existingMembership = await GroupMembership.forPair(userId, spaceId).fetch()
   let membership = existingMembership
   let hasValidInvitation = false
+  // Loaded before joining: joining marks the person's invitations to the space used
+  const invitation = invitationToken ? await Invitation.find(invitationToken) : null
 
   if (!existingMembership) {
     const parentId = space.get('parent_id')
@@ -755,7 +759,7 @@ export async function joinSpace (userId, spaceId, accessCode, invitationToken) {
     }
     hasValidInvitation = !!(inviteCheck?.valid && inviteCheck.groupSlug === space.get('slug')) &&
       ((!!accessCode && inviteCheck.grantAccess) ||
-        (!accessCode && await InvitationService.preApproves(await Invitation.find(invitationToken), space)))
+        (!accessCode && await InvitationService.preApproves(invitation, space)))
 
     const requiredRoles = space.get('required_roles')
     const isRoleGated = Array.isArray(requiredRoles) && requiredRoles.length > 0
@@ -801,11 +805,8 @@ export async function joinSpace (userId, spaceId, accessCode, invitationToken) {
     }
   }
 
-  if (invitationToken) {
-    const invitation = await Invitation.find(invitationToken)
-    if (invitation && String(invitation.get('group_id')) === String(spaceId)) {
-      await invitation.use(userId)
-    }
+  if (invitation && String(invitation.get('group_id')) === String(spaceId)) {
+    await invitation.use(userId, { wasMember: wasMember ?? !!existingMembership })
   }
 
   // Create per-view unread rows for every existing view in the space (spec section 2.6).

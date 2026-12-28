@@ -265,10 +265,6 @@
   padding-bottom: 150px;
 }
 
-.signupButton {
-  text-align: center;
-}
-
 .existingMember {
   text-align: center;
 }
@@ -420,37 +416,6 @@
 
 .center {
   text-align: center;
-}
-
-.requestButton {
-  background-color: $color-picton-blue;
-  border-radius: 15px;
-  color: $color-white;
-  cursor: pointer;
-  font-size: 14px;
-  margin: 10px 15px 0 15px;
-  padding: 5px 15px;
-  text-align: center;
-  display: inline-block;
-
-  h3 {
-    font-size: 16px;
-    color: rgba(35, 64, 91, 1.000);
-  }
-
-  &:hover {
-    text-decoration: none;
-    color: $color-white;
-  }
-
-  &.disabledButton {
-    cursor: default;
-    background-color: gray;
-  }
-}
-
-.requestGroup {
-  font-family: "Circular Bold";
 }
 
 .message {

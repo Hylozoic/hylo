@@ -170,6 +170,7 @@ module.exports = bookshelf.Model.extend({
     GroupInvitation: 'groupInvitation',
     MemberJoinedGroup: 'memberJoinedGroup',
     GroupAssistantAgreement: 'groupAssistantAgreement', // the group's agreements now ask about sharing with its AI assistant
+    InvitationAccepted: 'invitationAccepted', // someone joined with the email invitation you sent
     GroupChildGroupInvite: 'groupChildGroupInvite',
     GroupChildGroupInviteAccepted: 'groupChildGroupInviteAccepted',
     GroupParentGroupJoinRequest: 'groupParentGroupJoinRequest',

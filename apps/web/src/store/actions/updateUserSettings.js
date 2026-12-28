@@ -27,6 +27,7 @@ export default function updateUserSettings (changes) {
               alreadySeenTour
               toursSeen
               hideRsvpCalendarPrompt
+              profileNudge
               colorScheme
               dmNotifications
               commentNotifications

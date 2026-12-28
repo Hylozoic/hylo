@@ -2,6 +2,7 @@ import mixpanel from 'mixpanel-browser'
 import config, { isProduction, isTest } from 'config/index'
 import { isSandboxMode } from 'sandbox/isSandbox'
 import { getCookieConsent } from 'util/cookieConsent'
+import { redactInvitations } from 'util/redactInvitation'
 
 let initialized = false
 
@@ -35,7 +36,14 @@ export function analyticsAllowed (choice) {
  */
 export function initAnalytics () {
   if (initialized || isTest || isSandboxMode() || !config.mixpanel.token) return
-  mixpanel.init(config.mixpanel.token, { debug: !isProduction })
+  mixpanel.init(config.mixpanel.token, {
+    debug: !isProduction,
+    // Mixpanel adds the page address and referrer by itself; an invitation link must not be in them
+    hooks: {
+      before_send_events: data => redactInvitations(data),
+      before_send_people: data => redactInvitations(data)
+    }
+  })
   initialized = true
   applyAnalyticsConsent(getCookieConsent())
 }

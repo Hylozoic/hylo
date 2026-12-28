@@ -37,6 +37,16 @@ async function invitationResultForGroup (group, extras = {}) {
 }
 
 /**
+ * What an email invitation tells its holder about the person who sent it:
+ * these three fields and nothing else.
+ */
+async function invitedByPayload (invitation) {
+  const inviter = await User.find(invitation.get('invited_by_id'))
+  if (!inviter) return null
+  return { id: inviter.id, name: inviter.get('name'), avatarUrl: inviter.get('avatar_url') }
+}
+
+/**
  * Whether this invitation lets its holder join targetGroup without approval.
  * An invitation admits to its own group and, for a space invitation, to the
  * space's parent group. Callers check that the invitation is still valid.
@@ -337,6 +347,7 @@ module.exports = {
           groupId: invitation.get('group_id'),
           email: invitation.get('email'),
           grantAccess: true,
+          invitedBy: await invitedByPayload(invitation),
           groupRole: groupRole
             ? {
                 id: groupRole.id,

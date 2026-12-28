@@ -74,6 +74,7 @@ const TYPE = {
   JoinRequest: 'joinRequest', // Someone asks to join a group
   ApprovedJoinRequest: 'approvedJoinRequest', // A request to join a group is approved
   GroupInvitation: 'groupInvitation', // An existing Hylo user is invited to a group or space
+  InvitationAccepted: 'invitationAccepted', // Someone joined with the email invitation you sent
   GroupChildGroupInvite: 'groupChildGroupInvite', // A child group is invited to join a parent group
   GroupChildGroupInviteAccepted: 'groupChildGroupInviteAccepted',
   GroupParentGroupJoinRequest: 'groupParentGroupJoinRequest', // A child group is requesting to join a parent group
@@ -211,6 +212,8 @@ module.exports = bookshelf.Model.extend({
         return this.sendMemberJoinedGroupPush()
       case 'groupAssistantAgreement':
         return this.sendGroupAssistantAgreementPush()
+      case 'invitationAccepted':
+        return this.sendInvitationAcceptedPush()
       case 'mention':
         return this.sendPostPush('mention')
       case 'newComment':
@@ -612,6 +615,17 @@ module.exports = bookshelf.Model.extend({
     const path = routeToPath(Frontend.Route.profile(actor, group))
     const alertText = PushNotification.textForMemberJoinedGroup(group, actor, locale)
     return this.pushToReader(alertText, path, group)
+  },
+
+  sendInvitationAcceptedPush: async function () {
+    const { activity } = this.relations
+    const group = await activity.group().fetch()
+    // For a space, open the profile in its parent group: the inviter may not be in the space
+    const parentGroup = activity.get('other_group_id') ? await activity.otherGroup().fetch() : null
+    const actor = await activity.actor().fetch()
+    const path = routeToPath(Frontend.Route.profile(actor, parentGroup || group))
+    const alertText = PushNotification.textForInvitationAccepted(group, actor, this.locale())
+    return this.reader().sendPushNotification(alertText, path)
   },
 
   sendEmail: async function () {

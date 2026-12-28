@@ -199,6 +199,10 @@ module.exports = bookshelf.Model.extend({
     return getLocaleStrings(locale).textForGroupAssistantAgreement({ group })
   },
 
+  textForInvitationAccepted: function (group, actor, locale) {
+    return getLocaleStrings(locale).textForInvitationAccepted({ group, actor })
+  },
+
   textForMemberJoinedGroup: function (group, actor, locale) {
     return getLocaleStrings(locale).textForMemberJoinedGroup({ group, actor })
   },

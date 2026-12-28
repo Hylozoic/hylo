@@ -163,6 +163,15 @@ describe('withGroupMetaTags', () => {
     expect(result).not.toContain('tok')
   })
 
+  it.each([['token', 'tok-secret'], ['accessCode', 'code-secret']])('leaves the %s on an about page out of the preview', async (param, secret) => {
+    const fetchImpl = jest.fn().mockResolvedValue(graphqlResponse({ group: publicGroup }))
+    const url = `/groups/garden-club/about?${param}=${secret}`
+    const result = await withGroupMetaTags(HTML, request(url, { [param]: secret }), { fetchImpl, apiHost: API })
+
+    expect(result).toContain('<meta property="og:url" content="https://hylo.com/groups/garden-club/about" />')
+    expect(result).not.toContain(secret)
+  })
+
   it('falls back to the Hylo logo when the group has no image of its own', async () => {
     const fetchImpl = jest.fn().mockResolvedValue(graphqlResponse({ group: { ...publicGroup, bannerUrl: null, avatarUrl: null } }))
     const result = await withGroupMetaTags(HTML, request('/groups/garden-club'), { fetchImpl, apiHost: API })

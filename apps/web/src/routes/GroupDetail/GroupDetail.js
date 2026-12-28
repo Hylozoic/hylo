@@ -32,6 +32,7 @@ import {
   DialogTitle
 } from 'components/ui/dialog'
 import JoinSection from './JoinSection'
+import SignedOutJoinPrompt from './SignedOutJoinPrompt'
 import { useViewHeader } from 'contexts/ViewHeaderContext'
 import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import checkInvitation from 'store/actions/checkInvitation'
@@ -59,8 +60,8 @@ import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import getResponsibilitiesForGroup from 'store/selectors/getResponsibilitiesForGroup'
 import getRolesForGroup from 'store/selectors/getRolesForGroup'
 import fetchForCurrentUser from 'store/actions/fetchForCurrentUser'
-import { cn, inIframe } from 'util/index'
-import { authPathWithReturnTo } from 'util/returnToPath'
+import { cn } from 'util/index'
+import { withoutInviteParams } from 'util/returnToPath'
 import { groupUrl, localSpaceSlug, personUrl, removeGroupFromUrl, spaceHomeRoutePath, spaceUrl } from '@hylo/navigation'
 import joinSpace from 'store/actions/joinSpace'
 import { blockedMessage } from 'util/joinErrors'
@@ -159,12 +160,22 @@ function GroupDetail ({ forCurrentGroup = false }) {
   const [linkedSpaceName, setLinkedSpaceName] = useState(null)
   const [linkedSpaceSlug, setLinkedSpaceSlug] = useState(null)
   const [linkedSpaceId, setLinkedSpaceId] = useState(null)
+  // For signed-out visitors: a valid invitation to this group, false when it is not one, null until known
+  const [invitation, setInvitation] = useState(null)
 
   useEffect(() => {
     if (!(invitationToken || accessCode) || invitationChecked) return
     (async () => {
-      const result = await dispatch(checkInvitation({ invitationToken, accessCode }))
+      const result = await dispatch(checkInvitation({ invitationToken, accessCode })).catch(() => null)
       const checkResult = result?.payload?.data?.checkInvitation
+      if (checkResult) {
+        const isForThisGroup = checkResult.valid && [checkResult.groupSlug, checkResult.parentGroupSlug].includes(slug)
+        setInvitation(isForThisGroup && {
+          groupName: checkResult.groupName,
+          email: checkResult.email,
+          invitedBy: checkResult.invitedBy
+        })
+      }
       if (checkResult?.email) {
         setInvitationEmail(checkResult.email)
       }
@@ -353,6 +364,8 @@ function GroupDetail ({ forCurrentGroup = false }) {
     )
   }
 
+  const pagePath = location.pathname + location.search
+
   const groupsWithPendingRequests = keyBy(joinRequests, 'group.id')
 
   return (
@@ -412,6 +425,14 @@ function GroupDetail ({ forCurrentGroup = false }) {
       </div>
 
       <div className='p-4'>
+        {!currentUser && (
+          <SignedOutJoinPrompt
+            groupName={group.name}
+            invitation={invitation}
+            // An invitation that is no longer valid isn't carried into signup or login
+            returnToPath={invitation === false ? withoutInviteParams(pagePath) : pagePath}
+          />
+        )}
         {group.type === GROUP_TYPES.default && defaultGroupBody({ group, isAboutCurrentGroup, t, responsibilityTitles })}
         {group.type === GROUP_TYPES.farm && (
           <FarmGroupDetailBody isMember={isMember} group={group} currentUser={currentUser} routeParams={routeParams} />
@@ -564,13 +585,7 @@ function GroupDetail ({ forCurrentGroup = false }) {
                 />
               </div>)
             : !currentUser
-                ? (
-                  <div className={g.signupButton}>
-                    <Link to={authPathWithReturnTo('/login', location.pathname + location.search)} target={inIframe() ? '_blank' : ''} className={g.requestButton}>
-                      {t('Signup or Login to connect with')}{' '}
-                      <span className={g.requestGroup}>{group.name}</span>
-                    </Link>
-                  </div>)
+                ? null
                 : isMember
                   ? (
                     <div className={g.existingMember}>

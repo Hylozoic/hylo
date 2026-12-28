@@ -102,8 +102,20 @@ describe('initAnalytics', () => {
   it('opts out at startup when the stored consent already rejects analytics', () => {
     const { analytics, mixpanel } = load({ consent: { analytics: false, support: false } })
     analytics.initAnalytics()
-    expect(mixpanel.init).toHaveBeenCalledWith('test-token', { debug: true })
+    expect(mixpanel.init).toHaveBeenCalledWith('test-token', expect.objectContaining({ debug: true }))
     expect(mixpanel.opt_out_tracking).toHaveBeenCalledWith({ delete_user: false })
+  })
+
+  it('keeps invitation tokens and link codes out of what Mixpanel sends', () => {
+    const { analytics, mixpanel } = load()
+    analytics.initAnalytics()
+    const { hooks } = mixpanel.init.mock.calls[0][1]
+    const event = { event: 'Public Group Viewed', properties: { token: 'project', $current_url: 'https://hylo.com/groups/a/about?token=secret' } }
+    expect(hooks.before_send_events(event)).toEqual({
+      event: 'Public Group Viewed',
+      properties: { token: 'project', $current_url: 'https://hylo.com/groups/a/about?token=redacted' }
+    })
+    expect(JSON.stringify(hooks.before_send_people({ $set: { $initial_referrer: 'https://hylo.com/groups/a/join/secret' } }))).not.toContain('secret')
   })
 
   it('initializes only once', () => {

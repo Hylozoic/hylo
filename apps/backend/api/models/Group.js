@@ -27,6 +27,7 @@ import { groupFilter } from '../graphql/filters'
 import { inviteGroupToGroup } from '../graphql/mutations/group'
 import { findOrCreateLocation } from '../graphql/mutations/location'
 import { whereId } from './group/queryUtils'
+import { readersToldOfInvitedJoin } from './invitation/notifyInviter'
 import { getLocaleStrings } from '../../lib/i18n/locales'
 import { groupRoom, userRoom, pushToSockets } from '../services/Websockets'
 const { createGroupScope } = require('../../lib/scopes')
@@ -1711,7 +1712,9 @@ module.exports = bookshelf.Model.extend(merge({
 
     const moderators = await group.moderators().fetch()
 
-    const activities = moderators.map(moderator => ({
+    // Whoever invited this person has already heard that they joined
+    const alreadyTold = await readersToldOfInvitedJoin(moderators.map(moderator => moderator.id), { userId, groupId })
+    const activities = moderators.filter(moderator => !alreadyTold.has(String(moderator.id))).map(moderator => ({
       actor_id: userId,
       reader_id: moderator.id,
       group_id: groupId,

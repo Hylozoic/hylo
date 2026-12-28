@@ -127,10 +127,10 @@ test.describe('Sign up with a return path', () => {
     await expect(page).toHaveURL(new RegExp(`/groups/${PAYWALL_GROUP_SLUG}`), uiTimeout)
   })
 
-  test('Signup or Login on a public group about page comes back to the group', async ({ page }, testInfo) => {
+  test('Log in, then sign up, from a public group about page comes back to the group', async ({ page }, testInfo) => {
     await page.goto(`/groups/${PUBLIC_GROUP_SLUG}/about`)
     await waitPastRootSessionLoading(page)
-    await page.getByRole('link', { name: /Signup or Login to connect with/i }).click()
+    await page.getByTestId('signed-out-join-prompt').getByRole('link', { name: 'Log in' }).click()
     await expect(page).toHaveURL(/\/login/, uiTimeout)
     await page.getByRole('link', { name: /Not a member of Hylo/ }).click()
     await expect(page).toHaveURL(/\/signup/, uiTimeout)
@@ -181,13 +181,15 @@ test.describe('Sign up with a return path', () => {
     }
   })
 
-  test('an invitation join link still lands on the group about page', async ({ page }, testInfo) => {
+  test('signing up from an invitation join link skips the wizard and lands on the group about page', async ({ page }, testInfo) => {
     const fixture = JOIN_LINK_FIXTURES[0]
     await page.goto(`/groups/${fixture.slug}/join/${fixture.accessCode}`)
     await waitPastRootSessionLoading(page)
+    await expect(page).toHaveURL(new RegExp(`/groups/${fixture.slug}/about`), uiTimeout)
+    await page.getByRole('link', { name: /^Sign up to join/ }).click()
     await expect(page).toHaveURL(/\/signup/, uiTimeout)
     await signUpFromSignupPage(page, newEmail(testInfo, 'invite'))
-    await finishWelcomeWizard(page)
-    await expect(page).toHaveURL(new RegExp(`/groups/${fixture.slug}/about`), uiTimeout)
+    await expect(page.locator('.JoinSection-JoinButton')).toBeVisible(uiTimeout)
+    await expect(page).toHaveURL(new RegExp(`/groups/${fixture.slug}/about\\?accessCode=`), uiTimeout)
   })
 })
