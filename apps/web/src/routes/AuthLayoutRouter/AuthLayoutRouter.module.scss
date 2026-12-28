@@ -393,6 +393,11 @@ $drawer-z-index: 51;
   max-width: 700px;
 }
 
+/* The app prompt sits over the end of this column: leave room to scroll past it */
+:global(.AppInstallPrompt) ~ .detail {
+  padding-bottom: 240px;
+}
+
 :global(.react-joyride__beacon, .react-joyride__beacon:focus, .react-joyride__beacon:active) {
   outline: none;
   border: none;
@@ -489,10 +494,6 @@ $drawer-z-index: 51;
 
   .center.full-width {
     padding: 0 0 0 0;
-  }
-
-  .detail {
-    z-index: 110;
   }
 
   .left {
