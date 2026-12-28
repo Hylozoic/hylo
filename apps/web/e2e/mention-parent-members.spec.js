@@ -134,7 +134,7 @@ test('mentioning a parent-group member in an Open chat space notifies them witho
     await expect(notifications.nth(0)).toContainText('Bring a spade')
     await expect(notifications.nth(1)).toContainText('mentioned you')
     await expect(notifications.nth(1)).toContainText('Can you help with the garden')
-    if (SCREENSHOT_DIR) await memberPage.screenshot({ path: `${SCREENSHOT_DIR}/issue-1852-${project}-notification.png` })
+    if (SCREENSHOT_DIR) await memberPage.screenshot({ animations: 'disabled', path: `${SCREENSHOT_DIR}/issue-1852-${project}-notification.png` })
 
     await notifications.nth(0).click()
     await expect(memberPage).toHaveURL(new RegExp(`${spacePath}/chat/post/${post.id}`), uiTimeout)
@@ -144,12 +144,13 @@ test('mentioning a parent-group member in an Open chat space notifies them witho
     await notifications.nth(1).click()
     await expect(memberPage).toHaveURL(new RegExp(`${spacePath}/chat\\?postId=${post.id}`), uiTimeout)
     await expect(joinButton).toBeVisible(uiTimeout)
-    if (SCREENSHOT_DIR) await memberPage.screenshot({ path: `${SCREENSHOT_DIR}/issue-1852-${project}-join.png` })
+    await expect(memberPage.locator('#notifications-scroll-list')).toBeHidden(uiTimeout)
+    if (SCREENSHOT_DIR) await memberPage.screenshot({ animations: 'disabled', path: `${SCREENSHOT_DIR}/issue-1852-${project}-join.png` })
 
     await joinButton.click()
     await expect(memberPage.locator('#center-column').getByText('Can you help with the garden')).toBeInViewport(uiTimeout)
     await expect(memberPage).toHaveURL(new RegExp(`${spacePath}/chat`))
-    if (SCREENSHOT_DIR) await memberPage.screenshot({ path: `${SCREENSHOT_DIR}/issue-1852-${project}-joined.png` })
+    if (SCREENSHOT_DIR) await memberPage.screenshot({ animations: 'disabled', path: `${SCREENSHOT_DIR}/issue-1852-${project}-joined.png` })
     expect(await spaceMemberNames(page, open.id)).toContain(MEMBER)
 
     // Now a member, so no longer labelled
