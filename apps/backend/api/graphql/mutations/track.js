@@ -27,6 +27,8 @@ export async function createTrack (userId, data) {
       const group = await Group.find(spaceId, { transacting })
       if (group && group.get('type') === 'space' && !group.get('track_id')) {
         await group.save({ track_id: track.id }, { patch: true, transacting })
+        await group.countParticipants({ transacting })
+        await track.refresh({ transacting })
       }
     }
 

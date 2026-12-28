@@ -365,10 +365,11 @@ module.exports = bookshelf.Model.extend(Object.assign({
    * @param {Group|Number} groupOrId - Group instance or group ID
    * @param {Object} [options] - Options
    * @param {Number} [options.role] - Role to assign (defaults to DEFAULT)
+   * @param {Boolean} [options.notifyStewards] - false joins a track space without notifying its stewards
    * @param {Object} [options.transacting] - Database transaction
    * @returns {Promise<GroupMembership>} The membership record
    */
-  async ensureMembership (userOrId, groupOrId, { assignAdministrator = false, transacting } = {}) {
+  async ensureMembership (userOrId, groupOrId, { assignAdministrator = false, notifyStewards, transacting } = {}) {
     const userId = userOrId instanceof User ? userOrId.id : userOrId
     const groupId = groupOrId instanceof Group ? groupOrId.id : groupOrId
 
@@ -384,7 +385,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
     if (existingMembership) {
       if (!existingMembership.get('active')) {
         const group = groupOrId instanceof Group ? groupOrId : await Group.find(groupId, { transacting })
-        const memberships = await group.addMembers([userId], {}, { transacting })
+        const memberships = await group.addMembers([userId], { notifyStewards }, { transacting })
         if (assignAdministrator) {
           await GroupMembership.assignAdministratorRole(userId, groupId, { transacting })
         }
@@ -409,6 +410,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
     return user.joinGroup(group, {
       assignAdministrator,
       fromInvitation: true, // This will ensure join questions are still shown
+      notifyStewards,
       transacting
     })
   },
