@@ -12,6 +12,7 @@ const screenshotDir = path.resolve(import.meta.dirname, 'screenshots')
 const GROUP = 'e2e-public-group'
 const PAGE = `/groups/${GROUP}/payment/success?session_id=cs_test_e2e1895&offering_id=1`
 const REDIRECT_MS = 5000
+const TEST_TIMEOUT_MS = 180000
 const uiTimeout = { timeout: 60000 }
 
 const granted = { data: { fulfillStripeCheckoutSession: { success: true, message: 'Access granted' } } }
@@ -20,7 +21,7 @@ const refused = (message, code) => ({
   errors: [{ message, path: ['fulfillStripeCheckoutSession'], extensions: { code } }]
 })
 
-test.setTimeout(180000)
+test.setTimeout(TEST_TIMEOUT_MS)
 
 /**
  * Opens the page and pauses its clock before the first fulfilment call is answered, so the
@@ -45,7 +46,11 @@ async function openPaymentPage (page, ...responses) {
   await page.goto(PAGE)
   await waitPastRootSessionLoading(page, { waitForLoaderVisibleTimeoutMs: 0 })
   await expect(page.getByRole('heading', { name: 'Checking your purchase' })).toBeVisible(uiTimeout)
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  // pauseAt throws if the page's clock has already passed the target. A slow machine can take
+  // seconds to get here, so aim further ahead than the test is allowed to run. The jump can't
+  // fire the redirect: its timer only starts once the call is answered.
+  await page.clock.pauseAt(await page.evaluate(ms => Date.now() + ms, TEST_TIMEOUT_MS * 2))
+  await expect(page.getByRole('heading', { name: 'Checking your purchase' })).toBeVisible(uiTimeout)
   release()
   return calls
 }
@@ -84,7 +89,9 @@ test('a granted purchase says so and goes to the group', async ({ page }) => {
   await expect(page.getByText('Your access to this group has been granted.')).toBeVisible(uiTimeout)
   await screenshot(page, 'granted')
 
-  await page.clock.runFor(REDIRECT_MS + 1000)
+  await page.clock.runFor(REDIRECT_MS - 1000)
+  await expect(page).toHaveURL(/\/payment\/success/)
+  await page.clock.runFor(2000)
   await expect(page).not.toHaveURL(/\/payment\/success/, uiTimeout)
 })
 
