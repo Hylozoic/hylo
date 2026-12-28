@@ -32,7 +32,7 @@ async function open (page, path) {
 test('a removed and blocked member cannot rejoin until a steward unblocks them', async ({ page, browser }) => {
   const project = test.info().project.name
   const shot = (target, name) => SCREENSHOT_DIR &&
-    target.screenshot({ path: `${SCREENSHOT_DIR}/issue-1890-${name}-${project}.png` })
+    target.screenshot({ animations: 'disabled', path: `${SCREENSHOT_DIR}/issue-1890-${name}-${project}.png` })
   const name = `E2E Block ${project}`
   const slug = `e2e-block-${project}-${Date.now()}`
 
@@ -84,7 +84,7 @@ test('a removed and blocked member cannot rejoin until a steward unblocks them',
     })
 
     await test.step('an invite link is refused', async () => {
-      await gql(page, 'mutation ($id: ID, $changes: GroupInput) { updateGroup(id: $id, changes: $changes) { id } }',
+      await gql(page, 'mutation ($id: ID, $changes: GroupInput) { updateGroupSettings(id: $id, changes: $changes) { id } }',
         { id: group.id, changes: { accessibility: 1 } })
       const accessCode = `b${Date.now()}`.slice(-10)
       await gql(page,

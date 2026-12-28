@@ -84,6 +84,7 @@ describe('removing a member', () => {
     await open()
     expect(screen.getByRole('checkbox', { name: /Also block from rejoining/ })).not.toBeChecked()
     fireEvent.click(screen.getByRole('checkbox'))
+    expect(window.location.pathname).toBe('/') // a click in the dialog must not open the profile
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     expect(removeMember).toHaveBeenLastCalledWith('1', true)
 
