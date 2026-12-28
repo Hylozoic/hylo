@@ -171,8 +171,9 @@ test.describe('on an Android phone', () => {
     await context.clearCookies({ name: 'hylo_cookie_consent' })
     await page.route('**/noo/graphql', async route => {
       const response = await route.fetch()
-      const body = (await response.text()).replace(/"cookieConsentPreferences":(\{[^}]*\}|null)/g, '"cookieConsentPreferences":null')
-      await route.fulfill({ response, body })
+      const json = await response.json()
+      if (json.data?.me?.cookieConsentPreferences) json.data.me.cookieConsentPreferences = null
+      await route.fulfill({ response, json })
     })
     await open(page, '/all/all')
     await expect(page.getByTestId('cookie-consent-reject')).toBeVisible(uiTimeout)

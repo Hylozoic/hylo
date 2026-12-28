@@ -74,7 +74,7 @@ export default function AppInstallPrompt ({ pageUrl = window.location.href }) {
     setDismissed(true)
   }
   const openUrl = androidIntentUrl(pageUrl)
-  const linkClass = 'inline-flex items-center min-h-10 px-4 py-1 rounded-md border-2 text-sm font-bold text-foreground'
+  const linkClass = 'inline-flex items-center min-h-10 px-3 py-1 rounded-md border-2 text-sm font-bold text-foreground'
 
   return (
     <div className='AppInstallPrompt relative z-[65] shrink-0 p-2' data-testid='app-install-prompt'>
@@ -82,7 +82,7 @@ export default function AppInstallPrompt ({ pageUrl = window.location.href }) {
         aria-labelledby='app-install-prompt-title'
         className='relative mx-auto max-w-md rounded-xl border-2 border-foreground/10 bg-card shadow-lg p-3 flex items-start gap-3'
       >
-        <img src='/hylo-merkaba.png' alt='' className='w-10 h-10 rounded-lg shrink-0' />
+        <img src='/hylo-merkaba.png' alt='' className='w-10 h-10 m-0 rounded-lg shrink-0' />
         <div className='flex-1 min-w-0'>
           <h2 id='app-install-prompt-title' className='m-0 pr-8 text-base font-bold text-foreground'>{t('Get the Hylo app')}</h2>
           <p className='mt-0.5 mb-2 pr-8 text-sm text-foreground/70'>{t('See your groups and get notifications on your phone.')}</p>
