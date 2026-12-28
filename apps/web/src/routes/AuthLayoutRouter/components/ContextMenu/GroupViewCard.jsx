@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useId, useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -23,9 +23,11 @@ import getMyMemberships from 'store/selectors/getMyMemberships'
 import { collectionsWithoutSpace } from 'util/spaceCollection'
 import { viewShowsUnreadDot, viewUnreadBadgeCount, spaceRowBadgeCount } from 'util/viewUnreadBadges'
 import { bgImageStyle, cn } from 'util/index'
+import { EMPTY_MENU_ITEM_CLASS } from 'util/myHomeMenu'
 
 import CardIconField from './CardIconField'
 import GroupViewIcon from './GroupViewIcon'
+import MaybeEmptyItem from './MaybeEmptyItem'
 import { externalLinkHref, menuViewUrl } from './groupViewMenuUrl'
 import {
   viewCardColor,
@@ -351,6 +353,7 @@ function GroupViewCard ({
   const { effectiveColorScheme } = useAppearance()
   const isDark = effectiveColorScheme === 'dark'
   const [hover, setHover] = useState(false)
+  const emptyDescriptionId = useId()
   const presented = useMemo(() => GroupViewPresenter(view), [view])
   const title = displayNameForView(presented, t, { spaceGroup })
   const externalHref = externalLinkHref(presented)
@@ -514,7 +517,11 @@ function GroupViewCard ({
   }
 
   return (
-    <div
+    <MaybeEmptyItem
+      as='div'
+      isEmpty={Boolean(view.isEmpty)}
+      descriptionId={emptyDescriptionId}
+      aria-describedby={view.isEmpty ? emptyDescriptionId : undefined}
       // SortableViewsGrid owns the edit chrome and drag listeners. cursor is
       // inherited, but CARD_CLASS sets cursor-pointer here, so it has to be
       // handed back for the wrapper's grab/grabbing states to show over the card.
@@ -524,7 +531,8 @@ function GroupViewCard ({
         isEditing && 'cursor-[inherit]',
         // The wrapper owns the footprint; fill it rather than sizing against a
         // parent that is sizing itself to this card.
-        isEditing && CARD_FILL_CLASS
+        isEditing && CARD_FILL_CLASS,
+        view.isEmpty && EMPTY_MENU_ITEM_CLASS
       )}
       style={{
         background: onPhoto ? cardNeutralBg(effectiveColorScheme) : cardGradient(col, effectiveColorScheme),
@@ -589,7 +597,7 @@ function GroupViewCard ({
         />
       )}
       {cardBody}
-    </div>
+    </MaybeEmptyItem>
   )
 }
 

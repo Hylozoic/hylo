@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On phones, a dot on the navigation button shows when you have new activity.
 
 ### Changed
+- In My Home, Tracks, Funding Rounds, My Transactions and Saved Searches are faint while you have nothing in them. You can still open them.
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. Both limits are double what they were in the editor.
 - In list view on phones and in narrow columns, the post title gets its own space, with the creator, post type and comment count below it. The post type is now translated.
 - If a reaction can't be saved, a message says so and only that reaction is removed.

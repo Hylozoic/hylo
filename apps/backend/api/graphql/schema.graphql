@@ -1972,8 +1972,16 @@ type Me {
  # DEPRECATED: Whether the logged in user is using the Hylo app on any mobile devices
   hasDevice: Boolean  # False for new users who have not completed the registration process
   hasRegistered: Boolean
+  # Whether the logged in user is an active member of an active space with a funding round
+  hasFundingRounds: Boolean
+  # Whether the logged in user has any active saved searches
+  hasSavedSearches: Boolean
   # NOT CURRENTLY USED
   hasStripeAccount: Boolean
+  # Whether the logged in user is an active member of an active space with a track
+  hasTracks: Boolean
+  # Whether myTransactions lists anything for the logged in user
+  hasTransactions: Boolean
   # IGNORE
   intercomHash: String
   # IGNORE

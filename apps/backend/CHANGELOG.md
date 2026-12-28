@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Password reset, verification, purchase, renewal and refund emails are no longer marked as bulk mail, so they are less likely to land in spam or Promotions.
 - RSVP, export and comment digest emails use the reader's language.
 - "Introduce yourself" in the join-approved email opens the post composer.
+- `Me` has four new fields for the My Home menu: `hasTracks`, `hasFundingRounds`, `hasTransactions` and `hasSavedSearches`.
 
 ### Fixed
 - Reactions with flags and a few other emoji are saved instead of failing, and some emoji no longer get the wrong label

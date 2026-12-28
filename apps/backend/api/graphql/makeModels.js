@@ -4,6 +4,7 @@ import { camelCase, isNil, mapKeys, startCase } from 'lodash/fp'
 import pluralize from 'pluralize'
 import { TextHelpers } from '@hylo/shared'
 import { messageThreadSearchFilter } from './messageThreadSearch'
+import meHasAnyGetters from './meHasAny'
 import searchQuerySet from './searchQuerySet'
 import { getPendingEmail } from './mutations/emailChange'
 import {
@@ -421,6 +422,7 @@ export default function makeModels (userId, isAdmin) {
         { cookieConsent: { alias: 'cookieConsentPreferences' } }
       ],
       getters: {
+        ...meHasAnyGetters(userId),
         blockedUsers: u => u.blockedUsers().fetch(),
         hasStripeAccount: u => u.hasStripeAccount(),
         isAdmin: u => isAdmin || false,

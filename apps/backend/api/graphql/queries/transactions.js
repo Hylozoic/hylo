@@ -168,6 +168,15 @@ async function enrichWithStripeData (item) {
 }
 
 /**
+ * Limits a content_access query to what this person bought (stripe_purchase, not admin_grant).
+ * Shared by My Transactions and Me.hasTransactions, so the two always agree.
+ */
+export function wherePurchasedBy (q, userId) {
+  q.where('content_access.user_id', userId)
+  q.where('content_access.access_type', 'stripe_purchase')
+}
+
+/**
  * Fetch all transactions/purchases for the current user
  *
  * Queries content_access records where the user made a Stripe purchase.
@@ -189,10 +198,9 @@ export async function myTransactions (userId, { first = 20, offset = 0, status, 
   }
 
   try {
-    // Build the query for user's purchases (only stripe_purchase, not admin_grant)
+    // Build the query for user's purchases
     const query = ContentAccess.query(q => {
-      q.where('content_access.user_id', userId)
-      q.where('content_access.access_type', 'stripe_purchase')
+      wherePurchasedBy(q, userId)
 
       // Filter by status if provided
       if (status) {
@@ -217,8 +225,7 @@ export async function myTransactions (userId, { first = 20, offset = 0, status, 
 
     // Get total count for pagination
     const countQuery = ContentAccess.query(q => {
-      q.where('content_access.user_id', userId)
-      q.where('content_access.access_type', 'stripe_purchase')
+      wherePurchasedBy(q, userId)
       if (status) {
         q.where('content_access.status', status)
       }
