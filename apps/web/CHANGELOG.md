@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [7.2.1] - 2026-12-28 - Tasks
+
 ### Added
 - Underline button in the editor toolbar. Ctrl/Cmd-U also works.
 - On phones, a dot on the navigation button shows when you have new activity.
@@ -17,10 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Analytics and support cookies are off until you turn them on. The cookie banner explains each one separately, and its two buttons now look the same. Choices you already saved are kept.
 - Unread badges refresh when you come back to a tab or the connection returns.
 - Better keyboard and screen reader support: the global navigation works from the keyboard, post titles are links, the page declares its language, and animations respect the Reduce motion setting.
+- Line breaks and paragraphs show in the Description and Purpose on group and space About pages
 
 ### Fixed
 - Reactions with flags and a few other emoji no longer disappear right after you add them
-- Line breaks and paragraphs show in the Description and Purpose on group and space About pages
 - Custom views with a topic filter no longer show posts without that topic, and saving a view's settings no longer clears its topics
 - New posts with a matching topic show up in custom views without a refresh
 - An open message thread no longer marks itself read every few seconds, which could also clear the unread count for other threads
