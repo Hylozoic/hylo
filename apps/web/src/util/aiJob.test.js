@@ -127,6 +127,20 @@ describe('waitForAiJob, falling back to asking', () => {
     expect(error.code).toBe('AI_JOB_FAILED')
   })
 
+  it('says the server\'s own failures in the person\'s language, by their code', async () => {
+    const translate = text => `translated: ${text}`
+    for (const [errorCode, text] of [
+      ['AI_JOB_NOT_STARTED', 'This could not be started. Please try again.'],
+      ['AI_JOB_STOPPED', 'This took too long and was stopped. Please try again.'],
+      ['AI_JOB_UNEXPECTED', 'Something went wrong. Please try again.']
+    ]) {
+      const dispatch = fakeDispatch([{ id: 'j1', status: 'failed', error: 'English from the server', errorCode }])
+      const error = await waitForAiJob(dispatch, { id: 'j1', status: 'pending' }, { ...options(), t: translate }).catch(err => err)
+      expect(error.message).toBe(`translated: ${text}`)
+      expect(error.code).toBe(errorCode)
+    }
+  })
+
   it('keeps asking through a dropped connection', async () => {
     const dispatch = fakeDispatch([new Error('Network error'), { id: 'j1', status: 'done', result: 7 }])
     await expect(waitForAiJob(dispatch, { id: 'j1', status: 'pending' }, options())).resolves.toBe(7)

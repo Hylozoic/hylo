@@ -101,6 +101,15 @@ describe('useAiJob', () => {
     expect(screen.queryByTestId('ai-job-slow-notice')).not.toBeInTheDocument()
   })
 
+  it('says a job that could not be started by its code, not the server\'s English', async () => {
+    mockGraphqlServer.use(
+      graphql.mutation('StartThing', () => HttpResponse.json({ errors: [{ message: 'English from the server', extensions: { code: 'AI_JOB_NOT_STARTED' } }] }))
+    )
+    render(<Probe options={{ pollMs: 5 }} />)
+    fireEvent.click(screen.getByText('Go'))
+    await waitFor(() => expect(screen.getByTestId('outcome')).toHaveTextContent('error: This could not be started. Please try again.'))
+  })
+
   it('passes on a refusal from the mutation itself', async () => {
     mockGraphqlServer.use(
       graphql.mutation('StartThing', () => HttpResponse.json({ errors: [{ message: 'This group has used all of its AI tokens for this month.' }] }))

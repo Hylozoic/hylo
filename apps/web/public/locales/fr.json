@@ -2111,6 +2111,8 @@
   "This is still needed": "Ceci est toujours nécessaire",
   "This is taking longer than expected. The answer will appear here when it is ready.": "Cela prend plus de temps que prévu. La réponse apparaîtra ici dès qu'elle sera prête.",
   "This is taking too long. Please try again later.": "Cela prend trop de temps. Veuillez réessayer plus tard.",
+  "This could not be started. Please try again.": "Le lancement a échoué. Veuillez réessayer.",
+  "This took too long and was stopped. Please try again.": "Cela a pris trop de temps et a été arrêté. Veuillez réessayer.",
   "This is the home view, so it always appears in the menu. Set another view as home to hide it.": "Il s'agit de la vue d'accueil, elle apparaît donc toujours dans le menu. \nDéfinissez une autre vue comme maison pour la masquer.",
   "This is the one group": "C'est le groupe",
   "This is where we show you which group or other view you are looking at. Click here to return to the home page.": "C'est ici que nous vous indiquons dans quel groupe ou quelle autre vue vous vous trouvez. Cliquez ici pour retourner à la page d'accueil.",

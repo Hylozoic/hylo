@@ -31,6 +31,10 @@ import { pushToSockets, userRoom } from '../api/services/Websockets'
  * The result must be plain JSON. An error's message is what the person is
  * shown, so handlers throw errors written for them.
  *
+ * The messages in this file are English fallbacks. Each comes with a code of
+ * its own (AI_JOB_NOT_STARTED, AI_JOB_STOPPED, AI_JOB_UNEXPECTED), which the
+ * web shows in the person's language (util/aiJob.js there).
+ *
  * Job state is kept in Redis for AI_JOB_TTL_SECONDS, and only the person who
  * started a job can read it.
  */
@@ -41,8 +45,12 @@ export const AI_JOB_STALE_MS = 10 * 60 * 1000
 export const AI_JOB_STATUSES = ['pending', 'running', 'done', 'failed']
 export const AI_JOB_FAILED = 'AI_JOB_FAILED'
 export const AI_JOB_STOPPED = 'AI_JOB_STOPPED'
+export const AI_JOB_NOT_STARTED = 'AI_JOB_NOT_STARTED'
+// Failed without a message of its own to show
+export const AI_JOB_UNEXPECTED = 'AI_JOB_UNEXPECTED'
 
 const GENERIC_ERROR = 'Something went wrong. Please try again.'
+const NOT_STARTED_ERROR = 'This could not be started. Please try again.'
 const STOPPED_ERROR = 'This took too long and was stopped. Please try again.'
 const MAX_ERROR_LENGTH = 500
 const HANDLERS_DIR = path.join(__dirname, 'aiJobHandlers')
@@ -99,7 +107,8 @@ export function readableAiJobError (err) {
 
 const errorCode = err => {
   const code = err?.extensions?.code || err?.code
-  return typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : AI_JOB_FAILED
+  if (typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code)) return code
+  return readableAiJobError(err) === GENERIC_ERROR ? AI_JOB_UNEXPECTED : AI_JOB_FAILED
 }
 
 /**
@@ -146,8 +155,8 @@ export async function startAiJob ({ kind, userId, groupId = null, input = {} }, 
     await enqueue({ jobId: state.id, kind, userId: state.userId, groupId: state.groupId, input })
   } catch (err) {
     sails.log.error(`startAiJob could not queue ${kind} job ${state.id}: ${err.message}`)
-    await writeState(redis, { ...state, status: 'failed', error: 'This could not be started. Please try again.', errorCode: AI_JOB_FAILED })
-    throw new GraphQLError('This could not be started. Please try again.')
+    await writeState(redis, { ...state, status: 'failed', error: NOT_STARTED_ERROR, errorCode: AI_JOB_NOT_STARTED })
+    throw new GraphQLError(NOT_STARTED_ERROR, { extensions: { code: AI_JOB_NOT_STARTED } })
   }
   return presentAiJob(state)
 }

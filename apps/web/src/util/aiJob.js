@@ -35,6 +35,21 @@ function jobError (message, code) {
   return error
 }
 
+/**
+ * The error to show for a failure the server reported, with its code. The
+ * server's own messages for jobs (lib/aiJobs.js there) are English, so the ones
+ * with a code of their own are said here in the person's language; any other
+ * message is shown as it came.
+ */
+export function aiJobServerError (message, code, t) {
+  switch (code) {
+    case 'AI_JOB_NOT_STARTED': return jobError(t('This could not be started. Please try again.'), code)
+    case 'AI_JOB_STOPPED': return jobError(t('This took too long and was stopped. Please try again.'), code)
+    case 'AI_JOB_UNEXPECTED': return jobError(t('Something went wrong. Please try again.'), code)
+    default: return jobError(message || t('Something went wrong. Please try again.'), code)
+  }
+}
+
 const cancelledError = () => Object.assign(new Error('cancelled'), { aiJobCancelled: true })
 
 /**
@@ -88,7 +103,7 @@ export async function waitForAiJob (dispatch, job, {
       // A push wins over an answer to a question asked before it
       if (pushed) current = pushed
       if (current?.status === 'done') return current.result
-      if (current?.status === 'failed') throw jobError(current.error || t('Something went wrong. Please try again.'), current.errorCode)
+      if (current?.status === 'failed') throw aiJobServerError(current.error, current.errorCode, t)
       if (!current) throw jobError(t('This request expired before it finished. Please try again.'), 'AI_JOB_EXPIRED')
 
       const elapsed = Date.now() - started

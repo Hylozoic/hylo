@@ -13,4 +13,6 @@ export default async function (input, { jobId, userId, groupId }) {
 }
 ```
 
-Throw an error written for the person who asked: its message is what they are shown.
+Throw an error written for the person who asked: its message is what they are shown. To have it
+shown in their language, throw a `GraphQLError` with an `extensions.code` of its own and add that
+code to `aiJobServerError` in the web's `util/aiJob.js`, with the text in every locale file.

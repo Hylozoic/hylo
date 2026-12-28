@@ -863,8 +863,8 @@ type AiJob {
   id: ID
   # Set when status is failed: why, written for the person who asked
   error: String
-  # Set when status is failed: AI_JOB_FAILED, AI_JOB_STOPPED (it took too long), or the
-  # code of the error that stopped it, such as USAGE_LIMIT_REACHED
+  # Set when status is failed: AI_JOB_STOPPED (it took too long), AI_JOB_UNEXPECTED (no reason to
+  # give), the code of the error that stopped it, such as USAGE_LIMIT_REACHED, or AI_JOB_FAILED
   errorCode: String
   # Which feature it is for, e.g. groupThemeImport
   kind: String

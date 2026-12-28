@@ -6,8 +6,10 @@ import RedisClient from '../api/services/RedisClient'
 import { recordAiUsage } from './metering'
 import {
   AI_JOB_FAILED,
+  AI_JOB_NOT_STARTED,
   AI_JOB_STALE_MS,
   AI_JOB_STOPPED,
+  AI_JOB_UNEXPECTED,
   aiJobHandler,
   getAiJob,
   presentAiJob,
@@ -85,6 +87,13 @@ describe('aiJobs', () => {
       error: 'The page could not be reached. Check the address and try again.',
       errorCode: AI_JOB_FAILED
     })
+  })
+
+  it('has a code of its own for a failure with no message to show', async () => {
+    handlers.testJob = async () => { throw new Error('') }
+    const job = await start()
+    await runQueued()
+    expect(await getAiJob({ userId: user.id, id: job.id })).to.deep.include({ status: 'failed', errorCode: AI_JOB_UNEXPECTED })
   })
 
   it('keeps the code of a GraphQL error, so the web can tell what happened', async () => {
@@ -168,9 +177,10 @@ describe('aiJobs', () => {
   it('marks the job failed and says so when it cannot be queued', async () => {
     let jobId
     const failingEnqueue = async data => { jobId = data.jobId; throw new Error('Redis is down') }
-    await expect(startAiJob({ kind: 'testJob', userId: user.id, groupId: group.id }, { enqueue: failingEnqueue, handlers }))
-      .to.be.rejectedWith(/could not be started/)
-    expect(await getAiJob({ userId: user.id, id: jobId })).to.deep.include({ status: 'failed' })
+    const error = await startAiJob({ kind: 'testJob', userId: user.id, groupId: group.id }, { enqueue: failingEnqueue, handlers }).catch(err => err)
+    expect(error.message).to.match(/could not be started/)
+    expect(error.extensions.code).to.equal(AI_JOB_NOT_STARTED)
+    expect(await getAiJob({ userId: user.id, id: jobId })).to.deep.include({ status: 'failed', errorCode: AI_JOB_NOT_STARTED })
   })
 
   it('refuses a kind of job it has no handler for', async () => {
