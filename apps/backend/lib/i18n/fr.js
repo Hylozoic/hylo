@@ -128,6 +128,8 @@ exports.fr = {
     }
     return `${reminderMessages[reminderType] || 'Échéance proche'}`
   },
+  findGroupEmailSubject: () => 'Trouvez un groupe à rejoindre sur Hylo',
+  introduceYourselfEmailSubject: (groupName) => `Présentez-vous dans ${groupName}`,
   publicListingApprovedSubject: (name) => `Votre groupe ${name} a été ajouté aux communs`,
   publicListingDeniedSubject: (name) => `Mise à jour de votre demande d’ajout de ${name} aux communs`,
   publicListingApprovedBody: (name) => `Bonne nouvelle ! ${name} a été ajouté aux communs. Votre groupe apparaît désormais dans l’explorateur de groupes public et sur la carte publique, et les membres peuvent partager des publications dans le fil public.`,

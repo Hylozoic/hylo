@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Paid checkouts that expire without payment are recorded, without any customer details
 - `removeMember` takes `block`, which stops the person from joining the group or its spaces again by any route. `Group.blockedMembers` and `unblockMember` need the Remove Members responsibility.
 - Blocking someone cancels their paid subscriptions to the group at Stripe, without a refund. If Stripe keeps failing, the group's Administrators get a message.
+- Two emails in a new person's first week: "Find a group to join on Hylo" on day 2 and "Introduce yourself" on day 3. Neither is sent until its SendWithUs template exists and its id is set.
 
 ### Changed
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. The API now enforces the tagline limit, and both limits are shared with the web app through `@hylo/shared`.

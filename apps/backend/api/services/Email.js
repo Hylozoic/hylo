@@ -123,6 +123,15 @@ const emailWithOptionsSender = baseOptions => curry((templateId, opts) => {
 const sendEmailWithOptions = emailWithOptionsSender(bulkOptions)
 const sendTransactionalEmailWithOptions = emailWithOptionsSender(transactionalOptions)
 
+// First-week emails (api/models/user/firstWeekEmails.js). Not created in SendWithUs yet: while an id is null
+// that email is not sent and nobody is marked as having had it. To switch one on, create the template from the
+// folder in scripts/i18n/i18n-templates/ (see docs/SENDWITHUS_I18N_WORKFLOW.md) and put its id here.
+// Data for both: subject, first_name, email_settings_url
+const FIND_GROUP_TEMPLATE = null // Lifecycle_Find_A_Group_i18n. Also: explore_url
+const INTRODUCE_YOURSELF_TEMPLATE = null // Lifecycle_Introduce_Yourself_i18n. Also: group_name, introduce_url
+const sendIfTemplateExists = templateId => opts =>
+  templateId ? sendEmailWithOptions(templateId, opts) : Promise.resolve(false)
+
 module.exports = {
   sendSimpleEmail,
 
@@ -191,6 +200,10 @@ module.exports = {
   sendTrackCompletedEmail: sendEmailWithOptions('tem_G69qyjJ6xVHxMJMqcwp98dfF'),
   sendTrackEnrollmentEmail: sendEmailWithOptions('tem_tFrcKvJvTRVYMbDYSrTHwVfV'),
   sendWelcomeEmail: sendEmailWithOptions('tem_jkdjbcSVK9cmGvwXbtX9PQbJ'),
+  // Callers check this before marking anyone as emailed
+  firstWeekTemplatesReady: () => ({ findGroup: !!FIND_GROUP_TEMPLATE, introduce: !!INTRODUCE_YOURSELF_TEMPLATE }),
+  sendFindGroupEmail: sendIfTemplateExists(FIND_GROUP_TEMPLATE),
+  sendIntroduceYourselfEmail: sendIfTemplateExists(INTRODUCE_YOURSELF_TEMPLATE),
   sendGroupCreatedEmail: sendEmailWithOptions('tem_7dHq84ct6mJS847pTVJK6b4P'),
   sendFundingRoundNewSubmissionEmail: sendEmailWithOptions('tem_dMt4Dwm493JvYdXGWBpTxxR7'),
   sendFundingRoundPhaseTransitionEmail: sendEmailWithOptions('tem_RpRYTwYhTpRmy3Y6tcrCGMwB'),

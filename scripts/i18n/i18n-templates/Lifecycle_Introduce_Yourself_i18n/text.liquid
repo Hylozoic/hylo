@@ -1,0 +1,10 @@
+{% set user_name = first_name %}{% trans %}Hi {{user_name}},{% endtrans %}
+
+{% set group_name_var = group_name %}{% trans %}Welcome to {{group_name_var}}! Say hello so the group can get to know you: what brought you here, and what you'd like to share or learn.{% endtrans %}
+
+{% trans %}Introduce yourself{% endtrans %}: {{introduce_url}}
+
+{% trans %}The Hylo Team{% endtrans %}
+
+{% trans %}You're getting this email because you recently signed up for Hylo.{% endtrans %}
+{% trans %}Click here [ {{email_settings_url}} ] to unsubscribe or change your email settings.{% endtrans %}

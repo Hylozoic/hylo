@@ -130,6 +130,8 @@ exports.es = {
     }
     return `${reminderMessages[reminderType] || 'Fecha límite próxima'}`
   },
+  findGroupEmailSubject: () => 'Encuentra un grupo al que unirte en Hylo',
+  introduceYourselfEmailSubject: (groupName) => `Preséntate en ${groupName}`,
   publicListingApprovedSubject: (name) => `Tu grupo ${name} ha sido añadido a los comunes`,
   publicListingDeniedSubject: (name) => `Novedades sobre tu solicitud para añadir ${name} a los comunes`,
   publicListingApprovedBody: (name) => `¡Buenas noticias! ${name} ha sido añadido a los comunes. Tu grupo ahora aparece en el Explorador de Grupos público y en el mapa público, y los miembros pueden compartir publicaciones en el flujo público.`,

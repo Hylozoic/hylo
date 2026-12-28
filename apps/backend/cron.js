@@ -18,6 +18,7 @@ const { syncLiveRoomUsageSafely } = require('./lib/liveRoomUsage')
 const { refreshLiveRoomRecordingsSafely } = require('./api/graphql/mutations/live_room_recordings')
 const { syncLiveRoomTranscriptsSafely } = require('./api/graphql/mutations/live_room_transcripts')
 const { enforceLiveRoomGuestsSafely } = require('./api/graphql/mutations/live_rooms')
+const { sendFirstWeekEmails } = require('./api/models/user/firstWeekEmails')
 
 const sendAndLogDigests = type =>
   digest2.sendAllDigests(type)
@@ -73,6 +74,15 @@ const daily = now => {
 
   sails.log.debug('Building the sitemap')
   tasks.push(buildSitemap())
+
+  sails.log.debug('Sending first-week emails')
+  tasks.push(sendFirstWeekEmails().then(sent => {
+    sails.log.debug(`Sent ${sent.findGroup} find a group and ${sent.introduce} introduce yourself emails`)
+    return sent
+  }).catch(err => {
+    sails.log.error('First-week emails failed; continuing daily tasks', err)
+    sentry.error(err)
+  }))
 
   sails.log.debug('Cleaning up expired OIDC payloads')
   tasks.push(OIDCAdapter.cleanupExpired().then(count => {
