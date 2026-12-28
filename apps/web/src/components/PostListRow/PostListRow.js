@@ -139,7 +139,7 @@ const PostListRow = (props) => {
           {isFlagged && <Icon name='Flag' className='w-3 h-3 mt-1 cq-wide:mt-0 text-destructive shrink-0' />}
           {pinnedInView && <Pin className='w-3.5 h-3.5 mt-1 cq-wide:mt-0 shrink-0 text-[hsl(45_65%_45%)] dark:text-[hsl(45_65%_62%)]' strokeWidth={2.5} aria-hidden='true' />}
           {post.fulfilledAt && <CircleCheckBig className='w-4 h-4 mt-0.5 cq-wide:mt-0 shrink-0 text-green-500' />}
-          <span className={cn('min-w-0 cq-wide:min-w-24 text-base text-foreground font-bold break-words line-clamp-2 cq-wide:line-clamp-1 cq-wide:break-all', { 'font-bold': unread })} data-testid='post-list-row-title'>
+          <span className={cn('min-w-0 cq-wide:min-w-24 text-base text-foreground font-bold font-display break-words line-clamp-2 cq-wide:line-clamp-1 cq-wide:break-all', { 'font-bold': unread })} data-testid='post-list-row-title'>
             {title}
           </span>
           {commentsLabel && (
