@@ -1,4 +1,4 @@
-import { groupUrl } from '@hylo/navigation'
+import { groupUrl, myHomeLandingUrl } from '@hylo/navigation'
 import { toggleNavMenu } from 'routes/AuthLayoutRouter/AuthLayoutRouter.store'
 import { isDrawerNavLayout } from 'util/mobile'
 
@@ -36,7 +36,8 @@ export function historyIndexBackDelta ({ currentIndex, entryIndex, postOverlayOp
 export function profileDirectLoadBackPath ({ context, groupSlug } = {}) {
   if (context === 'groups' && groupSlug) return groupUrl(groupSlug)
   if (context === 'public') return '/public'
-  if (context === 'my') return '/my'
+  // Not `/my`: for someone in no groups that redirects to their own profile, so back would loop
+  if (context === 'my') return myHomeLandingUrl()
   return '/all'
 }
 
