@@ -5,24 +5,16 @@ import { useDispatch } from 'react-redux'
 import { TextHelpers } from '@hylo/shared'
 import RoundImage from 'components/RoundImage'
 import { bodyForNotification, titleForNotification, imageForNotification } from '@hylo/presenters/NotificationPresenter'
+import { escapeTranslationValues } from 'util/escapeTranslationValues'
 import { isMobileDevice } from 'util/mobile'
 import { toggleNavMenu } from 'routes/AuthLayoutRouter/AuthLayoutRouter.store'
-
-const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
-
-/** Escapes a string for safe insertion into HTML; other values pass through. */
-function escapeHTML (value) {
-  return typeof value === 'string' ? value.replace(/[&<>"']/g, char => HTML_ESCAPES[char]) : value
-}
 
 export default function NotificationItem ({ notification, onClick }) {
   const { activity: { unread } } = notification
   const { t } = useTranslation()
   const dispatch = useDispatch()
   // Names and post text are user input, and these strings are rendered as HTML
-  const tEscaped = (key, values) => t(key, values && Object.fromEntries(
-    Object.entries(values).map(([name, value]) => [name, escapeHTML(value)])
-  ))
+  const tEscaped = escapeTranslationValues(t)
 
   const handleClick = (event) => {
     event.stopPropagation()

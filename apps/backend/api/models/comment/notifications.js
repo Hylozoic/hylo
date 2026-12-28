@@ -7,6 +7,7 @@ import { senderNameForGroup } from '../../../lib/email/senderNameViaHylo'
 import RedisClient from '../../services/RedisClient'
 import sentry from '../../../lib/sentry'
 import { getLocaleStrings } from '../../../lib/i18n/locales'
+import { pushIdempotencyKey } from '../notification/pushGrouping'
 const MAX_PUSH_NOTIFICATION_LENGTH = 140
 
 export async function notifyAboutMessage ({ commentId }) {
@@ -32,7 +33,10 @@ export async function notifyAboutMessage ({ commentId }) {
     const lastReadAt = user.pivot.get('last_read_at')
 
     if (!lastReadAt || comment.get('created_at') > new Date(lastReadAt)) {
-      return user.sendPushNotification(alert, path)
+      // The job that runs this is retried as a whole, so a retry must not message anyone twice
+      return user.sendPushNotification(alert, path, {
+        idempotencyKey: pushIdempotencyKey('message', comment.id, user.id, comment.get('created_at').getTime())
+      })
     }
   })
 }
