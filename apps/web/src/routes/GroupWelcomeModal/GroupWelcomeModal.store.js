@@ -61,6 +61,8 @@ export const groupWelcomeQuery = `
           settings {
             joinQuestionsAnsweredAt
             agreementsAcceptedAt
+            setupChecklistDismissedAt
+            setupChecklistInvitedAt
             showJoinForm
           }
         }

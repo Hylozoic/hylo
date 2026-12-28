@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useSelector, useDispatch } from 'react-redux'
 import InviteMembersDialog from 'components/InviteMembersDialog/InviteMembersDialog'
+import SetupChecklist from 'components/SetupChecklist'
 import GroupViewPresenter, {
   displayNameForView,
   getStaticMenuViews,
@@ -943,6 +944,7 @@ export default function ContextMenuGrid ({ group = null, spaceGroup = null, cont
               )
             : (
               <div className='flex flex-col gap-6'>
+                {!isContextMode && !spaceGroup && <SetupChecklist group={group} className='w-full max-w-md mx-auto' />}
                 {!isContextMode && menuGroup?.id && viewsLoading
                   ? <ViewsGridSkeleton />
                   : (

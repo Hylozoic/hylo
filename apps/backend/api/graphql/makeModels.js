@@ -5,6 +5,7 @@ import pluralize from 'pluralize'
 import { TextHelpers } from '@hylo/shared'
 import { messageThreadSearchFilter } from './messageThreadSearch'
 import searchQuerySet from './searchQuerySet'
+import { groupSetupChecklist } from './groupSetupChecklist'
 import { getPendingEmail } from './mutations/emailChange'
 import {
   commentFilter,
@@ -1363,6 +1364,7 @@ export default function makeModels (userId, isAdmin) {
           }
           return GroupRole.getInvitePolicy(g.id)
         },
+        setupChecklist: g => groupSetupChecklist(g, userId),
         myInviteAllowance: async g => {
           if (!userId || !await GroupMembership.hasResponsibility(userId, g, Responsibility.constants.RESP_ADD_MEMBERS)) {
             return null
