@@ -82,6 +82,7 @@ export {
   deleteGroupInviteLink,
   rejectGroupRelationshipInvite,
   removeMember,
+  unblockMember,
   updateGroup,
   updatePeerRelationship
 } from './group'

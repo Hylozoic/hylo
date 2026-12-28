@@ -62,6 +62,7 @@ import { cn, inIframe } from 'util/index'
 import { authPathWithReturnTo } from 'util/returnToPath'
 import { groupUrl, localSpaceSlug, personUrl, removeGroupFromUrl, spaceHomeRoutePath, spaceUrl } from '@hylo/navigation'
 import joinSpace from 'store/actions/joinSpace'
+import { blockedMessage } from 'util/joinErrors'
 import isWebView, { sendMessageToWebView } from 'util/webView'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
 import { INVALID_INVITE_TOAST_ID } from 'routes/JoinGroup/JoinGroup'
@@ -195,13 +196,18 @@ function GroupDetail ({ forCurrentGroup = false }) {
 
   const joinGroupHandler = useCallback(async (groupId, questionAnswers) => {
     // Pass acceptAgreements: true since user can only reach this point after accepting all barriers
-    await dispatch(joinGroup(
-      groupId,
-      questionAnswers.map(q => ({ questionId: q.questionId, answer: q.answer })),
-      accessCode,
-      invitationToken,
-      true // acceptAgreements - user accepted during join flow
-    ))
+    try {
+      await dispatch(joinGroup(
+        groupId,
+        questionAnswers.map(q => ({ questionId: q.questionId, answer: q.answer })),
+        accessCode,
+        invitationToken,
+        true // acceptAgreements - user accepted during join flow
+      ))
+    } catch (error) {
+      toast.error(blockedMessage(error, t) || t('Something went wrong. Please try again.'))
+      return
+    }
     if (isWebView()) {
       sendMessageToWebView(WebViewMessageTypes.JOINED_GROUP, { groupSlug: group.slug })
     } else if (linkedSpaceSlug) {
@@ -212,14 +218,16 @@ function GroupDetail ({ forCurrentGroup = false }) {
     } else {
       navigate(groupUrl(group.slug))
     }
-  }, [dispatch, group, accessCode, invitationToken, linkedSpaceSlug, linkedSpaceId])
+  }, [dispatch, group, accessCode, invitationToken, linkedSpaceSlug, linkedSpaceId, t])
 
   const requestToJoinGroup = useCallback((groupId, questionAnswers) => {
     dispatch(createJoinRequest(
       groupId,
       questionAnswers.map(q => ({ questionId: q.questionId, answer: q.answer }))
-    ))
-  }, [dispatch])
+    )).catch(error => {
+      toast.error(blockedMessage(error, t) || t('Something went wrong. Please try again.'))
+    })
+  }, [dispatch, t])
 
   const updateMySettings = useCallback(changes => {
     if (!group?.id) return
@@ -249,11 +257,11 @@ function GroupDetail ({ forCurrentGroup = false }) {
         navigate(`/groups/${group.slug}${group.homeRoute || '/all'}`)
       }
     } catch (error) {
-      setRejoinError(true)
+      setRejoinError(blockedMessage(error, t) || true)
     } finally {
       setRejoining(false)
     }
-  }, [dispatch, group, hasActiveParentMembership, isSpace, navigate, parentGroup?.slug])
+  }, [dispatch, group, hasActiveParentMembership, isSpace, navigate, parentGroup?.slug, t])
 
   const handleCopyAgreementsLink = useCallback(() => {
     const url = `${window.location.origin}${groupUrl(group.slug, 'about')}#agreements`

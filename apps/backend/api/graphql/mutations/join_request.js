@@ -1,9 +1,11 @@
 import { GraphQLError } from 'graphql'
 import { EVENT_TYPES } from '../../../lib/analytics/trackActivity'
 import { track } from '../../../lib/analytics/track'
+import { blockedFromGroupError } from '../../../lib/groupBlocks'
 
 export async function createJoinRequest (userId, groupId, questionAnswers = []) {
   if (groupId && userId) {
+    if (await GroupMembership.isBlocked(userId, groupId)) throw blockedFromGroupError()
     const pendingRequest = await JoinRequest.where({ user_id: userId, group_id: groupId, status: JoinRequest.STATUS.Pending }).fetch()
     if (pendingRequest) {
       return { request: pendingRequest }

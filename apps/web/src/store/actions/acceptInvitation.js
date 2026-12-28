@@ -52,6 +52,7 @@ export default function acceptInvitation (inviteCodes = {}) {
               }
             }
             error
+            errorCode
           }
         }
       `,

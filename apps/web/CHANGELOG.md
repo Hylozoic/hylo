@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Underline button in the editor toolbar. Ctrl/Cmd-U also works.
 - On phones, a dot on the navigation button shows when you have new activity.
+- When you remove a member from a group, you can also block them from rejoining. Blocked people are listed on the Members page, where you can unblock them.
 
 ### Changed
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. Both limits are double what they were in the editor.

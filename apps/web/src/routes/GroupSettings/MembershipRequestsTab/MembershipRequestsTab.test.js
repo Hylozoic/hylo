@@ -2,7 +2,8 @@ import React from 'react'
 import { graphql, HttpResponse } from 'msw'
 import orm from 'store/models'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
-import { AllTheProviders, render, screen } from 'util/testing/reactTestingLibraryExtended'
+import { toast } from 'sonner'
+import { AllTheProviders, fireEvent, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import MembershipRequestsTab from './MembershipRequestsTab'
 
 const group = { id: '1', name: 'Garden Club', slug: 'garden', joinQuestions: [] }
@@ -51,5 +52,21 @@ describe('MembershipRequestsTab', () => {
     expect(await screen.findByText('Grace Newcomer')).toBeInTheDocument()
     expect(requestedGroupId).toBe(group.id)
     expect(screen.getByText('Lin Walkin')).toBeInTheDocument()
+  })
+
+  it('says why a blocked person can\'t be accepted', async () => {
+    const toastError = jest.spyOn(toast, 'error').mockImplementation(() => {})
+    mockGraphqlServer.use(
+      graphql.operation(({ query }) => HttpResponse.json(query.includes('acceptJoinRequest')
+        ? { data: { acceptJoinRequest: null }, errors: [{ message: 'x', extensions: { code: 'MEMBER_BLOCKED' } }] }
+        : { data: { joinRequests: { total: 1, hasMore: false, items: [joinRequest('5', { id: '2', name: 'Blake Member' }, null)] } } }
+      ))
+    )
+    render(<MembershipRequestsTab group={group} />, null, providers())
+    await screen.findByText('Blake Member')
+    fireEvent.click(screen.getByText('Welcome'))
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('This person is blocked. Remove the block first.'))
+    expect(screen.getByText('Blake Member')).toBeInTheDocument()
+    toastError.mockRestore()
   })
 })

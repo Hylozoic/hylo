@@ -111,6 +111,11 @@ module.exports = bookshelf.Model.extend(Object.assign({
     }
   },
 
+  /** Whether a steward blocked this person from the group. See lib/groupBlocks. */
+  isBlocked () {
+    return this.hasSetting('blocked')
+  },
+
   async updateAndSave (attrs, { transacting } = {}) {
     for (const key in attrs) {
       if (key === 'settings') {
@@ -199,6 +204,59 @@ module.exports = bookshelf.Model.extend(Object.assign({
       .update({ settings: bookshelf.knex.raw('coalesce(settings, \'{}\'::jsonb) || ?::jsonb', [JSON.stringify(settings)]) })
     if (transacting) query.transacting(transacting)
     return query
+  },
+
+  /**
+   * Which of these people are blocked from a group. A block on a group also covers its spaces.
+   * @returns {Promise<string[]>} user ids
+   */
+  async blockedUserIds (userIds, groupOrId, { transacting } = {}) {
+    if (userIds.length === 0) return []
+    const groupId = groupOrId instanceof Group ? groupOrId.id : groupOrId
+    const query = bookshelf.knex('group_memberships')
+      .whereIn('user_id', userIds)
+      .whereRaw("settings -> 'blocked' is not null")
+      .where(function () {
+        this.where('group_id', groupId)
+          .orWhere('group_id', bookshelf.knex('groups').where({ id: groupId, type: 'space' }).select('parent_id'))
+      })
+      .distinct()
+      .pluck('user_id')
+    if (transacting) query.transacting(transacting)
+    return (await query).map(id => String(id))
+  },
+
+  async isBlocked (userId, groupOrId, { transacting } = {}) {
+    return (await this.blockedUserIds([userId], groupOrId, { transacting })).length > 0
+  },
+
+  /**
+   * People blocked from a group, latest first. Callers check who may see this.
+   * @returns {Promise<Array<{ id: string, person: User, blockedAt: string, blockedBy: User|undefined }>>}
+   */
+  async blockedMembers (groupId) {
+    const rows = await bookshelf.knex('group_memberships')
+      .where({ group_id: groupId })
+      .whereRaw("settings -> 'blocked' is not null")
+      .select('id', 'user_id', bookshelf.knex.raw("settings -> 'blocked' as blocked"))
+      .orderByRaw("settings -> 'blocked' ->> 'at' desc")
+    if (rows.length === 0) return []
+
+    const userIds = rows.flatMap(row => [row.user_id, row.blocked.byId]).filter(Boolean)
+    const users = await User.query(q => q.whereIn('id', userIds)).fetchAll()
+    return rows.map(({ id, user_id: userId, blocked }) => ({
+      id,
+      person: users.get(userId),
+      blockedAt: blocked.at,
+      blockedBy: users.get(blocked.byId)
+    })).filter(({ person }) => person)
+  },
+
+  /** Lets a blocked person join again. Doesn't re-add them. */
+  async unblock (userId, groupId) {
+    return bookshelf.knex('group_memberships')
+      .where({ user_id: userId, group_id: groupId })
+      .update({ settings: bookshelf.knex.raw("settings - 'blocked'") })
   },
 
   async hasActiveMembership (userOrId, groupOrId) {

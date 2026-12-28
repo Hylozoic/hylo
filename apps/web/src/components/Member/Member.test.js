@@ -1,5 +1,7 @@
 import React from 'react'
-import { render, screen } from 'util/testing/reactTestingLibraryExtended'
+import orm from 'store/models'
+import { RESP_REMOVE_MEMBERS } from 'store/constants'
+import { AllTheProviders, fireEvent, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import Member from './Member'
 
 const minProps = {
@@ -59,5 +61,41 @@ describe('Member Component', () => {
     )
 
     expect(container.querySelector('.bg-green-500')).toBeInTheDocument()
+  })
+})
+
+describe('removing a member', () => {
+  function openDialog (group, removeMember) {
+    const ormSession = orm.mutableSession(orm.getEmptyState())
+    const steward = { id: '5', groupId: '1', name: 'Host', responsibilities: { items: [{ id: '2', title: RESP_REMOVE_MEMBERS }] } }
+    ormSession.Me.create({ id: '9', name: 'Steward', groupRoles: { items: [steward] } })
+    render(<Member {...minProps} group={group} removeMember={removeMember} />, null, AllTheProviders({ orm: ormSession.state }))
+    const open = async () => {
+      fireEvent.click(screen.getByTestId('dropdown-toggle'))
+      fireEvent.click(await screen.findByText('Remove member from group'))
+      await screen.findByRole('dialog')
+    }
+    return open
+  }
+
+  it('does not block unless the box is ticked, and unticks it each time', async () => {
+    const removeMember = jest.fn()
+    const open = openDialog({ id: '1', slug: 'test-group' }, removeMember)
+    await open()
+    expect(screen.getByRole('checkbox', { name: /Also block from rejoining/ })).not.toBeChecked()
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(removeMember).toHaveBeenLastCalledWith('1', true)
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await open()
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(removeMember).toHaveBeenLastCalledWith('1', false)
+  })
+
+  it('has no block option in a space', async () => {
+    await openDialog({ id: '3', slug: 'space', parentId: '1' }, jest.fn())()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   })
 })

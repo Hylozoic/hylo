@@ -11,6 +11,7 @@
 import { GraphQLError } from 'graphql'
 const StripeService = require('../../services/StripeService')
 const { normalizeLocaleToFull } = require('../../../lib/localeHelpers')
+const { memberBlockedError } = require('../../../lib/groupBlocks')
 
 /* global ContentAccess, GroupMembership, User, Group, Responsibility, StripeProduct, GroupRole, Frontend, StripeAccount, Queue */
 
@@ -309,6 +310,7 @@ module.exports = {
       if (!targetUser) {
         throw new GraphQLError('User not found')
       }
+      if (await GroupMembership.isBlocked(userId, groupId || grantedByGroupId)) throw memberBlockedError()
 
       const access = await grantAccessToSingleUser({
         userId,

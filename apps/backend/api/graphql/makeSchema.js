@@ -157,6 +157,7 @@ import {
   rejectGroupRelationshipInvite,
   register,
   removeMember,
+  unblockMember,
   removePost,
   removePostFromView,
   removeResponsibilityFromRole,
@@ -395,6 +396,7 @@ function invitationMatchesGroupQuery (inviteCheck, slug, id) {
  * former member so its About page can offer to rejoin. It applies only when the user:
  * - has an inactive membership in this group (they were a member and left)
  * - still holds a valid, unexpired group scope for it
+ * - is not blocked from it
  * and the group is active, paywalled and neither draft nor archived.
  *
  * Fields on the returned group that expose content (posts, members, memberships, comments...) still
@@ -409,6 +411,7 @@ async function findGroupWithRetainedPaidAccess (userId, { id, slug }) {
 
   const membership = await GroupMembership.forPair(userId, group, { includeInactive: true }).fetch()
   if (!membership || membership.get('active')) return null
+  if (await GroupMembership.isBlocked(userId, group)) return null
   if (!await UserScope.canAccess(userId, createGroupScope(group.id))) return null
   return group
 }
@@ -998,7 +1001,7 @@ export function makeMutations ({ fetchOne }) {
 
     rejectGroupRelationshipInvite: (root, { groupRelationshipInviteId }, context) => rejectGroupRelationshipInvite(context.currentUserId, groupRelationshipInviteId),
 
-    removeMember: (root, { personId, groupId }, context) => removeMember(context.currentUserId, personId, groupId, context),
+    removeMember: (root, { personId, groupId, block }, context) => removeMember(context.currentUserId, personId, groupId, context, { block }),
 
     removePost: (root, { postId, groupId, slug }, context) => removePost(context.currentUserId, postId, groupId || slug),
 
@@ -1032,6 +1035,7 @@ export function makeMutations ({ fetchOne }) {
 
     unassignTask: (root, args, context) => unassignTask(context.currentUserId, args),
 
+    unblockMember: (root, { groupId, personId }, context) => unblockMember(context.currentUserId, groupId, personId),
     unblockUser: (root, { blockedUserId }, context) => unblockUser(context.currentUserId, blockedUserId),
 
     undoTaskDone: (root, args, context) => undoTaskDone(context.currentUserId, args),

@@ -12,6 +12,7 @@ import { notifyGroupUpdated } from './notifyGroupUpdated'
 import { seedTaskStatuses } from '../../models/task/statuses'
 import { EVENT_TYPES } from '../../../lib/analytics/trackActivity'
 import { track } from '../../../lib/analytics/track'
+import { isBlockedFromGroupError } from '../../../lib/groupBlocks'
 
 // Space mutations — see docs/spaces-and-views-engineering-spec.md section 4.4 / 10
 
@@ -156,6 +157,7 @@ export async function createSpace (userId, { parentGroupId, name, slug, accepted
       await GroupView.appendToMenu(spaceViewAttrs, { transacting: trx })
     }
   }).catch(err => {
+    if (isBlockedFromGroupError(err)) throw err
     throw new GraphQLError(`Creation of space failed: ${err.message}`)
   })
 
@@ -387,7 +389,7 @@ async function copyParentStewardsToChild (parentGroup, child, { transacting } = 
         agreementsAcceptedAt: new Date(),
         joinQuestionsAnsweredAt: new Date()
       }
-    }, { transacting })
+    }, { transacting, skipBlocked: true })
   }
 
   const childRoleByName = {}

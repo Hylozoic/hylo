@@ -11,6 +11,7 @@ import ical from 'ical-generator'
 import { withStandardConference } from './event/mixin'
 import { writeStringToS3 } from '../../lib/uploader/storage'
 import { safeFetch } from '../../lib/safeFetch'
+import { blockedFromGroupError, newBlock } from '../../lib/groupBlocks'
 
 import mixpanel from '../../lib/mixpanel'
 import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
@@ -798,7 +799,9 @@ module.exports = bookshelf.Model.extend(merge({
   // (merge on top of existing settings).
   // analyticsSource (a GroupMembership.JoinSource) and analyticsProperties are
   // written onto the group_joined event for new and reactivated memberships only.
-  async addMembers (usersOrIds, attrs = {}, { transacting } = {}) {
+  // People blocked from this group (or, for a space, from its parent) can't be added: throws
+  // BLOCKED_FROM_GROUP, or leaves them out when a bulk caller passes skipBlocked.
+  async addMembers (usersOrIds, attrs = {}, { transacting, skipBlocked = false } = {}) {
     const groupSettings = this.get('settings') || {}
     const defaultDigestFrequency = groupSettings.default_digest_frequency === 'weekly' ? 'weekly' : 'daily'
     const { assignAdministrator, analyticsSource, analyticsProperties, ...membershipAttrs } = attrs
@@ -822,9 +825,21 @@ module.exports = bookshelf.Model.extend(merge({
     // checkout grant) often pass parseInt numbers. lodash difference is strict,
     // so mismatched types treat returning members as "new", hit the unique
     // constraint after reactivation, and skip the num_members increment.
-    const userIds = usersOrIds.map(x => String(x instanceof User ? x.id : x))
+    let userIds = usersOrIds.map(x => String(x instanceof User ? x.id : x))
     const existingMemberships = await this.memberships(true)
       .query(q => q.whereIn('user_id', userIds)).fetch({ transacting })
+
+    // Must stay ahead of anything that creates or reactivates a membership
+    const blockedUserIds = existingMemberships.filter(m => m.isBlocked()).map(m => String(m.get('user_id')))
+    if (this.get('type') === 'space' && this.get('parent_id')) {
+      blockedUserIds.push(...await GroupMembership.blockedUserIds(userIds, this.get('parent_id'), { transacting }))
+    }
+    if (blockedUserIds.length > 0) {
+      if (!skipBlocked) throw blockedFromGroupError()
+      userIds = difference(userIds, blockedUserIds)
+      existingMemberships.remove(existingMemberships.filter(m => blockedUserIds.includes(String(m.get('user_id')))))
+    }
+
     const reactivatedUserIds = existingMemberships.filter(m => !m.get('active')).map(m => String(m.get('user_id')))
     const existingUserIds = existingMemberships.pluck('user_id').map(id => String(id))
     const newUserIds = difference(userIds, existingUserIds)
@@ -906,7 +921,9 @@ module.exports = bookshelf.Model.extend(merge({
       }))
   },
 
-  async removeMembers (usersOrIds, { transacting, fromParentLeave = false } = {}) {
+  // blockedById (the steward) also blocks the people from joining again, in the same update
+  // that deactivates their memberships
+  async removeMembers (usersOrIds, { transacting, fromParentLeave = false, blockedById } = {}) {
     const userIds = usersOrIds.map(x => x instanceof User ? x.id : x)
     const roleScopeId = await Group.roleScopeId(this)
 
@@ -918,6 +935,9 @@ module.exports = bookshelf.Model.extend(merge({
     // deactivates space memberships too, but those people should be re-added if they rejoin.
     if (this.get('type') === 'space' && !fromParentLeave) {
       leaveAttrs.settings = { leftSpace: true }
+    }
+    if (blockedById) {
+      leaveAttrs.settings = { ...leaveAttrs.settings, blocked: newBlock(blockedById) }
     }
     await this.updateMembers(usersOrIds, leaveAttrs, { transacting })
 
@@ -1394,7 +1414,7 @@ module.exports = bookshelf.Model.extend(merge({
 
   /**
    * Add parent-group members to a space with autoAddMembers. Skips people who
-   * already belong and people who left the space (leftSpace). Inactive memberships
+   * already belong, people who left the space (leftSpace) and blocked people. Inactive memberships
    * from leaving the parent group are reactivated. When userIds is omitted, all
    * current parent members are considered. Each new space membership gets the
    * same notification settings as that person's parent-group membership.
@@ -1427,6 +1447,7 @@ module.exports = bookshelf.Model.extend(merge({
         .filter(m => m.get('active') || m.getSetting('leftSpace'))
         .map(m => String(m.get('user_id')))
     )
+    for (const id of await GroupMembership.blockedUserIds(candidateIds, space)) skipIds.add(id)
     const toAdd = candidateIds.filter(id => !skipIds.has(String(id)))
     if (toAdd.length === 0) return
 
@@ -1455,7 +1476,7 @@ module.exports = bookshelf.Model.extend(merge({
           joinQuestionsAnsweredAt: joinedAt,
           ...notificationSettings
         }
-      })
+      }, { skipBlocked: true })
     }
 
     await Group.ensureSpaceViewUsers(spaceId, toAdd)

@@ -13,6 +13,7 @@ import LucideIcon from 'components/LucideIcon/LucideIcon'
 import Button from 'components/ui/button'
 import RetainedAccessPanel from 'components/RetainedAccessPanel/RetainedAccessPanel'
 import { bgImageStyle, cn } from 'util/index'
+import { blockedMessage } from 'util/joinErrors'
 import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import { useViewHeader } from 'contexts/ViewHeaderContext'
 import { useKeyJoinRequestsByGroupId } from 'hooks/useGetJoinRequests'
@@ -126,7 +127,7 @@ export default function SpaceJoinPage () {
     try {
       await dispatch(joinSpace(spaceGroup.id, accessCode, invitationToken))
     } catch (error) {
-      setActionError(error.message || t('Something went wrong. Please try again.'))
+      setActionError(blockedMessage(error, t) || error.message || t('Something went wrong. Please try again.'))
     } finally {
       setJoining(false)
     }
@@ -183,7 +184,7 @@ export default function SpaceJoinPage () {
       })
       navigate(spaceUrl(parentSlug, localSpaceSlug(parentSlug, spaceGroup.slug), homeRoute))
     } catch (error) {
-      setRejoinError(true)
+      setRejoinError(blockedMessage(error, t) || true)
     } finally {
       setRejoining(false)
     }
@@ -195,7 +196,7 @@ export default function SpaceJoinPage () {
     try {
       await dispatch(createJoinRequest(spaceGroup.id, []))
     } catch (error) {
-      setActionError(error.message || t('Something went wrong. Please try again.'))
+      setActionError(blockedMessage(error, t) || error.message || t('Something went wrong. Please try again.'))
     } finally {
       setRequesting(false)
     }

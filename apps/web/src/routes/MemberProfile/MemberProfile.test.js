@@ -245,6 +245,24 @@ describe('MemberProfile', () => {
       expect(screen.getByText('Remove member from group')).toBeInTheDocument()
     })
 
+    it('sends the block with the removal in one request', async () => {
+      const removals = []
+      mockGraphqlServer.use(graphql.operation(({ query, variables }) => {
+        if (!query.includes('removeMember')) return undefined
+        removals.push(variables)
+        return HttpResponse.json({ data: { removeMember: { id: '1', memberCount: 1 } } })
+      }))
+      render(<MemberProfile />, { wrapper: testWrapperViewingOtherMember(true) })
+      await screen.findByRole('heading', { name: denormalized.data.person.name })
+      fireEvent.click(screen.getAllByTestId('dropdown-toggle')[0])
+      fireEvent.click(screen.getByText('Remove member from group'))
+      const box = await screen.findByRole('checkbox', { name: /Also block from rejoining/ })
+      expect(box).not.toBeChecked()
+      fireEvent.click(box)
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+      await waitFor(() => expect(removals).toEqual([{ personId: '46816', groupId: '1', block: true }]))
+    })
+
     it('hides "Remove member from group" when the current user lacks the Remove Members responsibility', async () => {
       render(<MemberProfile />, { wrapper: testWrapperViewingOtherMember(false) })
       await waitFor(() => {

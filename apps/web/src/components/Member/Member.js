@@ -6,6 +6,7 @@ import { push } from 'redux-first-history'
 import { messagePersonUrl, personUrl } from '@hylo/navigation'
 import BadgeEmoji from 'components/BadgeEmoji'
 import Dropdown from 'components/Dropdown'
+import BlockFromRejoiningCheckbox from 'components/BlockFromRejoiningCheckbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from 'components/ui/dialog'
 import useAppearance from 'hooks/useAppearance'
 import usePillRowClamp from 'hooks/usePillRowClamp'
@@ -136,12 +137,18 @@ function Member ({
   const rolesClamp = usePillRowClamp(layout === 'row' ? rowRoles.length : 0, 1, rolesExpanded)
 
   const [confirmingRemove, setConfirmingRemove] = useState(false)
+  const [blockOnRemove, setBlockOnRemove] = useState(false)
   const canRemove = Boolean(removeMember) && currentUserResponsibilities.includes(RESP_REMOVE_MEMBERS)
+
+  const openRemoveDialog = () => {
+    setBlockOnRemove(false)
+    setConfirmingRemove(true)
+  }
 
   const confirmRemove = useCallback(() => {
     setConfirmingRemove(false)
-    removeMember(member.id)
-  }, [removeMember, member.id])
+    removeMember(member.id, blockOnRemove)
+  }, [removeMember, member.id, blockOnRemove])
 
   const removeDropdown = (onPhoto) => canRemove && (
     <Dropdown
@@ -158,7 +165,7 @@ function Member ({
           <EllipsisVertical className='w-4 h-4' />
         </span>
       }
-      items={[{ icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Remove member from group'), onClick: () => setConfirmingRemove(true), red: true }]}
+      items={[{ icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Remove member from group'), onClick: openRemoveDialog, red: true }]}
     />
   )
 
@@ -179,6 +186,7 @@ function Member ({
             <span>{t('from the group. Are you sure?')}</span>
           </div>
         </DialogDescription>
+        {!group?.parentId && <BlockFromRejoiningCheckbox checked={blockOnRemove} onChange={setBlockOnRemove} />}
         <DialogFooter>
           <button
             type='button'
