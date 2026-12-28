@@ -8,33 +8,64 @@ const MAX_SUGGESTIONS = 7
 
 let mentionSearchId = 0
 
-/**
- * Loads people matching `query` for the @-mention dropdown.
- * Empty query returns members of the post's groups so the list can open immediately.
- */
-const loadPeople = async (offset = 0, query, editor) => {
-  const findMentionsGraphql = findMentions({
-    autocomplete: query,
-    groupIds: editor.extensionStorage.mention.groupIds,
-    maxItems: MAX_SUGGESTIONS,
-    offset
-  }).graphql
-
-  const result = await queryHyloAPI(findMentionsGraphql)
-
+const fetchPeople = async (params) => {
+  const { data } = await queryHyloAPI(findMentions({ maxItems: MAX_SUGGESTIONS, ...params }).graphql) || {}
   return {
-    items: result?.data?.people?.items?.map(person => ({
+    group: data?.group,
+    hasMore: data?.people?.hasMore || false,
+    items: data?.people?.items?.map(person => ({
       id: person.id,
       label: person.name,
       avatarUrl: person.avatarUrl,
       suggestionLabel: person.name
-    })) || [],
-    hasMore: result?.data?.people?.hasMore || false,
-    query
+    })) || []
   }
 }
 
-export const PeopleMentions = ({ groupIds, onSelection, suggestionsThemeName }) =>
+/** Members of the space's parent group who aren't in the space; mentioning them adds them to it. */
+const fetchPeopleOutsideSpace = async ({ query, space, offset }) => {
+  const { items, hasMore } = await fetchPeople({
+    autocomplete: query,
+    excludeGroupId: space.id,
+    groupIds: [space.parentId],
+    offset
+  })
+  return { items: items.map(item => ({ ...item, notInSpace: true })), hasMore }
+}
+
+/**
+ * Loads people matching `query` for the @-mention dropdown.
+ * Empty query returns members of the post's groups so the list can open immediately.
+ * With `suggestParentMembers`, once a space's own members run out, the list goes on with
+ * parent-group members, if the server says mentions add them to this space.
+ */
+export const loadPeople = async (offset = 0, query, editor, loadedItems = []) => {
+  const storage = editor.extensionStorage.mention
+  const { groupIds, suggestParentMembers } = storage
+  const outsideCount = loadedItems.filter(item => item.notInSpace).length
+
+  // Scrolling further through the people outside the space
+  if (outsideCount > 0 && storage.mentionSpace) {
+    const more = await fetchPeopleOutsideSpace({ query, space: storage.mentionSpace, offset: outsideCount })
+    return { ...more, query }
+  }
+
+  const spaceId = suggestParentMembers && groupIds?.length === 1 ? groupIds[0] : undefined
+  const { group, items, hasMore } = await fetchPeople({ autocomplete: query, groupIds, offset, spaceId })
+  if (hasMore || !group?.mentionsAddMembers || !group.parentId) return { items, hasMore, query }
+
+  storage.mentionSpace = group
+  try {
+    const outside = await fetchPeopleOutsideSpace({ query, space: group, offset: 0 })
+    return { items: [...items, ...outside.items], hasMore: outside.hasMore, query }
+  } catch (error) {
+    // The space's own members are still worth showing
+    console.error('Error loading people outside the space:', error)
+    return { items, hasMore, query }
+  }
+}
+
+export const PeopleMentions = ({ groupIds, onSelection, suggestParentMembers = false, suggestionsThemeName }) =>
   Mention
     .extend({
       name: 'mention',
@@ -42,7 +73,8 @@ export const PeopleMentions = ({ groupIds, onSelection, suggestionsThemeName }) 
         return {
           loading: false,
           groupIds,
-          onSelection
+          onSelection,
+          suggestParentMembers
         }
       },
       onUpdate ({ transaction }) {

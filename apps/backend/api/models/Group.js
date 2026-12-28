@@ -773,6 +773,25 @@ module.exports = bookshelf.Model.extend(merge({
     })
   },
 
+  /**
+   * Whether @mentioning a parent-group member who isn't in this space adds them to it.
+   * Only spaces any parent-group member could join unaided: not hidden, role-gated, paid,
+   * draft or archived. Joining a track or funding round space is enrolling, so not those either.
+   */
+  mentionsAddMembers () {
+    const requiredRoles = this.get('required_roles')
+    return this.get('type') === 'space' &&
+      !!this.get('parent_id') &&
+      !!this.get('active') &&
+      this.get('accessibility') === Group.Accessibility.OPEN &&
+      this.get('visibility') !== Group.Visibility.HIDDEN &&
+      !(Array.isArray(requiredRoles) && requiredRoles.length > 0) &&
+      !this.get('paywall') &&
+      ![Group.Status.DRAFT, Group.Status.ARCHIVED].includes(this.get('status')) &&
+      !this.get('track_id') &&
+      !this.get('funding_round_id')
+  },
+
   // ******** Setters ********** //
 
   async addChild (childGroup, { transacting } = {}) {
@@ -1419,18 +1438,27 @@ module.exports = bookshelf.Model.extend(merge({
     }
     if (candidateIds.length === 0) return
 
+    await Group.addParentMembersToSpace(space, candidateIds)
+  },
+
+  /**
+   * Add these parent-group members to a space without the join form, skipping people who
+   * already belong and people who left or were removed (leftSpace). The caller decides who is
+   * eligible. Used by auto-add and by @mentions in Open spaces.
+   */
+  async addParentMembersToSpace (space, userIds, { transacting } = {}) {
     const existing = await space.memberships(true)
-      .query(q => q.whereIn('user_id', candidateIds))
-      .fetch()
+      .query(q => q.whereIn('user_id', userIds))
+      .fetch({ transacting })
     const skipIds = new Set(
       existing
         .filter(m => m.get('active') || m.getSetting('leftSpace'))
         .map(m => String(m.get('user_id')))
     )
-    const toAdd = candidateIds.filter(id => !skipIds.has(String(id)))
+    const toAdd = userIds.filter(id => !skipIds.has(String(id)))
     if (toAdd.length === 0) return
 
-    const parentMemberships = await GroupMembership.forIds(toAdd, parentId, { multiple: true }).fetch()
+    const parentMemberships = await GroupMembership.forIds(toAdd, space.get('parent_id'), { multiple: true }).fetch({ transacting })
     const notificationSettingsByUserId = {}
     for (const membership of parentMemberships.models) {
       notificationSettingsByUserId[String(membership.get('user_id'))] = notificationSettingsFromMembership(membership)
@@ -1455,10 +1483,10 @@ module.exports = bookshelf.Model.extend(merge({
           joinQuestionsAnsweredAt: joinedAt,
           ...notificationSettings
         }
-      })
+      }, { transacting })
     }
 
-    await Group.ensureSpaceViewUsers(spaceId, toAdd)
+    await Group.ensureSpaceViewUsers(space.id, toAdd, { transacting })
   },
 
   // create a calendar subscription for group events

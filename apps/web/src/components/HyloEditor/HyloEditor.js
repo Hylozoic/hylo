@@ -55,6 +55,8 @@ const HyloEditor = React.forwardRef(({
   placeholder,
   readOnly,
   showMenu = false,
+  // In an Open space, also suggest parent-group members. Only for text whose mentions add them (posts, comments)
+  suggestParentMembers = false,
   extendedMenu = false,
   suggestionsThemeName = 'suggestions',
   type = 'post', // Used for the image uploader to know what type of content it's uploading
@@ -153,7 +155,7 @@ const HyloEditor = React.forwardRef(({
       }
     }),
 
-    PeopleMentions({ onSelection: onAddMention, maxSuggestions, groupIds, suggestionsThemeName }),
+    PeopleMentions({ onSelection: onAddMention, maxSuggestions, groupIds, suggestParentMembers, suggestionsThemeName }),
 
     TopicMentions({ onSelection: onAddTopic, maxSuggestions, groupIds, suggestionsThemeName }),
 
@@ -245,11 +247,12 @@ const HyloEditor = React.forwardRef(({
     if (!editor) return
     if (editor.extensionStorage.mention) {
       editor.extensionStorage.mention.groupIds = groupIds
+      editor.extensionStorage.mention.suggestParentMembers = suggestParentMembers
     }
     if (editor.extensionStorage.topic) {
       editor.extensionStorage.topic.groupIds = groupIds
     }
-  }, [editor, groupIds])
+  }, [editor, groupIds, suggestParentMembers])
 
   useEffect(() => {
     if (!editor) return

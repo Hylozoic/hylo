@@ -628,6 +628,7 @@ function ChatEditorInner ({
                     onBlur={onComposerBlur}
                     contentHTML={editorInitialContent}
                     groupIds={groupIds}
+                    suggestParentMembers
                     showMenu={showToolbar}
                     readOnly={loading}
                     ref={editorRef}

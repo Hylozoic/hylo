@@ -73,7 +73,7 @@ export default {
       ...props,
       items: normalizeItems(props, extras),
       onLoadMore: onLoadMore
-        ? (offset, query) => onLoadMore(offset, query, props.editor)
+        ? (offset, query, items) => onLoadMore(offset, query, props.editor, items)
         : undefined
     })
 

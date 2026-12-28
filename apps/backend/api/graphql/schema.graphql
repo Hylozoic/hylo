@@ -1025,6 +1025,8 @@ type Group {
   openJoinRequestCount: Int
   # Count of active (unresolved) moderation actions in this group
   openModerationActionCount: Int
+  # Whether @mentioning a parent-group member who isn't in this space adds them to it (Open spaces only)
+  mentionsAddMembers: Boolean
   # Word used to describe an admin/moderator of this group. Defaults to "Moderator". TODO: remove once mobile app switches to stewardDescriptor
   moderatorDescriptor: String
   # Plural word used to describe admins/moderators of this group. Defaults to "Moderators". TODO: remove once mobile app switches to stewardDescriptor

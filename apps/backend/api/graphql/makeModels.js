@@ -1336,6 +1336,7 @@ export default function makeModels (userId, isAdmin) {
           const membership = await GroupMembership.forPair(userId, g, { includeInactive: true }).fetch()
           return membership ? !!membership.get('active') : null
         },
+        mentionsAddMembers: g => g.mentionsAddMembers(),
         stripeDashboardUrl: g => g.stripeDashboardUrl(),
         invitePath: async g => {
           if (!userId || !await GroupMembership.hasResponsibility(userId, g, Responsibility.constants.RESP_ADD_MEMBERS)) {

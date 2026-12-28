@@ -13,6 +13,7 @@ import { groupIdsForPost, track } from '../../../lib/analytics/track'
 import { assertCanEditPost } from './postEditPermissions'
 import { changedTaskFields, logTaskEdit, setTaskAssignees } from '../task/assignees'
 import { placeTaskOnBoards } from '../task/placement'
+import addMentionedMembersToSpaces from '../group/addMentionedMembersToSpaces'
 
 export default function updatePost (userId, id, params) {
   if (!id) throw new GraphQLError('updatePost called with no ID')
@@ -54,6 +55,14 @@ export default function updatePost (userId, id, params) {
 
         // also before saving: which task fields this update changes, for the task event log
         const taskFields = post.isTask() ? changedTaskFields(post, attrs) : []
+
+        // Outside the transaction: the notifications for new mentions read memberships without it
+        await addMentionedMembersToSpaces({
+          authorId: userId,
+          groupIds: paramsForUpdate.group_ids,
+          html: attrs.description,
+          previousHtml: post.get('description')
+        })
 
         return post.save(attrs, { patch: true, transacting })
           .tap(updatedPost => logTaskEdit({ post: updatedPost, fields: taskFields, actorId: userId, transacting }))

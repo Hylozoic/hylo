@@ -11,12 +11,24 @@ import {
 } from '@hylo/shared'
 import { trackPostCreated } from '../../../lib/analytics/track'
 import { setupNewTask } from '../task/assignees'
+import addMentionedMembersToSpaces from '../group/addMentionedMembersToSpaces'
 
 export default async function createPost (userId, params) {
   await assertCanCreateSilentPost(userId, params)
   await assertGroupsAcceptPostType(params.group_ids, params.type)
   const { hosted: hostedImageUrls, remote: remoteImageUrls } = partitionImageUrls(params.imageUrls)
   return setupPostAttrs(userId, merge(Post.newPostAttrs(), params), true)
+    .then(async attrs => {
+      // A silent post notifies nobody, so it doesn't add the people it mentions either
+      if (!params.silent) {
+        await addMentionedMembersToSpaces({
+          authorId: userId,
+          groupIds: params.group_ids,
+          html: attrs.description
+        })
+      }
+      return attrs
+    })
     .then(attrs => bookshelf.transaction(transacting =>
       Post.create(attrs, { transacting })
         .tap(post => afterCreatingPost(post, merge(
