@@ -93,6 +93,7 @@ describe('first-week emails', () => {
       req.session = { userId: user.id, destroy: () => {} }
       req.user = user
       const handler = createRequestHandler()
+      const before = await settingsOf(user)
       const updateSettings = input => handler.inject({
         document: `mutation { updateMe(changes: { settings: { ${input} } }) { id } }`,
         serverContext: { req, res: factories.mock.response() }
@@ -103,7 +104,7 @@ describe('first-week emails', () => {
         expect(executionResult.errors, key).to.have.length(1)
         expect(executionResult.errors[0].message).to.contain('is not defined by type "UserSettingsInput"')
       }
-      expect(await settingsOf(user)).to.deep.equal({ signup_in_progress: true })
+      expect(await settingsOf(user)).to.deep.equal(before)
 
       const { executionResult } = await updateSettings('signupInProgress: false')
       expect(executionResult.errors).to.be.undefined
