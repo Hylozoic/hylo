@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 ### Added
+- In Android browsers, a card offers to open the page in the Hylo app or install it. On iPhones, Safari shows its own banner for the app.
 - Underline button in the editor toolbar. Ctrl/Cmd-U also works.
 - On phones, a dot on the navigation button shows when you have new activity.
-- In Android browsers, a card offers to open the page in the Hylo app or install it. On iPhones, Safari shows its own banner for the app.
 
 ### Changed
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. Both limits are double what they were in the editor.
