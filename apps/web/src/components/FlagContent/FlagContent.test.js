@@ -1,11 +1,13 @@
 import React from 'react'
 import { toast } from 'sonner'
+import { graphql, HttpResponse } from 'msw'
+import mockGraphqlServer from 'util/testing/mockGraphqlServer'
 import { render, screen, fireEvent, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import FlagContent from './FlagContent'
 import { flagReportMessage } from './flagReportMessage'
 
 jest.mock('sonner', () => ({
-  toast: { success: jest.fn() }
+  toast: { success: jest.fn(), error: jest.fn() }
 }))
 
 describe('FlagContent', () => {
@@ -70,5 +72,82 @@ describe('FlagContent', () => {
 
     expect(screen.getByRole('option', { name: 'Spam' })).toBeInTheDocument()
     expect(screen.getByRole('listbox').className).toEqual(expect.stringContaining('z-[1200]'))
+  })
+
+  it('has no staff wording, safety reason or length limit in a report to moderators', () => {
+    render(<FlagContent {...defaultProps} />)
+    expect(screen.queryByTestId('staff-report-explainer')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox')).not.toHaveAttribute('maxlength')
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' })
+    expect(screen.queryByRole('option', { name: 'Safety concern' })).not.toBeInTheDocument()
+  })
+
+  describe('in staff mode', () => {
+    let calls
+    const staffProps = { mode: 'staff', staffReport: { reportedUserId: '7' }, staffNote: 'Extra note.', onClose: mockOnClose }
+
+    function mockReport ({ fails } = {}) {
+      calls = []
+      mockGraphqlServer.use(graphql.operation(({ query, variables }) => {
+        if (!query.includes('reportToStaff')) return undefined
+        calls.push(variables.data)
+        return fails
+          ? HttpResponse.json({ data: { reportToStaff: null }, errors: [{ message: 'nope' }] })
+          : HttpResponse.json({ data: { reportToStaff: { success: true } } })
+      }))
+    }
+
+    function pick (reason) {
+      fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' })
+      fireEvent.click(screen.getByRole('option', { name: reason }))
+    }
+
+    it('says who sees the report and offers no anonymous option', () => {
+      render(<FlagContent {...staffProps} />)
+      expect(screen.getByText('Report to Hylo')).toBeInTheDocument()
+      const explainer = screen.getByTestId('staff-report-explainer')
+      expect(explainer).toHaveTextContent("It isn't anonymous")
+      expect(explainer).toHaveTextContent('Extra note.')
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    })
+
+    it("offers the server's staff categories", () => {
+      render(<FlagContent {...staffProps} />)
+      fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' })
+      expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual([
+        'Inappropriate Content', 'Spam', 'Offensive', 'Abusive', 'Illegal', 'Safety concern', 'Other'
+      ])
+    })
+
+    it('needs an explanation for "Other"', async () => {
+      mockReport()
+      render(<FlagContent {...staffProps} />)
+      pick('Other')
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+      expect(screen.getByRole('alert')).toHaveTextContent('Please explain what happened')
+      expect(mockOnClose).not.toHaveBeenCalled()
+
+      const explanation = screen.getByRole('textbox', { name: 'What happened?' })
+      expect(explanation).toHaveAttribute('maxlength', '5000')
+      fireEvent.change(explanation, { target: { value: ' It was bad ' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+      await waitFor(() => expect(mockOnClose).toHaveBeenCalled())
+      expect(calls).toEqual([{ reportedUserId: '7', category: 'other', text: 'It was bad' }])
+      expect(toast.success).toHaveBeenCalledWith('Thanks. Your report went to the Hylo team.')
+    })
+
+    it('stays open with the explanation when sending fails', async () => {
+      mockReport({ fails: true })
+      render(<FlagContent {...staffProps} />)
+      pick('Safety concern')
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'I feel unsafe' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Your report could not be sent. Please try again.'))
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(mockOnClose).not.toHaveBeenCalled()
+      expect(screen.getByRole('textbox')).toHaveValue('I feel unsafe')
+      expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled()
+    })
   })
 })

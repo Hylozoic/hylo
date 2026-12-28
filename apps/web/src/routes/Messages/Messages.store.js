@@ -10,6 +10,7 @@ import {
   FETCH_THREADS,
   UPDATE_THREAD_READ_TIME,
   MARK_THREAD_UNREAD,
+  LEAVE_MESSAGE_THREAD,
   MUTE_MESSAGE_THREAD,
   UNMUTE_MESSAGE_THREAD,
   CREATE_MESSAGE,
@@ -22,6 +23,7 @@ import CreateMessageMutation from '@graphql/mutations/CreateMessageMutation'
 import MessageThreadQuery from '@graphql/queries/MessageThreadQuery'
 import MessageThreadMessagesQuery from '@graphql/queries/MessageThreadMessagesQuery'
 import MarkThreadUnreadMutation from '@graphql/mutations/MarkThreadUnreadMutation'
+import LeaveMessageThreadMutation from '@graphql/mutations/LeaveMessageThreadMutation'
 import MuteMessageThreadMutation from '@graphql/mutations/MuteMessageThreadMutation'
 import UnmuteMessageThreadMutation from '@graphql/mutations/UnmuteMessageThreadMutation'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
@@ -154,7 +156,12 @@ export function fetchThread (id) {
       }
     },
     meta: {
-      extractModel: 'MessageThread',
+      // Not appending, so that people who left the conversation drop out of its participants
+      extractModel: {
+        getRoot: get('messageThread'),
+        modelName: 'MessageThread',
+        append: false
+      },
       extractQueryResults: {
         getType: () => FETCH_MESSAGES,
         getItems: get('payload.data.messageThread.messages')
@@ -236,6 +243,20 @@ export function markThreadUnread (id) {
     meta: {
       id,
       extractModel: 'MessageThread'
+    }
+  }
+}
+
+/** Leave a conversation: it drops out of the inbox and stops notifying the viewer. */
+export function leaveMessageThread (messageThreadId) {
+  return {
+    type: LEAVE_MESSAGE_THREAD,
+    graphql: {
+      query: LeaveMessageThreadMutation,
+      variables: { messageThreadId }
+    },
+    meta: {
+      messageThreadId
     }
   }
 }

@@ -12,6 +12,7 @@ import SocketSubscriber from 'components/SocketSubscriber'
 import { sendIsTyping } from 'client/websockets'
 import { canAddThreadParticipant } from './messageThreadLimits'
 import MutedThreadNotice from './MutedThreadNotice'
+import ConversationEndedNotice from './ConversationEndedNotice'
 import { NEW_THREAD_ID } from './Messages.store'
 import { toggleNavMenu } from 'routes/AuthLayoutRouter/AuthLayoutRouter.store'
 
@@ -43,7 +44,8 @@ const MessagesMobile = ({
   updateMessageTextAction,
   addParticipant,
   removeParticipant,
-  sendError
+  sendError,
+  conversationEnded
 }) => {
   const peopleSelectorInputRef = useRef(null)
   const [viewportHeight, setViewportHeight] = useState(0)
@@ -184,7 +186,7 @@ const MessagesMobile = ({
           >
             <ChevronLeft className='w-6 h-6' />
           </button>
-          <div className='flex-1'>
+          <div className='flex-1 min-w-0'>
             <Header
               messageThread={messageThread}
               currentUser={currentUser}
@@ -222,24 +224,30 @@ const MessagesMobile = ({
             />
             <PeopleTyping postId={messageThreadId} className='w-full mx-auto max-w-[750px] pl-16 py-1 flex-shrink-0 px-3' />
             <div className='flex-shrink-0 px-3 pb-3 bg-background border-t border-border' style={{ pointerEvents: 'auto' }}>
-              {messageThread?.isMuted && <MutedThreadNotice />}
-              {sendError && (
-                <p role='alert' data-testid='new-thread-error' className='text-sm text-destructive px-2 pt-2'>{sendError}</p>
-              )}
-              <MessageForm
-                disabled={forNewThread && participants.length === 0}
-                onSubmit={sendMessage}
-                onFocus={() => {
-                  setPeopleSelectorOpen(false)
-                  scheduleScrollMessageListToBottom()
-                }}
-                currentUser={currentUser}
-                ref={formRef}
-                updateMessageText={updateMessageTextAction}
-                messageText={messageText}
-                sendIsTyping={(status) => messageThreadId !== NEW_THREAD_ID && sendIsTyping(messageThreadId, status)}
-                pending={messageCreatePending}
-              />
+              {conversationEnded
+                ? <ConversationEndedNotice />
+                : (
+                  <>
+                    {messageThread?.isMuted && <MutedThreadNotice />}
+                    {sendError && (
+                      <p role='alert' data-testid='new-thread-error' className='text-sm text-destructive px-2 pt-2'>{sendError}</p>
+                    )}
+                    <MessageForm
+                      disabled={forNewThread && participants.length === 0}
+                      onSubmit={sendMessage}
+                      onFocus={() => {
+                        setPeopleSelectorOpen(false)
+                        scheduleScrollMessageListToBottom()
+                      }}
+                      currentUser={currentUser}
+                      ref={formRef}
+                      updateMessageText={updateMessageTextAction}
+                      messageText={messageText}
+                      sendIsTyping={(status) => messageThreadId !== NEW_THREAD_ID && sendIsTyping(messageThreadId, status)}
+                      pending={messageCreatePending}
+                    />
+                  </>
+                  )}
             </div>
           </div>
           {socket && messageThreadId && messageThreadId !== 'new' && <SocketSubscriber type='post' id={messageThreadId} />}

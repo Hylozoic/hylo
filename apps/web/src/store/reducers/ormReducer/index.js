@@ -65,6 +65,7 @@ import {
   UPDATE_POST_PENDING,
   UPDATE_THREAD_READ_TIME,
   MARK_THREAD_UNREAD,
+  LEAVE_MESSAGE_THREAD,
   MUTE_MESSAGE_THREAD,
   UNMUTE_MESSAGE_THREAD,
   UPDATE_USER_SETTINGS_PENDING as UPDATE_USER_SETTINGS_GLOBAL_PENDING,
@@ -1558,6 +1559,21 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
         }
         thread?.markAsUnread()
       }
+      break
+    }
+
+    case LEAVE_MESSAGE_THREAD: {
+      const thread = MessageThread.withId(meta.messageThreadId)
+      if (!thread) break
+      // Muted conversations don't count towards unseenThreadCount
+      if (thread.unreadCount > 0 && !thread.isMuted) {
+        me = Me.first()
+        me?.update({
+          unseenThreadCount: Math.max(0, (me.unseenThreadCount || 0) - 1)
+        })
+      }
+      Message.filter({ messageThread: meta.messageThreadId }).delete()
+      thread.delete()
       break
     }
 

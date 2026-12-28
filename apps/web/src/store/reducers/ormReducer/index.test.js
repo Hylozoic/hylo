@@ -608,6 +608,34 @@ describe('on FETCH_NOTIFICATIONS', () => {
   })
 })
 
+describe('on LEAVE_MESSAGE_THREAD', () => {
+  function leave (threadAttrs, action = {}) {
+    const session = orm.mutableSession(orm.getEmptyState())
+    session.Me.create({ id: '1', unseenThreadCount: 2 })
+    session.MessageThread.create({ id: '10', ...threadAttrs })
+    session.MessageThread.create({ id: '11', unreadCount: 1 })
+    session.Message.create({ id: '100', messageThread: '10' })
+    session.Message.create({ id: '101', messageThread: '11' })
+    return orm.session(ormReducer(session.state, { type: 'LEAVE_MESSAGE_THREAD', meta: { messageThreadId: '10' }, ...action }))
+  }
+
+  it('removes the conversation and its messages, and lowers unseenThreadCount', () => {
+    const session = leave({ unreadCount: 3 })
+    expect(session.MessageThread.all().toRefArray().map(t => t.id)).toEqual(['11'])
+    expect(session.Message.all().toRefArray().map(m => m.id)).toEqual(['101'])
+    expect(session.Me.first().unseenThreadCount).toEqual(1)
+  })
+
+  it('leaves unseenThreadCount alone for a read or muted conversation', () => {
+    expect(leave({ unreadCount: 0 }).Me.first().unseenThreadCount).toEqual(2)
+    expect(leave({ unreadCount: 3, isMuted: true }).Me.first().unseenThreadCount).toEqual(2)
+  })
+
+  it('keeps the conversation when leaving failed', () => {
+    expect(leave({ unreadCount: 3 }, { error: true }).MessageThread.idExists('10')).toBe(true)
+  })
+})
+
 describe('on UPDATE_THREAD_READ_TIME', () => {
   function setup () {
     const session = orm.session(orm.getEmptyState())
