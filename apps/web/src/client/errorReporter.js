@@ -74,18 +74,24 @@ export function addBreadcrumb (breadcrumb) {
 const errorReporter = {
   disabled: !enabled,
 
-  /** Reports an error or message string to Sentry, with optional extra context */
-  error (errorOrMessage, context) {
+  /**
+   * Reports an error or message string to Sentry, with optional extra context.
+   * `withoutUser` leaves the current user's id, name and email off the event.
+   */
+  error (errorOrMessage, context, { withoutUser = false } = {}) {
     if (isBrowserNetworkError(errorOrMessage)) return
     if (!enabled) {
       console.error(errorOrMessage, context)
       return
     }
-    if (errorOrMessage instanceof Error) {
-      Sentry.captureException(errorOrMessage, { extra: context })
-    } else {
-      Sentry.captureMessage(String(errorOrMessage), { level: 'error', extra: context })
-    }
+    Sentry.withScope(scope => {
+      if (withoutUser) scope.setUser(null)
+      if (errorOrMessage instanceof Error) {
+        Sentry.captureException(errorOrMessage, { extra: context })
+      } else {
+        Sentry.captureMessage(String(errorOrMessage), { level: 'error', extra: context })
+      }
+    })
   },
 
   /** Rollbar-compatible configure: links the current user ({ payload: { person } }) to Sentry events */

@@ -12,7 +12,7 @@ import { GraphQLError } from 'graphql'
 import { validateOfferingDurationForAccessGrants } from '../../../lib/offeringAccessGrants'
 import StripeService from '../../services/StripeService'
 import { extractOfferingPresentationFields, getSlidingScaleFromOffering, parseJsonObject, plainTextOfferingDescription } from '../../../lib/stripeOfferingMetadata'
-import { grantCheckoutSessionAccess } from '../../../lib/grantCheckoutSessionAccess'
+import { grantCheckoutSessionAccess, groupIdsToJoinFromOffering } from '../../../lib/grantCheckoutSessionAccess'
 
 function assertValidOfferingDurationForAccessGrants (accessGrants, duration) {
   const error = validateOfferingDurationForAccessGrants(accessGrants, duration)
@@ -842,17 +842,24 @@ module.exports = {
       }
 
       if (String(session.metadata.userId) !== String(userId)) {
-        throw new GraphQLError('This checkout session does not belong to you')
+        throw new GraphQLError('This checkout session does not belong to you', { extensions: { code: 'CHECKOUT_SESSION_NOT_YOURS' } })
       }
 
       if (!checkoutSessionIsPaid(session)) {
-        throw new GraphQLError('Payment is not complete yet')
+        throw new GraphQLError('Payment is not complete yet', { extensions: { code: 'CHECKOUT_NOT_PAID' } })
       }
 
       const grant = await grantCheckoutSessionAccess(session)
 
       if (!grant.granted) {
         throw new GraphQLError(`Could not grant access: ${grant.reason || 'unknown'}`)
+      }
+
+      // The grant only logs a failed join, so check the buyer really is in before saying so
+      for (const groupId of groupIdsToJoinFromOffering(grant.offering)) {
+        if (!await GroupMembership.hasActiveMembership(userId, groupId)) {
+          throw new GraphQLError('Could not grant access: not_joined')
+        }
       }
 
       return {

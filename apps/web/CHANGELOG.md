@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Better keyboard and screen reader support: the global navigation works from the keyboard, post titles are links, the page declares its language, and animations respect the Reduce motion setting.
 
 ### Fixed
+- The page after a purchase only says access was granted once it has been. Otherwise it says access is still being set up, and you can try again.
 - Reactions with flags and a few other emoji no longer disappear right after you add them
 - Line breaks and paragraphs show in the Description and Purpose on group and space About pages
 - Custom views with a topic filter no longer show posts without that topic, and saving a view's settings no longer clears its topics
