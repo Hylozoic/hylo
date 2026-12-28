@@ -1,5 +1,6 @@
 import React from 'react'
 import { withTranslation } from 'react-i18next'
+import NeedHelpLink from 'components/NeedHelpLink'
 import classes from './ErrorBoundary.module.scss'
 import errorReporter from 'client/errorReporter'
 import { reloadForLoadError } from 'client/chunkReload'
@@ -56,6 +57,7 @@ class ErrorBoundary extends React.Component {
           >
             {t('Reload')}
           </button>
+          <NeedHelpLink className='mt-4' />
         </div>
       )
     }
