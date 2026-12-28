@@ -4509,18 +4509,14 @@ type HyloProFeatures {
   adminsEditAdminPosts: Boolean
   advancedMetrics: Boolean
   largerUploads: Boolean
-  advancedDashboard: Boolean
   designedViews: Boolean
   liveAudioVideo: Boolean
-  simpleWhitelabel: Boolean
   groupThemes: Boolean
   groupAssistant: Boolean
   setupWizard: Boolean
   matchmaking: Boolean
-  largerAudioVideo: Boolean
   recording: Boolean
   transcriptions: Boolean
-  broadcast: Boolean
   higherUploadLimits: Boolean
   collaborativeDocuments: Boolean
   aiWorkflows: Boolean

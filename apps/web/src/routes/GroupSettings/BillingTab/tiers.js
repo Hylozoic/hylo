@@ -2,8 +2,9 @@
  * The plans shown on the Billing tab (#1712). Display only: nothing here gates a feature. Each
  * feature line names the registry keys (packages/shared HyloProFeatures.js) it describes, so the
  * cards and the registry can't disagree: tiers.test.js checks that every registered feature is on
- * exactly one card, on the card of its tier. Lines with no keys are services or Supporter perks,
- * which aren't Pro features. Copy lives in the locale files; the strings below are the English keys.
+ * exactly one card, on the card of its tier. Lines with no keys are services, Supporter perks, or
+ * planned features that aren't registered until they are built. Copy lives in the locale files; the
+ * strings below are the English keys.
  *
  * proTier:   the registry tier this card sells ('pro', 'pro_plus', 'custom'), if any
  * priceKind: 'any' (any amount), 'plans' (from the server's Hylo Pro plans), 'comingSoon', 'contact'
@@ -33,10 +34,8 @@ export const TIERS = [
       { labelKey: 'Any admin can edit posts of other admins', keys: ['adminsEditAdminPosts'] },
       { labelKey: 'Advanced metrics', keys: ['advancedMetrics'] },
       { labelKey: 'Larger file uploads', keys: ['largerUploads'] },
-      { labelKey: 'Advanced group dashboard', keys: ['advancedDashboard'] },
       { labelKey: 'Designed views', keys: ['designedViews'] },
       { labelKey: 'Live audio/video (everyone on video/audio)', keys: ['liveAudioVideo'] },
-      { labelKey: 'Simple whitelabel (iframe embed)', keys: ['simpleWhitelabel'] },
       { labelKey: 'Custom group styling (colours, branding, match your website)', keys: ['groupThemes'] },
       { labelKey: 'A little AI: group setup wizard, matchmaking, Axl assistant', keys: ['setupWizard', 'matchmaking', 'groupAssistant'] }
     ]
@@ -49,10 +48,10 @@ export const TIERS = [
     priceKind: 'comingSoon',
     ctaKind: 'comingSoon',
     features: [
-      { labelKey: 'Audio/video with a higher participant limit', keys: ['largerAudioVideo'] },
+      { labelKey: 'Audio/video with a higher participant limit', keys: [] },
       { labelKey: 'Recording and storage', keys: ['recording'] },
       { labelKey: 'Transcriptions', keys: ['transcriptions'] },
-      { labelKey: 'Broadcast (a small group to many; the audience listens only)', keys: ['broadcast'] },
+      { labelKey: 'Broadcast (a small group to many; the audience listens only)', keys: [] },
       { labelKey: 'Higher upload limits on attachments', keys: ['higherUploadLimits'] },
       { labelKey: 'Collaborative documents', keys: ['collaborativeDocuments'] },
       { labelKey: 'AI workflows', keys: ['aiWorkflows'] },
