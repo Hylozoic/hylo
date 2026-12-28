@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Administrators get an email when someone subscribes to a paid offering. It is not sent until its SendWithUs template exists.
+- Paid checkouts that expire without payment are recorded, without any customer details
+
 ### Changed
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. The API now enforces the tagline limit, and both limits are shared with the web app through `@hylo/shared`.
 - Password reset, verification, purchase, renewal and refund emails are no longer marked as bulk mail, so they are less likely to land in spam or Promotions.
@@ -24,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Full refunds made in the Stripe dashboard for one-time purchases now update the purchase in Hylo and email the buyer
 - The email for refunds made with Hylo's own Refund button is now sent
 - Keep underlined text when posts, comments and pages are shown
+- Administrators now get the email about a cancelled subscription, once per cancellation, and its links go to pages that exist
 
 ## [7.2.0] - 2026-12-22 - Tasks
 

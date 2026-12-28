@@ -203,6 +203,11 @@ module.exports = {
       return url('/my/transactions')
     },
 
+    // Opens a new message (or the existing conversation) with this person
+    newMessage: function (user) {
+      return url(`/messages/new?participants=${getModelId(user)}`)
+    },
+
     notificationsSettings: function (clickthroughParams, user) {
       const loginToken = user.generateJWT({
         exp: Math.floor(Date.now() / 1000) + (60 * 60 * 24 * 30), // 1 month expiration

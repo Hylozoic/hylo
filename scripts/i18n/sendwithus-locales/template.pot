@@ -1437,3 +1437,33 @@ msgstr ""
 
 msgid "Change your email settings"
 msgstr ""
+
+# New Subscriber (admin) template strings
+#, python-format
+msgid "Someone new has subscribed in %(group_name_var)s."
+msgstr ""
+
+msgid "Subscriber:"
+msgstr ""
+
+msgid "Subscribed:"
+msgstr ""
+
+msgid "daily"
+msgstr ""
+
+msgid "monthly"
+msgstr ""
+
+msgid "quarterly"
+msgstr ""
+
+msgid "annual"
+msgstr ""
+
+msgid "Message subscriber"
+msgstr ""
+
+#, python-format
+msgid "New subscriber: %(offering_name)s in %(group_name)s"
+msgstr ""

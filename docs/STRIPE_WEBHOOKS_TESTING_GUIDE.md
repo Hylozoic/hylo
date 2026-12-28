@@ -14,6 +14,7 @@ This guide provides comprehensive test scenarios for the new User Scopes system 
 
 **Supported Stripe Webhook Events:**
 - `checkout.session.completed`: Creates initial access for both one-time purchases and subscriptions
+- `checkout.session.expired`: Logs an abandoned checkout in `stripe_logs`, without customer details
 - `customer.subscription.created`: Backup handler for subscription access creation
 - `invoice.paid`: Extends access on subscription renewals (enforces `renewal_policy`)
 - `invoice.payment_failed`: Logs payment failures (access not revoked immediately)
