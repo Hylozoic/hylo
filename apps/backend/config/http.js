@@ -13,6 +13,7 @@
 
 import customMiddleware from './customMiddleware'
 import responseCompression from '../lib/responseCompression'
+import { redactUrl } from '../lib/redactUrl'
 import { magenta } from 'chalk'
 
 module.exports.http = {
@@ -41,7 +42,7 @@ module.exports.http = {
     compress: responseCompression,
 
     requestLogger: function (req, res, next) {
-      sails.log.info(magenta(`${req.method} ${req.url}`))
+      sails.log.info(magenta(`${req.method} ${redactUrl(req.url)}`))
       next()
     },
 

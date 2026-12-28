@@ -51,6 +51,7 @@ Me.modelName = 'Me'
 Me.fields = {
   blockedUsers: many('Person'),
   email: attr(),
+  emailUndeliverable: attr(),
   emailValidated: attr(),
   hasRegistered: attr(),
   settings: attr(),

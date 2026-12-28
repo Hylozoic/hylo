@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import { createRequestHandler, makeMutations, makeAuthenticatedQueries } from './index'
+import { clearUndeliverable, markUndeliverable } from '../../lib/email/undeliverable'
 import '../../test/setup'
 import factories from '../../test/setup/factories'
 import { mockify, spyify, unspyify } from '../../test/setup/helpers'
@@ -401,6 +402,22 @@ describe('graphql request handler', () => {
       const nulls = { facebookUrl: null, linkedinUrl: null, twitterName: null }
       expect(executionResult.errors).to.be.undefined
       expect(executionResult.data).to.deep.equal({ me: nulls, person: nulls })
+    })
+  })
+
+  describe('emailUndeliverable', () => {
+    it('is only set by delivery events, never by the person\'s settings', async () => {
+      const inject = document => handler.inject({ document, serverContext: { req, res } }).then(r => r.executionResult)
+      expect((await inject('{ me { emailUndeliverable } }')).data).to.deep.equal({ me: { emailUndeliverable: false } })
+
+      await markUndeliverable(user.get('email'), 'bounce')
+      expect((await inject('{ me { emailUndeliverable } }')).data).to.deep.equal({ me: { emailUndeliverable: true } })
+
+      for (const field of ['emailUndeliverable', 'email_undeliverable']) {
+        const { errors } = await inject(`mutation { updateMe(changes: { settings: { ${field}: null } }) { id } }`)
+        expect(errors[0].message).to.contain(`Field "${field}" is not defined by type "UserSettingsInput"`)
+      }
+      await clearUndeliverable(user.id)
     })
   })
 
@@ -1651,6 +1668,7 @@ describe('graphql request handler', () => {
     })
 
     it('works', async () => {
+      await markUndeliverable(user.get('email'), 'bounce')
       const oldSession = req.session
       oldSession.regenerate = spy(cb => {
         req.session = {}
@@ -1663,6 +1681,7 @@ describe('graphql request handler', () => {
             verifyEmail(code: "${code}", email: "${user.get('email')}") {
               me {
                 id
+                emailUndeliverable
                 emailValidated
               }
               error
@@ -1677,6 +1696,7 @@ describe('graphql request handler', () => {
           verifyEmail: {
             me: {
               id: user.id,
+              emailUndeliverable: false,
               emailValidated: true
             },
             error: null

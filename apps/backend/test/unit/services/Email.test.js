@@ -1,4 +1,5 @@
 import path from 'path'
+import factories from '../../setup/factories'
 import { mockify, unspyify } from '../../setup/helpers'
 
 const nock = require('nock')
@@ -264,6 +265,47 @@ describe('Email', function () {
         expect(sentBody.locale, send).to.equal('es-ES')
         expect(sentBody.sender.name, send).to.equal('The Team at Hylo')
       }
+    })
+
+    it('adds one-click unsubscribe to a digest, and no tags or links are lost on the way to SendWithUs', async () => {
+      const user = await factories.user({ active: true }).save()
+      captureSend()
+      await RealEmail.sendSimpleEmail(user.get('email'), 'tem_x', { group_name: 'Gardeners' }, {
+        unsubscribe: { kind: 'group_digest', groupId: '12' },
+        version: 'Spaces'
+      })
+      expect(sentBody.headers['List-Unsubscribe-Post']).to.equal('List-Unsubscribe=One-Click')
+      expect(sentBody.email_data.unsubscribe_url).to.contain('/email/unsubscribe#token=')
+      expect(sentBody.tags).to.deep.equal(['hylo_kind:group_digest', 'hylo_group:12'])
+      expect(sentBody.version_name).to.equal('Spaces')
+      expect(sentBody).not.to.have.property('unsubscribe')
+
+      for (const [send, tag] of [['sendCommentDigest', 'hylo_kind:comment_digest'], ['sendMessageDigest', 'hylo_kind:message_digest']]) {
+        captureSend()
+        await RealEmail[send]({ email: user.get('email'), data: {} })
+        expect(sentBody.headers['List-Unsubscribe-Post'], send).to.equal('List-Unsubscribe=One-Click')
+        expect(sentBody.tags, send).to.deep.equal([tag])
+      }
+
+      for (const send of ['sendPostMentionNotification', 'sendTaskNotification']) {
+        captureSend()
+        await RealEmail[send]({ email: user.get('email'), data: {} })
+        expect(sentBody.headers, send).to.have.property('List-Unsubscribe')
+        expect(sentBody.headers, send).not.to.have.property('List-Unsubscribe-Post')
+        expect(sentBody.email_data, send).not.to.have.property('unsubscribe_url')
+      }
+    })
+
+    it('skips bulk email to an undeliverable address and still tries essential email', async () => {
+      const user = await factories.user({ active: true, settings: { email_undeliverable: { reason: 'bounce' } } }).save()
+      // No SendWithUs response is set up here, so a send would resolve false
+      expect(await RealEmail.sendPostNotification({ email: user.get('email'), data: {} })).to.equal('skipped')
+
+      captureSend()
+      await RealEmail.sendPasswordReset({ email: user.get('email'), templateData: {} })
+      expect(sentBody.recipient.address).to.equal(user.get('email'))
+      expect(sentBody.headers).to.deep.equal({ 'X-Auto-Response-Suppress': 'All' })
+      expect(sentBody.tags).to.deep.equal(['hylo_kind:essential'])
     })
 
     it('sends purchase and refund receipts without Precedence: bulk', async () => {

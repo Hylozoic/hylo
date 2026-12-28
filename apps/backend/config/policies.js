@@ -57,6 +57,13 @@ module.exports.policies = {
     createBatchFromEmailForm: ['checkAndDecodeToken']
   },
 
+  EmailController: {
+    unsubscribePage: true,
+    describeUnsubscribe: true,
+    unsubscribe: true,
+    events: true
+  },
+
   GroupController: {
     subscribe:   ['isSocket', 'sessionAuth', 'checkAndSetMembership'],
     unsubscribe: ['isSocket', 'sessionAuth', 'checkAndSetMembership'],

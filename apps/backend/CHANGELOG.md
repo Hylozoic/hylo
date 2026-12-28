@@ -12,8 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `removeMember` takes `block`, which stops the person from joining the group or its spaces again by any route. `Group.blockedMembers` and `unblockMember` need the Remove Members responsibility.
 - Blocking someone cancels their paid subscriptions to the group at Stripe, without a refund. If Stripe keeps failing, the group's Administrators get a message.
 - Two emails in a new person's first week: "Find a group to join on Hylo" on day 2 and "Introduce yourself" on day 3. Neither is sent until its SendWithUs template exists and its id is set.
+- Bulk email has a `List-Unsubscribe` header. Digests, posts, announcements, event invitations and comment and message digests can be stopped with one click.
+- Hylo learns from SendGrid which addresses bounce and skips non-essential email to them. A spam complaint switches off that kind of email.
 
 ### Changed
+- Chat emails stop when a group's digest is set to Never.
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. The API now enforces the tagline limit, and both limits are shared with the web app through `@hylo/shared`.
 - Password reset, verification, purchase, renewal and refund emails are no longer marked as bulk mail, so they are less likely to land in spam or Promotions.
 - The person who sent an email invitation gets an in-app and push notification when it is accepted, instead of the general one about new members. `checkInvitation` returns `invitedBy` for email invitations.

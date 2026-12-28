@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - In Android browsers, a card offers to open the page in the Hylo app or install it. On iPhones, Safari shows its own banner for the app.
+- A page to unsubscribe from one kind of email, opened from the link in the email. It works without logging in.
+- A banner when Hylo can't deliver email to your address.
 - Underline button in the editor toolbar. Ctrl/Cmd-U also works.
 - On phones, a dot on the navigation button shows when you have new activity.
 - When you remove a member from a group, you can also block them from rejoining. Blocked people are listed on the Members page, where you can unblock them.

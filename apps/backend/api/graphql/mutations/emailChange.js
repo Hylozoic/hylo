@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { GraphQLError } from 'graphql'
 import { omit } from 'lodash'
 import validator from 'validator'
+import { EMAIL_UNDELIVERABLE_SETTING } from '../../../lib/email/undeliverable'
 import { decodeHyloJWT } from '../../../lib/HyloJWT'
 import { RATE_LIMITED_ERROR, isRateLimited, recordAttempt } from '../../../lib/rateLimit'
 
@@ -196,7 +197,7 @@ export const verifyEmailChange = (fetchOne) => async (userId, { code: providedCo
       await fresh.save({
         email: pending.email,
         email_validated: true,
-        settings: omit(fresh.get('settings'), PENDING_EMAIL_SETTING),
+        settings: omit(fresh.get('settings'), [PENDING_EMAIL_SETTING, EMAIL_UNDELIVERABLE_SETTING]),
         updated_at: new Date()
       }, { patch: true, transacting })
     })

@@ -7,6 +7,7 @@ import RedisPubSub from '../services/RedisPubSub'
 import { getLocaleStrings } from '../../lib/i18n/locales'
 import { ensureGroupParent, groupDisplayNameWithParent, senderNameForGroup, senderNameViaHylo } from '../../lib/email/senderNameViaHylo'
 import { isReplyToReader } from './notification/isReplyToReader'
+import { UNSUBSCRIBE_KIND } from '../../lib/email/unsubscribeKinds'
 import { PRIORITY_REASONS } from './notification/priorityReasons'
 import { pushGroupingFor, pushIdempotencyKey } from './notification/pushGrouping'
 import { outsideSpaceForMention } from './group/outsideMentions'
@@ -708,6 +709,7 @@ module.exports = bookshelf.Model.extend({
     return Email.sendPostNotification({
       email: reader.get('email'),
       locale,
+      unsubscribe: { kind: UNSUBSCRIBE_KIND.GROUP_EMAIL, groupId: group.id },
       sender: {
         address: replyTo,
         reply_to: replyTo,
@@ -742,6 +744,7 @@ module.exports = bookshelf.Model.extend({
     return Email.sendPostNotification({
       email: reader.get('email'),
       locale,
+      unsubscribe: { kind: UNSUBSCRIBE_KIND.GROUP_EMAIL, groupId: group.id },
       sender: {
         address: replyTo,
         reply_to: replyTo,
@@ -1171,6 +1174,7 @@ module.exports = bookshelf.Model.extend({
     return Email.sendEventInvitationEmail({
       email: reader.get('email'),
       locale,
+      unsubscribe: { kind: UNSUBSCRIBE_KIND.GROUP_EMAIL, groupId: group.id },
       sender: {
         address: replyTo,
         reply_to: replyTo,

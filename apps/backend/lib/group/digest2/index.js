@@ -13,6 +13,7 @@ import {
 import { claimCombinedSlot, claimSlot, dueMemberships, releaseSlot, startMarkers, windowFor } from './localMorning'
 import { isDemoAddress } from '../../demo/addresses'
 import { senderNameViaHylo } from '../../email/senderNameViaHylo'
+import { UNSUBSCRIBE_KIND } from '../../email/unsubscribeKinds'
 import sentry from '../../sentry'
 
 const DIGEST_TEMPLATE_ID = 'tem_t7rmGfJKvqXrvmrVWJjjWkg4'
@@ -74,6 +75,13 @@ const deliverToUser = (user, type, data, opts = {}) => {
     senderName = `${data.group_name} ${startCase(type)} Digest`
   }
 
+  let unsubscribe // saved search emails have no switch of their own
+  if (data.unified) {
+    unsubscribe = { kind: UNSUBSCRIBE_KIND.COMBINED_DIGEST, frequency: type }
+  } else if (!data.search) {
+    unsubscribe = { kind: UNSUBSCRIBE_KIND.GROUP_DIGEST, groupId: data.group_id }
+  }
+
   return personalizeData(user, type, data, opts)
     .then(async data => {
       if (!data) return { hasContent: false, result: false }
@@ -84,6 +92,7 @@ const deliverToUser = (user, type, data, opts = {}) => {
           name: senderNameViaHylo(senderName, locale),
           reply_to: 'DoNotReply@hylo.com'
         },
+        unsubscribe,
         version: 'Spaces'
       }, locale)
       return { hasContent: true, result }

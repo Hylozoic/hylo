@@ -1,7 +1,10 @@
 import { curry, merge } from 'lodash'
 import { format } from 'util'
 import { normalizeLocaleToFull } from '../../lib/localeHelpers'
+import { ESSENTIAL_TAGS } from '../../lib/email/emailTags'
+import { prepareBulkEmail } from '../../lib/email/prepareBulkEmail'
 import { senderNameViaHylo } from '../../lib/email/senderNameViaHylo'
+import { UNSUBSCRIBE_KIND } from '../../lib/email/unsubscribeKinds'
 import sentry from '../../lib/sentry'
 
 const api = require('sendwithus')(process.env.SENDWITHUS_KEY)
@@ -83,7 +86,19 @@ const transactionalOptions = {
   }
 }
 
-const simpleEmailSender = baseOptions => (address, templateId, data, extraOptions, locale = 'en-US') => {
+// Resolved instead of `false` when the address is undeliverable, so that callers don't retry
+const SKIPPED = 'skipped'
+
+const deliver = async (baseOptions, emailOpts, unsubscribe) => {
+  if (baseOptions === transactionalOptions) return sendEmail({ ...emailOpts, tags: ESSENTIAL_TAGS })
+  if (emailSendingDisabled()) return sendEmail(emailOpts)
+  const prepared = await prepareBulkEmail(emailOpts, unsubscribe)
+  return prepared ? sendEmail(prepared) : SKIPPED
+}
+
+// `unsubscribe` in extraOptions or opts says what a one-click unsubscribe from the email switches off
+// (see lib/email/unsubscribeKinds.js). Without it the email links to the notification settings.
+const simpleEmailSender = baseOptions => (address, templateId, data, { unsubscribe, ...extraOptions } = {}, locale = 'en-US') => {
   if (isDemoAddress(address)) return Promise.resolve(false)
   const emailOpts = merge({}, baseOptions, {
     email_id: templateId,
@@ -95,7 +110,7 @@ const simpleEmailSender = baseOptions => (address, templateId, data, extraOption
     emailOpts.version_name = emailOpts.version
     delete emailOpts.version
   }
-  return sendEmail(emailOpts)
+  return deliver(baseOptions, emailOpts, unsubscribe)
 }
 
 const sendSimpleEmail = simpleEmailSender(bulkOptions)
@@ -117,7 +132,7 @@ const emailWithOptionsSender = baseOptions => curry((templateId, opts) => {
     emailOpts.version_name = opts.version
   }
 
-  return sendEmail(emailOpts)
+  return deliver(baseOptions, emailOpts, opts.unsubscribe)
 })
 
 const sendEmailWithOptions = emailWithOptionsSender(bulkOptions)
@@ -348,10 +363,10 @@ Profile: ${opts.actorProfileUrl}
   sendTrackAccessPurchased: sendTransactionalEmailWithOptions('tem_T63TXtFjmyqhyrw8yfp6YwH8'),
 
   sendMessageDigest: opts =>
-    sendEmailWithOptions('tem_y8HpjwxFSxC9jRqwfVpPxY8d', opts),
+    sendEmailWithOptions('tem_y8HpjwxFSxC9jRqwfVpPxY8d', { ...opts, unsubscribe: { kind: UNSUBSCRIBE_KIND.MESSAGE_DIGEST } }),
 
   sendCommentDigest: opts =>
-    sendEmailWithOptions('tem_Kyq6CbvMmbdjcf7KvpJJFpmX', opts),
+    sendEmailWithOptions('tem_Kyq6CbvMmbdjcf7KvpJJFpmX', { ...opts, unsubscribe: { kind: UNSUBSCRIBE_KIND.COMMENT_DIGEST } }),
 
   sendChatDigest: opts =>
     sendEmailWithOptions('tem_XjjSPdy6ykMpwq4JGpchmFk6', opts),

@@ -37,6 +37,7 @@ export default gql`
       region
     }
     email
+    emailUndeliverable
     emailValidated
     pendingEmail
     bannerUrl

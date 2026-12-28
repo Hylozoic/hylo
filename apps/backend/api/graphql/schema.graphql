@@ -2119,6 +2119,8 @@ type Me {
   groupsTotal: Int
   # The email used to log in (not publicly shared in the app)
   email: String
+  # Whether email to the logged in user's address bounces
+  emailUndeliverable: Boolean
   # Whether the logged in user has validated their email address or not
   emailValidated: Boolean
   # DEPRECATED: always null. Kept so older mobile app builds can still query it

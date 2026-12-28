@@ -4,6 +4,7 @@
 import RedisClient from '../services/RedisClient'
 import { normalizeLocaleToFull } from '../../lib/localeHelpers'
 import { ensureGroupParent, groupDisplayNameWithParent, senderNameViaHylo } from '../../lib/email/senderNameViaHylo'
+import { UNSUBSCRIBE_KIND } from '../../lib/email/unsubscribeKinds'
 
 // See docs/spaces-and-views-engineering-spec.md section 2.6 / 3.2
 
@@ -140,14 +141,14 @@ module.exports = bookshelf.Model.extend({
 
   /**
    * Spaces have no channel settings of their own in the UI, so a space membership
-   * follows the parent group membership's sendEmail when there is one.
+   * follows the parent group membership's settings when there is one.
+   * A digestFrequency of 'never' stops chat digests too: it is what unsubscribing from one sets.
    */
   emailEnabledFor: async function (membership, group) {
-    if (group.get('type') === 'space' && group.get('parent_id')) {
-      const parentMembership = await GroupMembership.forPair(membership.get('user_id'), group.get('parent_id')).fetch()
-      if (parentMembership) return !!parentMembership.getSetting('sendEmail')
-    }
-    return !!membership.getSetting('sendEmail')
+    const parentMembership = group.get('type') === 'space' && group.get('parent_id') &&
+      await GroupMembership.forPair(membership.get('user_id'), group.get('parent_id')).fetch()
+    const governing = parentMembership || membership
+    return !!governing.getSetting('sendEmail') && governing.getSetting('digestFrequency') !== 'never'
   },
 
   /**
@@ -261,6 +262,7 @@ module.exports = bookshelf.Model.extend({
             email: user.get('email'),
             locale,
             version: 'Spaces',
+            unsubscribe: { kind: UNSUBSCRIBE_KIND.GROUP_DIGEST, groupId: group.id },
             sender: {
               name: senderNameViaHylo(chatRoomName, locale),
               reply_to: 'DoNotReply@hylo.com'

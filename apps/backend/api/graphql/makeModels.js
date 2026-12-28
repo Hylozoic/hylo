@@ -23,6 +23,7 @@ import {
 } from './filters'
 import { LOCATION_DISPLAY_PRECISION } from '../../lib/constants'
 import { parseAcceptedPostTypes } from '../models/post/validatePostData'
+import { EMAIL_UNDELIVERABLE_SETTING } from '../../lib/email/undeliverable'
 import { canEditPost } from '../models/post/postEditPermissions'
 import { boardGroupIdsForMember, placementsForPost } from '../models/task/placement'
 import { listBlockingSpaces } from '../models/space/convertChatSpaceToDiscussion'
@@ -428,6 +429,7 @@ export default function makeModels (userId, isAdmin) {
       ],
       getters: {
         blockedUsers: u => u.blockedUsers().fetch(),
+        emailUndeliverable: u => !!u.getSetting(EMAIL_UNDELIVERABLE_SETTING),
         hasStripeAccount: u => u.hasStripeAccount(),
         isAdmin: u => isAdmin || false,
         membershipCommonRoles: emptyQuerySet,
