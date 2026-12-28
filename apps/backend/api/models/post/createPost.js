@@ -12,6 +12,7 @@ import {
 import { trackPostCreated } from '../../../lib/analytics/track'
 import { setupNewTask } from '../task/assignees'
 import { assertCanCreateLiveRoomPost, saveLiveRoomForPost } from '../../graphql/mutations/live_rooms'
+import { findOutsideMembers } from '../group/outsideMentions'
 
 export default async function createPost (userId, params) {
   await assertCanCreateSilentPost(userId, params)
@@ -75,10 +76,12 @@ async function assertCanCreateSilentPost (userId, params) {
   }
 }
 
-export function afterCreatingPost (post, opts) {
+export async function afterCreatingPost (post, opts) {
   const userId = post.get('user_id')
   const mentioned = RichText.getUserMentions(post.details())
-  const followerIds = uniq(mentioned.concat(userId))
+  // People outside the space are only notified of the mention, so they don't follow the post
+  const outsideMembers = await findOutsideMembers({ actorId: userId, groupIds: opts.group_ids, userIds: mentioned })
+  const followerIds = uniq(mentioned.concat(userId)).filter(id => !outsideMembers.has(String(id)))
   const trx = opts.transacting
   const trxOpts = pick(opts, 'transacting')
   return Promise.all(flatten([

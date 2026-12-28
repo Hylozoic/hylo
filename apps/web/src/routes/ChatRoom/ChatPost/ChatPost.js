@@ -453,6 +453,7 @@ export default function ChatPost ({
               containerClassName='ml-[42px] overflow-visible [&_p]:my-[3px]'
               contentHTML={details}
               groupIds={groupIds}
+              suggestParentMembers
               onEscape={handleEditCancel}
               onEnter={handleEditSave}
               placeholder='Edit Post'

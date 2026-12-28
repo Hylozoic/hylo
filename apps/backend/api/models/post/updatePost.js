@@ -57,9 +57,11 @@ export default function updatePost (userId, id, params) {
         // also before saving: which task fields this update changes, for the task event log
         const taskFields = post.isTask() ? changedTaskFields(post, attrs) : []
 
+        const previousHtml = post.get('description')
+
         return post.save(attrs, { patch: true, transacting })
           .tap(updatedPost => logTaskEdit({ post: updatedPost, fields: taskFields, actorId: userId, transacting }))
-          .tap(updatedPost => afterUpdatingPost(updatedPost, { params: paramsForUpdate, userId, eventChanges, transacting }))
+          .tap(updatedPost => afterUpdatingPost(updatedPost, { params: paramsForUpdate, userId, eventChanges, previousHtml, transacting }))
       })))
     .then(post => {
       if (remoteImageUrls.length > 0) {
@@ -92,6 +94,7 @@ export function afterUpdatingPost (post, opts) {
     params: { requests, group_ids, topicNames, memberIds, eventInviteeIds, proposalOptions }, // eslint-disable-line camelcase
     userId,
     eventChanges,
+    previousHtml,
     transacting
   } = opts
 
@@ -101,7 +104,7 @@ export function afterUpdatingPost (post, opts) {
       updateGroups(post, group_ids, transacting),
       updateAllMedia(post, params, transacting),
       Tag.updateForPost(post, topicNames, userId, transacting),
-      updateFollowers(post, transacting)
+      updateFollowers(post, transacting, { groupIds: group_ids, previousHtml })
     ]))
     .then(() => post.isEvent() && Queue.classMethod('Post', 'processEventUpdated', { postId: post.id, eventInviteeIds, userId, eventChanges }))
     .then(() => saveLiveRoomForPost(post, params, { transacting, userId }))

@@ -9,6 +9,7 @@ import { ensureGroupParent, groupDisplayNameWithParent, senderNameForGroup, send
 import { isReplyToReader } from './notification/isReplyToReader'
 import { PRIORITY_REASONS } from './notification/priorityReasons'
 import { pushGroupingFor, pushIdempotencyKey } from './notification/pushGrouping'
+import { outsideSpaceForMention } from './group/outsideMentions'
 
 // Workers run sendUnsent concurrently; rows claimed longer ago than this are eligible again.
 const STALE_NOTIFICATION_CLAIM_MINUTES = 30
@@ -37,7 +38,8 @@ async function groupNameForNewPostEmail (group) {
 // Prefers the activity's group_id, but only if the reader is actually a member of it.
 // Falls back to groupForFrontendRouteForUser, which checks post groups against the reader's
 // memberships and returns null for public posts (producing a /public/post/... URL).
-// Never returns a group the reader is not a member of.
+// The only group it returns that the reader is not a member of is an Open space they were mentioned
+// in from outside: that link shows the space's join page, then the post once they join.
 async function groupForNotificationForUser (post, activity, userId) {
   const activityGroupId = activity.get('group_id')
   if (activityGroupId) {
@@ -46,7 +48,7 @@ async function groupForNotificationForUser (post, activity, userId) {
       return Group.find(activityGroupId)
     }
   }
-  return post.groupForFrontendRouteForUser(userId)
+  return await post.groupForFrontendRouteForUser(userId) || outsideSpaceForMention(activity, post)
 }
 
 const UNSENT_NOTIFICATION_BATCH_SIZE = 200
@@ -748,6 +750,8 @@ module.exports = bookshelf.Model.extend({
     const locale = this.locale()
 
     const group = await groupForNotificationForUser(post, this.relations.activity, reader.id)
+    // Replying by email adds a comment, so someone who isn't in the space gets no reply address
+    const canReply = !group || await GroupMembership.hasActiveMembership(reader, group)
 
     const clickthroughParams = '?' + new URLSearchParams({
       ctt: 'post_mention_email',
@@ -759,8 +763,7 @@ module.exports = bookshelf.Model.extend({
       email: reader.get('email'),
       locale,
       sender: {
-        address: replyTo,
-        reply_to: replyTo,
+        ...(canReply && { address: replyTo, reply_to: replyTo }),
         name: senderNameViaHylo(user.get('name'), locale)
       },
       data: {
