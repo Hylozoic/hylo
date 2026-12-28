@@ -14,10 +14,10 @@ jest.mock('@hylo/presenters/GroupViewPresenter', () => {
   return {
     ...actual,
     __esModule: true,
-    // With the item Hylo Pro adds
+    // With the item Hylo Pro adds, unless the real menu already has it
     getStaticMenuViews: args => {
       const views = actual.getStaticMenuViews(args)
-      return args.isMyContext
+      return args.isMyContext && !views.some(v => v.type === 'support')
         ? [...views, { type: 'support', context: 'my', icon: 'Heart', name: 'view-my-support', id: 'view-my-support', order: 99 }]
         : views
     }
