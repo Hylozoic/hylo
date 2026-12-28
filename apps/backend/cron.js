@@ -12,6 +12,7 @@ const OIDCAdapter = require('./api/services/oidc/KnexAdapter')
 const { computeDueSnapshots } = require('./lib/analytics/snapshots')
 const { computeDailyCounts } = require('./lib/analytics/dailyCounts')
 const { utcDay } = require('./lib/analytics/periods')
+const { runDaily: buildSitemap } = require('./api/services/Sitemap')
 const { sendTaskDueReminders } = require('./api/models/task/notifications')
 const { syncLiveRoomUsageSafely } = require('./lib/liveRoomUsage')
 const { refreshLiveRoomRecordingsSafely } = require('./api/graphql/mutations/live_room_recordings')
@@ -69,6 +70,9 @@ const daily = now => {
     sails.log.debug(`Sent ${count} API key expiry reminders`)
     return count
   }).catch(err => sails.log.error('API key expiry reminders failed; continuing daily tasks', err)))
+
+  sails.log.debug('Building the sitemap')
+  tasks.push(buildSitemap())
 
   sails.log.debug('Cleaning up expired OIDC payloads')
   tasks.push(OIDCAdapter.cleanupExpired().then(count => {
