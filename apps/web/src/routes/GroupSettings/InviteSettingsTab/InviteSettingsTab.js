@@ -12,6 +12,7 @@ import { isEmpty } from 'lodash'
 import Button from 'components/Button'
 import Icon from 'components/Icon'
 import Loading from 'components/Loading'
+import useRecordInviteShared from 'components/SetupChecklist/useRecordInviteShared'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -551,8 +552,13 @@ function InviteSettingsTab (props) {
       })
   }
 
-  const onCopyPublicLink = () => setTemporaryState(setCopiedPublicLink, true)
+  const recordInviteShared = useRecordInviteShared(group)
+  const onCopyPublicLink = () => {
+    setTemporaryState(setCopiedPublicLink, true)
+    recordInviteShared()
+  }
   const onCopyInviteLink = id => {
+    recordInviteShared()
     setCopiedInviteLinkId(id)
     setTimeout(() => setCopiedInviteLinkId(current => current === id ? null : current), 3000)
   }

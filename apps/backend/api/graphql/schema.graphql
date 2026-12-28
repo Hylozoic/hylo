@@ -1013,6 +1013,8 @@ type Group {
   inviteLinks: [GroupInviteLink]
   # Who can invite new people: 'everyone' or 'stewards'. Null for spaces, and for anyone without the Administration responsibility
   invitePolicy: String
+  # What the founder of a new group has done to set it up. Null for spaces, and for anyone without the Administration responsibility
+  setupChecklist: GroupSetupChecklist
   # A string describing the physical location of this group in the world
   location: String
   # The fully geocoded location object
@@ -2220,6 +2222,22 @@ type MembershipCommonRoleQuerySet {
   items: [MembershipCommonRole]
 }
 
+# Progress on setting up a new group, for the checklist its founder sees
+type GroupSetupChecklist {
+  # Whether the current user created the group
+  isCreator: Boolean
+  # Whether anyone but the founder is or has been a member
+  hasOtherMembers: Boolean
+  # Whether anyone but the founder has an active post in the group. Chat messages count, chat activity notices don't
+  hasPostByOthers: Boolean
+  # Whether the founder has an active post in the group that isn't a chat message or an event
+  hasCreatorPost: Boolean
+  # Whether the group has an active event
+  hasEvent: Boolean
+  # Whether anyone has been invited to the group by email. Invite links don't count
+  hasInvitation: Boolean
+}
+
 # Settings for a user's group membership
 type MembershipSettings {
   # When the member last accepted the agreements of the group
@@ -2238,6 +2256,10 @@ type MembershipSettings {
   showJoinForm: Boolean
   # Whether the user wants to get mobile app push notifications from this group
   sendPushNotifications: Boolean
+  # When the founder of a group closed its setup checklist
+  setupChecklistDismissedAt: Date
+  # When the founder of a group first shared one of its links, for the setup checklist
+  setupChecklistInvitedAt: Date
 }
 
 # A direct message sent in a specific thread
@@ -4759,6 +4781,10 @@ input MembershipSettingsInput {
   showJoinForm: Boolean
   # Whether to mobile push notifications for this Group
   sendPushNotifications: Boolean
+  # When the founder of a group closed its setup checklist
+  setupChecklistDismissedAt: Date
+  # When the founder of a group first shared one of its links, for the setup checklist
+  setupChecklistInvitedAt: Date
 }
 
 # Data for updating a message in a direct message thread

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Underline button in the editor toolbar. Ctrl/Cmd-U also works.
+- A "Get your group started" card in the menu of a new group. It helps the founder invite people, write a welcome post and add a first event, and goes away once someone else joins or posts.
 - On phones, a dot on the navigation button shows when you have new activity.
 
 ### Changed
