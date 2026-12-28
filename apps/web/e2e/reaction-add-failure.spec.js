@@ -7,16 +7,13 @@
  * the seeded posts the phone project would need.
  */
 import { test, expect } from '@playwright/test'
-import { createRequire } from 'module'
-import path from 'path'
+import { serveEmojiData } from './helpers/serveEmojiData.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 
 const POST_ID = '2'
 const FLAG = '🇧🇷'
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR
 const uiTimeout = { timeout: 60000 }
-// The picker fetches its emoji data from jsdelivr; serve the backend's copy (same version) instead
-const EMOJI_DATA = createRequire(path.resolve(import.meta.dirname, '../../backend/package.json')).resolve('@emoji-mart/data')
 
 test.skip(({ isMobile }) => isMobile, 'Desktop only, see above')
 test.describe.configure({ timeout: 180000 })
@@ -34,7 +31,7 @@ const deleteReaction = (page, emojiFull) => page.evaluate(async ({ postId, emoji
 }, { postId: POST_ID, emojiFull })
 
 async function openPost (page) {
-  await page.route('https://cdn.jsdelivr.net/npm/@emoji-mart/data**', route => route.fulfill({ path: EMOJI_DATA }))
+  await serveEmojiData(page)
   await page.goto(`/post/${POST_ID}`)
   await waitPastRootSessionLoading(page)
   await expect(page.getByText('E2E Multi Public Post').first()).toBeVisible(uiTimeout)

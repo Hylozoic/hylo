@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
+import { holdToast } from './helpers/holdToast.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 
 /**
@@ -123,7 +124,7 @@ test('completing or reopening a task shows a toast whose Undo reverses it, colum
     (await graphql(page, 'query ($id: ID) { post(id: $id) { fulfilledAt taskPlacements { statusName } } }', { id: postId })).post
 
   // From the card: done, then Undo puts it back in To do
-  await card.getByTestId('task-card-done-toggle').click()
+  await holdToast(toast, () => card.getByTestId('task-card-done-toggle').click())
   await expect(toast).toContainText(`Marked "${title}" as done`, uiTimeout)
   await expect(column('Complete').getByTestId('task-card').filter({ hasText: title })).toBeVisible(uiTimeout)
   await expect.poll(async () => (await placement()).taskPlacements[0].statusName, uiTimeout).toBe('Complete')
@@ -137,7 +138,7 @@ test('completing or reopening a task shows a toast whose Undo reverses it, colum
   await waitPastRootSessionLoading(page)
   const stillOpen = page.locator('.PostCompletion').getByRole('switch')
   await expect(stillOpen).toBeVisible(uiTimeout)
-  await stillOpen.click()
+  await holdToast(toast, () => stillOpen.click())
   await expect(toast).toContainText(`Marked "${title}" as done`, uiTimeout)
   await expect.poll(async () => (await placement()).taskPlacements[0].statusName, uiTimeout).toBe('Complete')
   await toast.getByRole('button', { name: 'Undo' }).click()

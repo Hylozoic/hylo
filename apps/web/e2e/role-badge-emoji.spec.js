@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
+import { serveEmojiData } from './helpers/serveEmojiData.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 
 /**
@@ -14,6 +15,7 @@ test.describe.configure({ timeout: 120000 })
 const screenshotDir = path.resolve(import.meta.dirname, 'screenshots')
 
 test('new role/badge explains the emoji box and names the missing emoji', async ({ page }, testInfo) => {
+  await serveEmojiData(page)
   await page.goto('/groups/e2e-public-group/settings/roles')
   await waitPastRootSessionLoading(page)
 
