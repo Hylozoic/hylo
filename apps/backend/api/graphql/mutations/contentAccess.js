@@ -133,7 +133,8 @@ async function grantAccessToSingleUser ({
   groupRoleId,
   expiresAt,
   reason,
-  emailContext
+  emailContext,
+  notifyStewards
 }) {
   const access = await ContentAccess.grantAccess({
     userId,
@@ -148,7 +149,7 @@ async function grantAccessToSingleUser ({
 
   if (groupId) {
     try {
-      await GroupMembership.ensureMembership(userId, groupId)
+      await GroupMembership.ensureMembership(userId, groupId, { notifyStewards })
 
       if (process.env.NODE_ENV === 'development') {
         console.log(`Created group membership for user ${userId} in group ${groupId} via admin grant`)
@@ -282,7 +283,9 @@ module.exports = {
             groupRoleId,
             expiresAt,
             reason,
-            emailContext
+            emailContext,
+            // One notice per member of the group would flood the stewards
+            notifyStewards: false
           })
           grantedCount += 1
         }
