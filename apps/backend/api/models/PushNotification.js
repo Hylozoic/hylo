@@ -187,6 +187,10 @@ module.exports = bookshelf.Model.extend({
     return getLocaleStrings(locale).textForDonationFrom({ actor, postName, amount })
   },
 
+  textForInvitationAccepted: function (group, actor, locale) {
+    return getLocaleStrings(locale).textForInvitationAccepted({ group, actor })
+  },
+
   textForMemberJoinedGroup: function (group, actor, locale) {
     return getLocaleStrings(locale).textForMemberJoinedGroup({ group, actor })
   },

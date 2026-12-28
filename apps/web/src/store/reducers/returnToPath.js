@@ -1,5 +1,5 @@
-import { isEmpty } from 'lodash/fp'
 import { LOGOUT, SET_RETURN_TO_PATH } from 'store/constants'
+import { sanitizeReturnToPath } from 'util/returnToPath'
 
 // The initial state is set from localStorage such that on reload
 // the stored `returnToPath` will be retrieved. It is reset along with
@@ -8,15 +8,14 @@ import { LOGOUT, SET_RETURN_TO_PATH } from 'store/constants'
 // localstate stuff. Keeping both for now to honor existing use of
 // selectors and actions.
 export const initialState = (typeof window !== 'undefined')
-  ? JSON.parse(window.localStorage.getItem('returnToPath'))
+  ? sanitizeReturnToPath(JSON.parse(window.localStorage.getItem('returnToPath')))
   : {}
 
 export default function returnToPath (state = initialState, { type, payload }) {
   switch (type) {
     case SET_RETURN_TO_PATH: {
-      const returnToPath = isEmpty(payload.returnToPath)
-        ? null
-        : payload.returnToPath
+      // null for anything that would leave the app
+      const returnToPath = sanitizeReturnToPath(payload.returnToPath)
 
       setReturnToPathLocalState(returnToPath)
 

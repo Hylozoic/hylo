@@ -89,6 +89,7 @@ exports.hi = {
   textForJoinRequest: ({ actor, groupName, parentGroupName }) => parentGroupName
     ? `${actor.get('name')} ने ${parentGroupName} में ${groupName} में शामिल होने के लिए कहा`
     : `${actor.get('name')} ने ${groupName} में शामिल होने के लिए कहा`,
+  textForInvitationAccepted: ({ group, actor }) => `${actor.get('name')} ${group.get('name')} में शामिल हुए, नमस्ते कहें`,
   textForMemberJoinedGroup: ({ group, actor }) => `${group.get('name')} में नया सदस्य शामिल हुआ: ${actor.get('name')}`,
   textForTask: ({ post, actor, reason, meta = {} }) => {
     const name = post.summary()

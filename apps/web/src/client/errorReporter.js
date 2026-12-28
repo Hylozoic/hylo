@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/react'
 import continueNativeTrace from 'client/continueNativeTrace'
 import isBrowserNetworkError, { browserNetworkErrorIgnorePatterns } from 'client/isBrowserNetworkError'
 import { isSandboxMode } from 'sandbox/isSandbox'
+import { redactInvitations } from 'util/redactInvitation'
 
 /*
   Sentry-backed error reporter (replaces the old Rollbar integration).
@@ -38,7 +39,10 @@ if (enabled) {
     tracesSampleRate: 0,
     maxBreadcrumbs: SENTRY_DEBUG ? 200 : 50,
     // Drop fetch transport failures (offline, aborted, blocked). No HTTP status, nothing to fix.
-    ignoreErrors: browserNetworkErrorIgnorePatterns()
+    ignoreErrors: browserNetworkErrorIgnorePatterns(),
+    // Sentry adds page addresses by itself; keep invitation links out of them
+    beforeSend: event => event.request ? { ...event, request: redactInvitations(event.request) } : event,
+    beforeBreadcrumb: breadcrumb => breadcrumb.data ? { ...breadcrumb, data: redactInvitations(breadcrumb.data) } : breadcrumb
   })
 
   window.__hyloSentryTest = () => {

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. The API now enforces the tagline limit, and both limits are shared with the web app through `@hylo/shared`.
 - Password reset, verification, purchase, renewal and refund emails are no longer marked as bulk mail, so they are less likely to land in spam or Promotions.
+- The person who sent an email invitation gets an in-app and push notification when it is accepted, instead of the general one about new members. `checkInvitation` returns `invitedBy` for email invitations.
 - RSVP, export and comment digest emails use the reader's language.
 - "Introduce yourself" in the join-approved email opens the post composer.
 

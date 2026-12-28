@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid'
 import EnsureLoad from './mixins/EnsureLoad'
 import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
 import { track } from '../../lib/analytics/track'
+import { notifyInviter } from './invitation/notifyInviter'
 
 module.exports = bookshelf.Model.extend(Object.assign({
   tableName: 'group_invites',
@@ -50,11 +51,14 @@ module.exports = bookshelf.Model.extend(Object.assign({
   // this should always return the membership, regardless of whether the
   // invitation is unused, whether the membership already exists, and whether
   // the tag follow already exists
-  async use (userId, { transacting } = {}) {
+  // wasMember: whether the person was in the group before accepting. Pass it when they were
+  // added to the group just before this call; otherwise it is read from their membership.
+  async use (userId, { transacting, wasMember } = {}) {
     const user = await User.find(userId, { transacting })
     const group = await this.group().fetch({ transacting })
+    const existingMembership = await GroupMembership.forPair(user, group).fetch({ transacting })
     const membership =
-      await GroupMembership.forPair(user, group).fetch({ transacting }) ||
+      existingMembership ||
       await user.joinGroup(group, {
         analyticsSource: GroupMembership.JoinSource.EMAIL_INVITE,
         analyticsProperties: {
@@ -109,6 +113,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
         targetUserId: this.get('invited_by_id'),
         occurredAt: usedAt
       })
+      if (!(wasMember ?? !!existingMembership)) await notifyInviter(this, userId, { transacting })
     }
 
     return membership

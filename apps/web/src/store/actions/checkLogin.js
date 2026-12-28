@@ -27,6 +27,7 @@ export default function checkLogin () {
               alreadySeenTour
               toursSeen
               hideRsvpCalendarPrompt
+              profileNudge
               colorScheme
               dmNotifications
               commentNotifications

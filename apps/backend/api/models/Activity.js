@@ -168,6 +168,7 @@ module.exports = bookshelf.Model.extend({
     JoinRequest: 'joinRequest',
     GroupInvitation: 'groupInvitation',
     MemberJoinedGroup: 'memberJoinedGroup',
+    InvitationAccepted: 'invitationAccepted', // someone joined with the email invitation you sent
     GroupChildGroupInvite: 'groupChildGroupInvite',
     GroupChildGroupInviteAccepted: 'groupChildGroupInviteAccepted',
     GroupParentGroupJoinRequest: 'groupParentGroupJoinRequest',
