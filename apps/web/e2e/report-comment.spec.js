@@ -49,6 +49,9 @@ async function setUpPost (page) {
 
 const commentRow = (page, text) => page.locator('.CommentContainer').filter({ hasText: text })
 
+// By attribute: in Spanish the comment form's button has the same name
+const submitButton = page => page.locator('[data-tooltip-id="flagging-submit-tt"]')
+
 async function openPost (page, { group, postId }) {
   await page.goto(`/groups/${group.slug}/post/${postId}`)
   await waitPastRootSessionLoading(page)
@@ -72,10 +75,11 @@ test('a comment can be reported to the group, and moderators see it above the po
   await report.click()
 
   await expect(page.getByRole('heading', { name: 'Report comment' })).toBeVisible(uiTimeout)
-  const submit = page.getByRole('button', { name: 'Submit' })
+  const submit = submitButton(page)
   await page.getByText(AGREEMENT).click()
   await expect(submit).toBeDisabled()
   await page.getByPlaceholder('What was wrong?').fill('This is an insult.')
+  await page.getByText("The report goes to the group's moderators.").scrollIntoViewIfNeeded()
   await screenshot(page, 'report-form')
   await holdToast(page.getByText(`Your report has been sent to moderators of the ${seeded.group.name}`), () => submit.click())
   await expect(page.getByRole('heading', { name: 'Report comment' })).toHaveCount(0)
@@ -89,6 +93,7 @@ test('a comment can be reported to the group, and moderators see it above the po
   const box = page.getByTestId('reported-comment')
   await expect(box).toContainText(THEIR_COMMENT, uiTimeout)
   await expect(box.getByRole('link', { name: 'E2E Member A' })).toHaveAttribute('href', new RegExp(`/groups/${seeded.group.slug}/members/\\d+$`))
+  await box.evaluate(el => el.scrollIntoView({ block: 'start' }))
   await screenshot(page, 'moderation-list')
 })
 
@@ -103,12 +108,15 @@ test('the report form and moderation list are translated', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Denunciar comentario' })).toBeVisible(uiTimeout)
   await page.getByText(AGREEMENT).click()
   await page.getByPlaceholder('¿Que está mal?').fill('Es un insulto.')
+  await page.getByText('La denuncia se envía a los moderadores del grupo.').scrollIntoViewIfNeeded()
   await screenshot(page, 'report-form-es')
-  await page.getByRole('button', { name: 'Enviar' }).click()
+  await submitButton(page).click()
   await expect(page.getByRole('heading', { name: 'Denunciar comentario' })).toHaveCount(0, uiTimeout)
 
   await page.goto(`/groups/${seeded.group.slug}/moderation`)
   await waitPastRootSessionLoading(page)
-  await expect(page.getByTestId('reported-comment')).toContainText('Comentario denunciado', uiTimeout)
+  const box = page.getByTestId('reported-comment')
+  await expect(box).toContainText('Comentario denunciado', uiTimeout)
+  await box.evaluate(el => el.scrollIntoView({ block: 'start' }))
   await screenshot(page, 'moderation-list-es')
 })
