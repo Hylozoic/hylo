@@ -103,7 +103,7 @@ export default function EmailUnsubscribe () {
       <main className='m-auto w-full max-w-md p-4'>
         <div className='rounded-xl bg-card p-6 text-foreground shadow-lg' data-testid={`email-unsubscribe-${status}`}>
           <div role='status'>
-            {content.title && <h1 className='mt-0 mb-2 text-xl font-bold'>{content.title}</h1>}
+            {content.title && <h1 className='mt-0 mb-2 px-0 text-xl font-bold'>{content.title}</h1>}
             {content.text && <p className='mb-0 break-words'>{content.text}</p>}
           </div>
           {(status === 'ask' || status === 'saving') && (
@@ -117,7 +117,8 @@ export default function EmailUnsubscribe () {
             </Button>
           )}
           {status !== 'loading' && (
-            <Link to={isAuthorized ? SETTINGS_PATH : LOGIN_TO_SETTINGS_PATH} className='mt-4 block text-center text-sm text-foreground underline'>
+            // !underline: a global rule removes it on touch screens
+            <Link to={isAuthorized ? SETTINGS_PATH : LOGIN_TO_SETTINGS_PATH} className='mt-4 block text-center text-sm text-foreground !underline'>
               {isAuthorized ? t('Notification Settings') : t('Log in to change your notification settings')}
             </Link>
           )}

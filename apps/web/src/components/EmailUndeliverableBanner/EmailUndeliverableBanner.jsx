@@ -33,9 +33,10 @@ export default function EmailUndeliverableBanner () {
   return (
     <div role='status' data-testid='email-undeliverable-banner' className='flex shrink-0 items-center gap-2 border-b border-foreground/10 bg-card px-4 py-2 text-sm text-foreground'>
       <MailWarning className='h-5 w-5 shrink-0 text-accent' aria-hidden='true' />
-      <p className='mb-0 min-w-0 flex-1'>
+      <p className='my-0 min-w-0 flex-1'>
         {t("We can't deliver email to your address.")}{' '}
-        <Link to='/my/account' className='text-foreground underline'>{t('Check it in your account settings')}</Link>
+        {/* !underline: a global rule removes it on touch screens */}
+        <Link to='/my/account' className='text-foreground !underline'>{t('Check it in your account settings')}</Link>
       </p>
       <button type='button' aria-label={t('Dismiss')} onClick={dismiss} className='shrink-0 rounded-full p-1 opacity-60 hover:opacity-100'>
         <X className='h-4 w-4' />
