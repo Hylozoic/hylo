@@ -86,7 +86,7 @@ test.describe('Account deletion', () => {
     expect(sql(`select active, name from users where id = ${user.id}`)).toBe('f|Deleted User')
 
     await fillLogin(page, user.email)
-    await expect(page.getByText('Incorrect email or password')).toBeVisible(uiTimeout)
+    await expect(page.getByText('that Email and Password combination didn\'t work')).toBeVisible(uiTimeout)
   })
 
   test('says so when it fails, and lets the person try again', async ({ page }) => {
