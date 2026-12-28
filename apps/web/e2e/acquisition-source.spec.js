@@ -98,8 +98,8 @@ test('sign-up works when storage is blocked', async ({ page }, testInfo) => {
   // Only this feature's key, so the page is otherwise in its normal state
   await page.addInitScript(key => {
     for (const method of ['getItem', 'setItem', 'removeItem']) {
-      const original = Storage.prototype[method]
-      Storage.prototype[method] = function (name, ...rest) {
+      const original = window.Storage.prototype[method]
+      window.Storage.prototype[method] = function (name, ...rest) {
         if (name === key) {
           window.__blockedSourceCalls = (window.__blockedSourceCalls || 0) + 1
           throw new Error('SecurityError')
