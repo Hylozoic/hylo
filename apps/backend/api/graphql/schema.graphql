@@ -4633,6 +4633,9 @@ type HyloProChargeEvent {
   updatedAt: Date
 }
 
+# The group a Hylo Pro subscription or grant belongs to, with only what the staff management page
+# shows (also what hyloProGroups finds for the grant form). Not the full Group type, so staff can see
+# which group it is without being a member of it
 type HyloProAdminGroup {
   id: ID
   name: String
@@ -4641,6 +4644,7 @@ type HyloProAdminGroup {
   type: String
 }
 
+# The Hylo staff member who made a manual grant
 type HyloProAdminUser {
   id: ID
   name: String
