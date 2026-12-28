@@ -89,8 +89,10 @@ module.exports = bookshelf.Model.extend({
   /**
    * Revokes every key the user still has. Called when the account is deactivated or deleted.
    */
-  revokeAllForUser: function (userId) {
-    return ApiKey.query()
+  revokeAllForUser: function (userId, { transacting } = {}) {
+    const query = ApiKey.query()
+    if (transacting) query.transacting(transacting)
+    return query
       .where({ user_id: userId })
       .whereNull('revoked_at')
       .update({ revoked_at: new Date(), updated_at: new Date() })

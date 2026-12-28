@@ -73,6 +73,13 @@ const daily = now => {
 
 const hourly = now => {
   const tasks = [
+    User.requeueUnfinishedDeletions()
+      .then(count => sails.log.debug(`Queued ${count} unfinished account deletions again`))
+      .catch(err => {
+        sails.log.error('Queueing unfinished account deletions failed; continuing hourly tasks', err)
+        sentry.error(err)
+        return 0
+      }),
     sendTaskDueReminders()
       .then(count => sails.log.debug(`Sent ${count} task due reminders`))
       .catch(err => {

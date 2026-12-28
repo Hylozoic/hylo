@@ -1,4 +1,5 @@
 import path from 'path'
+import { chunk } from 'lodash'
 import aws from 'aws-sdk'
 import { parse } from 'url'
 import { PassThrough } from 'stream'
@@ -66,7 +67,21 @@ export function createS3StorageStream (uploadType, id, { userId, fileType, filen
   return wrapper
 }
 
-export function deleteS3Objects (urls) {
+// S3 deletes at most this many files per request
+const MAX_DELETE_OBJECTS = 1000
+
+/**
+ * Deletes the files behind these urls, ignoring empty ones and files that aren't in our bucket.
+ * Rejects if any could not be deleted. Files that no longer exist count as deleted.
+ */
+export async function deleteS3Objects (urls) {
+  const objects = urls
+    .filter((url) => url && url.includes('/evo-uploads/')) // remove nulls and urls for external media
+    .map((url) => {
+      return { Key: parse(url).path.slice(1) } // slice off the '/' at the start of the path, for a valid key
+    })
+  if (objects.length === 0) return
+
   ;[
     'AWS_ACCESS_KEY_ID',
     'AWS_SECRET_ACCESS_KEY',
@@ -74,28 +89,20 @@ export function deleteS3Objects (urls) {
     'UPLOADER_PATH_PREFIX'
   ].forEach(key => {
     if (!process.env[key]) {
-      throw new Error(`missing process.env.${key}`)
+      throw Object.assign(new Error(`missing process.env.${key}`), { code: `missing ${key}` })
     }
   })
-
-  const filteredUrls = urls
-    .filter((url) => url && url.includes('/evo-uploads/')) // remove nulls and urls for external media
-    .map((url) => {
-      return { Key: parse(url).path.slice(1) } // slice off the '/' at the start of the path, for a valid key
-    })
 
   const s3 = new aws.S3()
-  s3.deleteObjects({
-    Bucket: process.env.AWS_S3_BUCKET,
-    Delete: {
-      Objects: filteredUrls
+  for (const Objects of chunk(objects, MAX_DELETE_OBJECTS)) {
+    const { Errors: errors = [] } = await s3.deleteObjects({
+      Bucket: process.env.AWS_S3_BUCKET,
+      Delete: { Objects, Quiet: true }
+    }).promise()
+    if (errors.length > 0) {
+      throw Object.assign(new Error(`S3 could not delete ${errors.length} files`), { code: errors[0].Code })
     }
-  }, function (err, data) {
-    if (err) console.log(err, err.stack) // an error occurred
-    else {
-      console.log(data, 'Success')
-    }
-  })
+  }
 }
 
 // this is a modified PassThrough:

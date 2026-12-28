@@ -241,6 +241,8 @@ export { muteMessageThread, unmuteMessageThread } from './messageThread'
 
 export async function updateMe (sessionId, userId, changes, { ip } = {}) {
   const user = await User.find(userId)
+  if (!user) throw new GraphQLError('User not found')
+
   const convertedChanges = convertGraphqlData(changes)
 
   // A new email address only replaces the current one once it has been verified (see ./emailChange).

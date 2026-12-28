@@ -108,7 +108,7 @@ export const register = (fetchOne) => async (_, { name, password, anonymousId },
   try {
     const user = await User.find(context.currentUserId, {}, false)
 
-    if (!user) {
+    if (!user || user.isDeleted()) {
       throw new GraphQLError('Not authorized')
     }
 
@@ -214,17 +214,14 @@ export async function reactivateUser ({ userId }) {
   return { success: true }
 }
 
-export async function deleteUser ({ userId, sessionId }) {
+export async function deleteUser ({ userId, req }) {
   const user = await User.find(userId, {}, false)
+  if (!user) throw new GraphQLError('Not authorized')
 
-  await user.sanelyDeleteUser({ sessionId })
-  // The deletion removes this person's earlier events. Record the deletion after that.
-  track({
-    type: EVENT_TYPES.ACCOUNT_DELETED,
-    userId,
-    object: { type: 'user', id: userId },
-    occurredAt: new Date()
-  })
+  // So that an error reported from here on doesn't carry their name and email
+  sentry.setUser(null)
+  await user.sanelyDeleteUser()
+  await UserSession.destroy(req)
 
   return { success: true }
 }

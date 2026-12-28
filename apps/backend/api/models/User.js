@@ -2,7 +2,6 @@ import bcrypt from 'bcrypt'
 import crypto from 'crypto'
 import { has, isEmpty, merge, omit, pick, intersectionBy } from 'lodash'
 import { safeFetch } from '../../lib/safeFetch'
-import { v4 as uuidv4 } from 'uuid'
 import validator from 'validator'
 import { GraphQLError } from 'graphql'
 import { Validators } from '@hylo/shared'
@@ -10,6 +9,7 @@ import { normalizeLocaleToFull } from '../../lib/localeHelpers'
 import RedisClient from '../services/RedisClient'
 import HasSettings from './mixins/HasSettings'
 import { findThread } from './post/findOrCreateThread'
+import { finishAccountDeletion, isDeletedEmail, requeueUnfinishedDeletions, startAccountDeletion } from './user/accountDeletion'
 import { generateHyloJWT } from '../../lib/HyloJWT'
 import ical from 'ical-generator'
 import { withStandardConference } from './event/mixin'
@@ -298,6 +298,7 @@ module.exports = bookshelf.Model.extend(merge({
   },
 
   reactivate: function () {
+    if (this.isDeleted()) return Promise.reject(new GraphQLError('This account has been deleted'))
     const invalidReason = Validators.validateUser.name(this.get('name'))
     if (invalidReason) return Promise.reject(new GraphQLError(invalidReason))
     return this.save({ active: true })
@@ -309,95 +310,17 @@ module.exports = bookshelf.Model.extend(merge({
     return this.save({ active: false })
   },
 
-  deleteUserMedia: async function () {
-    const userId = this.get('id')
-    const userUrls = [this.get('banner_url'), this.get('avatar_url')]
-
-    const mediaUrls = await Media.findMediaUrlsForUser(userId)
-    const urls = mediaUrls.concat(userUrls)
-    Queue.classMethod('Media', 'deleteMediaByUrl', { urls })
+  /** Whether this account has been deleted, including while the cleanup job still has to run. */
+  isDeleted: function () {
+    return isDeletedEmail(this.get('email'))
   },
 
-  sanelyDeleteUser: async function ({ sessionId, transacting = {} }) {
-    /*
-      ### List of things to be done on account deletion ###
-
-      - Look up urls for all their possible uploads
-      - drop urls from external sources
-      - iterate through urls to delete each upload
-
-      - zero out content of their posts and comments
-      - remove other references to their user_id
-      - wipe their user record!
-    */
-
-    await this.deleteUserMedia()
-    await ApiKey.revokeAllForUser(this.id)
-    Queue.classMethod('User', 'clearSessionsFor', { userId: this.id, sessionId })
-    // TODO RESP: will need to add responsibilies, roles, etc to here, where they are missing (some roles are already handled)
-    const query = `
-    BEGIN;
-    UPDATE posts SET name = 'Post by deleted user', description = '', location = NULL, location_id = NULL WHERE user_id = ${this.id};
-    DELETE FROM user_connections WHERE (user_id = ${this.id}) OR (other_user_id = ${this.id});
-
-    UPDATE comments SET text = 'Comment by deleted user' WHERE user_id = ${this.id};
-
-    DELETE FROM thanks WHERE comment_id in (select id from comments WHERE user_id = ${this.id});
-    DELETE FROM thanks WHERE thanked_by_id = ${this.id};
-    DELETE FROM group_memberships_group_roles WHERE user_id = ${this.id};
-    DELETE FROM notifications WHERE activity_id in (select id from activities WHERE reader_id = ${this.id});
-    DELETE FROM notifications WHERE activity_id in (select id from activities WHERE actor_id = ${this.id});
-    DELETE FROM push_notifications WHERE user_id = ${this.id};
-    DELETE FROM activities WHERE actor_id = ${this.id};
-    DELETE FROM activities WHERE reader_id = ${this.id};
-
-    DELETE FROM contributions WHERE user_id = ${this.id};
-    DELETE FROM devices WHERE user_id = ${this.id};
-    DELETE FROM group_invites WHERE used_by_id = ${this.id};
-    DELETE FROM group_memberships WHERE user_id = ${this.id};
-    DELETE FROM linked_account WHERE user_id = ${this.id};
-    DELETE FROM group_join_questions_answers WHERE user_id = ${this.id};
-    DELETE FROM join_requests WHERE user_id = ${this.id};
-    DELETE FROM skills_users WHERE user_id = ${this.id};
-    DELETE FROM posts_about_users WHERE user_id = ${this.id};
-
-    DELETE FROM tag_follows WHERE user_id = ${this.id};
-    DELETE FROM user_external_data WHERE user_id = ${this.id};
-    DELETE FROM user_post_relevance WHERE user_id = ${this.id};
-    DELETE FROM activity_days WHERE user_id = ${this.id};
-    DELETE FROM activity_events WHERE user_id = ${this.id};
-    DELETE FROM user_day_activity WHERE user_id = ${this.id};
-    DELETE FROM user_milestones WHERE user_id = ${this.id};
-    DELETE FROM anonymous_events WHERE user_id = ${this.id};
-    DELETE FROM user_profile_links WHERE user_id = ${this.id};
-    UPDATE activity_events SET target_user_id = NULL WHERE target_user_id = ${this.id};
-    DELETE FROM posts_tags WHERE post_id in (select id from posts WHERE user_id = ${this.id});
-    DELETE FROM reactions WHERE user_id = ${this.id};
-
-    UPDATE users SET
-    active = false,
-    analytics_anonymous_id = NULL,
-    settings = NULL,
-    name = 'Deleted User',
-    avatar_url = NULL,
-    bio = NULL,
-    banner_url = NULL,
-    location = NULL,
-    tagline = NULL,
-    location_id = NULL,
-    contact_email = NULL,
-    contact_phone = NULL,
-    email = '${uuidv4()}@hylo.com',
-    first_name = NULL,
-    last_name = NULL,
-    work = NULL,
-    intention = NULL,
-    extra_info = NULL
-    WHERE id = ${this.id};
-
-    COMMIT;
-    `
-    return bookshelf.knex.raw(query)
+  /**
+   * Deletes the account. The person is anonymised and logged out everywhere right away; their other
+   * data is removed by a background job. See ./user/accountDeletion. Safe to call again.
+   */
+  sanelyDeleteUser: function () {
+    return startAccountDeletion(this.id)
   },
 
   getLocale: function () {
@@ -754,7 +677,7 @@ module.exports = bookshelf.Model.extend(merge({
         'MATCH',
         `sess:${userId}:*`,
         'COUNT',
-        '100'
+        '1000'
       )
       cursor = parseInt(nextCursor)
 
@@ -938,6 +861,10 @@ module.exports = bookshelf.Model.extend(merge({
   },
 
   // Background jobs
+
+  finishAccountDeletion,
+
+  requeueUnfinishedDeletions,
 
   async afterLeaveGroup ({ removedByModerator, groupId, userId }) {
     const zapierTriggers = await ZapierTrigger.forTypeAndGroups('member_leaves', groupId).fetchAll()

@@ -71,3 +71,57 @@ class mockS3 {
     }
   }
 }
+
+describe('Uploader.storage.deleteS3Objects', () => {
+  const env = { AWS_ACCESS_KEY_ID: 'a', AWS_SECRET_ACCESS_KEY: 'b', AWS_S3_BUCKET: 'bucket', UPLOADER_PATH_PREFIX: 'evo-uploads' }
+  let storage, calls, response, originalEnv
+
+  before(() => {
+    originalEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+    Object.assign(process.env, env)
+    mockRequire('aws-sdk', {
+      S3: function () {
+        this.deleteObjects = params => ({
+          promise: async () => {
+            calls.push(params)
+            return response
+          }
+        })
+      }
+    })
+    storage = mockRequire.reRequire('./storage')
+  })
+
+  after(() => {
+    mockRequire.stopAll()
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+
+  beforeEach(() => {
+    calls = []
+    response = {}
+  })
+
+  it('deletes only our own files, at most 1000 per request', async () => {
+    const urls = Array.from({ length: 1001 }, (_, i) => `https://s3.com/evo-uploads/user/${i}.png`)
+    await storage.deleteS3Objects([null, undefined, 'https://gravatar.com/x', ...urls])
+    expect(calls.map(call => call.Delete.Objects.length)).to.deep.equal([1000, 1])
+    expect(calls[0].Bucket).to.equal('bucket')
+    expect(calls[0].Delete.Objects[0]).to.deep.equal({ Key: 'evo-uploads/user/0.png' })
+  })
+
+  it('asks S3 nothing when there are no files', async () => {
+    await storage.deleteS3Objects([null, 'https://gravatar.com/x'])
+    expect(calls).to.be.empty
+  })
+
+  it('rejects when S3 reports a file it could not delete', async () => {
+    response = { Errors: [{ Key: 'evo-uploads/secret.png', Code: 'AccessDenied' }] }
+    const error = await storage.deleteS3Objects(['https://s3.com/evo-uploads/secret.png']).then(() => null, err => err)
+    expect(error.code).to.equal('AccessDenied')
+    expect(error.message).not.to.include('secret')
+  })
+})

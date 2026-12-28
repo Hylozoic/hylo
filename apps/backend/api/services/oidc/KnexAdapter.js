@@ -102,6 +102,14 @@ class DbAdapter {
     return this._rows({ id }).update({ consumed_at: new Date() })
   }
 
+  // Removes every session, grant and token issued for a user, so no app stays signed in as them
+  static revokeForAccount (accountId) {
+    return bookshelf.knex
+      .table(oidc_payloads)
+      .whereRaw("payload->>'accountId' = ?", String(accountId))
+      .delete()
+  }
+
   // Static method to clean up expired payloads
   // Should be called periodically by a cron job or at startup
   static async cleanupExpired () {
