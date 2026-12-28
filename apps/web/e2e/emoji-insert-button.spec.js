@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { serveEmojiData } from './helpers/serveEmojiData.js'
 import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading.js'
 
 /**
@@ -12,6 +13,7 @@ import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading
 
 test.use({ storageState: 'e2e/.auth/session.json' })
 test.describe.configure({ timeout: 240000 })
+test.beforeEach(({ page }) => serveEmojiData(page))
 
 const uiTimeout = { timeout: 60000 }
 const GROUP = 'e2e-public-group'
