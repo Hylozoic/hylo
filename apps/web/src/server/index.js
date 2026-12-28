@@ -7,6 +7,8 @@ import apiProxy from './apiProxy.js'
 import appMiddleware from './appMiddleware.js'
 import redirectToApp from './redirectToApp.js'
 import { handleStaticPages } from './proxy.js'
+import { keepOtherHostsOutOfSearch } from './searchIndexing.js'
+import { handleSitemaps } from './sitemapRoute.js'
 import { setStaticCacheHeaders } from './staticCache.js'
 
 const port = process.env.PORT || 9001
@@ -27,10 +29,12 @@ function startServer () {
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)')
     next()
   })
+  server.use(keepOtherHostsOutOfSearch)
   server.use(cookieParser())
   server.use(compression())
   server.use(apiProxy)
   server.use(redirectToApp)
+  handleSitemaps(server)
   handleStaticPages(server)
   server.use(express.static(path.join(__dirname, '../../dist'), {
     setHeaders: setStaticCacheHeaders
