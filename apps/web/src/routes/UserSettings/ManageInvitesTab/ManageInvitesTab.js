@@ -1,9 +1,11 @@
 import React, { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { Link } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { push } from 'redux-first-history'
 import { formatLocalizedDate } from 'util/dateFormat'
+import { blockedMessage } from 'util/joinErrors'
 import { CircleOff } from 'lucide-react'
 import { AnalyticsEvents } from '@hylo/shared'
 import GroupButton from 'components/GroupButton'
@@ -62,7 +64,12 @@ function ManageInvitesTab () {
     }
     dispatch(acceptInvitation({ invitationToken }))
       .then(result => {
-        const { membership } = result?.payload?.data?.useInvitation || {}
+        const { membership, errorCode } = result?.payload?.data?.useInvitation || {}
+        const blocked = blockedMessage(errorCode, t)
+        if (blocked) {
+          toast.error(blocked)
+          return
+        }
         if (membership) dispatch(trackAnalyticsEvent(AnalyticsEvents.GROUP_INVITATION_ACCEPTED))
         dispatch(push(destinationAfterInvite(group)))
       })

@@ -55,6 +55,7 @@ const ACTION_KINDS = {
   acceptJoinRequest: 'settings',
   declineJoinRequest: 'settings',
   removeMember: 'settings',
+  unblockMember: 'settings',
   requestToAddGroupToParent: 'settings',
   acceptGroupRelationshipInvite: 'settings',
   rejectGroupRelationshipInvite: 'settings',

@@ -6,7 +6,7 @@
 
 const { parseJsonObject: parseAccessGrants } = require('./stripeOfferingMetadata')
 
-/* global StripeProduct, GroupMembership, ContentAccess, Group */
+/* global StripeProduct, GroupMembership, ContentAccess, Group, bookshelf, Queue */
 
 /**
  * Group/space ids this offering should join the buyer into.
@@ -30,11 +30,72 @@ function groupIdsToJoinFromOffering (offering) {
 }
 
 /**
+ * Whether the buyer is blocked from the group selling this offering or from any group it opens.
+ * Then none of it is granted: a purchase can't be partly let in.
+ */
+async function isBlockedFromOffering (userId, offering) {
+  for (const groupId of groupIdsToJoinFromOffering(offering)) {
+    if (await GroupMembership.isBlocked(userId, groupId)) return true
+  }
+  return false
+}
+
+/**
+ * Settles a checkout that was opened before a block and paid after it. The buyer gets nothing.
+ * The purchase is recorded as revoked, its subscription is cancelled and people are asked to
+ * refund it by hand. The webhook and the success page both get here, so only the first one acts.
+ *
+ * @returns {Promise<boolean>} true when this checkout was refused and there is money to refund
+ */
+async function refuseBlockedCheckout (session, { userId, offering }) {
+  const groupId = offering.get('group_id')
+  const stripeSubscriptionId = session.subscription || null
+
+  return bookshelf.transaction(async transacting => {
+    await bookshelf.knex.raw('select pg_advisory_xact_lock(hashtext(?))', [`blocked-checkout:${session.id}`]).transacting(transacting)
+    const existing = await ContentAccess.where({ stripe_session_id: session.id }).fetch({ transacting })
+    const wasPaid = session.amount_total !== 0
+    // Without the marker, it was granted before the block and this is a replay
+    if (existing) return wasPaid && !!existing.get('metadata')?.refusedBecauseBlocked
+
+    const now = new Date().toISOString()
+    await ContentAccess.create({
+      user_id: userId,
+      granted_by_group_id: groupId,
+      product_id: offering.id,
+      access_type: ContentAccess.Type.STRIPE_PURCHASE,
+      status: ContentAccess.Status.REVOKED,
+      stripe_session_id: session.id,
+      stripe_subscription_id: stripeSubscriptionId,
+      stripe_customer_id: session.customer || null,
+      metadata: {
+        paymentAmount: session.amount_total,
+        currency: session.currency,
+        purchasedAt: now,
+        revokedAt: now,
+        revokeReason: ContentAccess.BLOCKED_REASON,
+        refusedBecauseBlocked: true
+      }
+    }, { transacting })
+
+    // Queued before the commit, so if the queue is down nothing is recorded and Stripe's retry starts over
+    if (stripeSubscriptionId) {
+      await Queue.classMethod('ContentAccess', 'cancelSubscriptionsAfterBlock', { userId, groupId, subscriptionId: stripeSubscriptionId })
+    }
+    if (wasPaid) {
+      await Queue.classMethod('ContentAccess', 'notifyPaymentAfterBlock', { userId, offeringId: offering.id, sessionId: session.id })
+    }
+    return wasPaid
+  })
+}
+
+/**
  * @param {object} session - Stripe Checkout Session
  * @returns {Promise<{
  *   granted: boolean,
  *   already?: boolean,
  *   reason?: string,
+ *   refundNeeded?: boolean, - with reason 'blocked': this checkout was paid after the block
  *   userId?: string,
  *   groupId?: string,
  *   offering?: import('bookshelf').Model,
@@ -63,6 +124,11 @@ async function grantCheckoutSessionAccess (session) {
 
   const userIdNum = parseInt(userId, 10)
   const stripeSubscriptionId = session.subscription || null
+
+  if (await isBlockedFromOffering(userIdNum, offering)) {
+    const refundNeeded = await refuseBlockedCheckout(session, { userId: userIdNum, offering })
+    return { granted: false, reason: 'blocked', refundNeeded }
+  }
 
   for (const accessGroupId of groupIdsToJoinFromOffering(offering)) {
     try {
@@ -117,5 +183,6 @@ async function grantCheckoutSessionAccess (session) {
 
 module.exports = {
   grantCheckoutSessionAccess,
-  groupIdsToJoinFromOffering
+  groupIdsToJoinFromOffering,
+  isBlockedFromOffering
 }

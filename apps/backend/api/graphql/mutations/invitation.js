@@ -87,5 +87,5 @@ export async function reinviteAll (userId, groupId) {
 export function useInvitation (userId, invitationToken, accessCode) {
   return InvitationService.use(userId, invitationToken, accessCode)
     .then(result => ({ membership: result }))
-    .catch(error => ({ error: error.message }))
+    .catch(error => ({ error: error.message, errorCode: error.extensions?.code }))
 }

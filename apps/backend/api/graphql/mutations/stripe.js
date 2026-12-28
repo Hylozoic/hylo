@@ -12,8 +12,9 @@ import { GraphQLError } from 'graphql'
 import { validateOfferingDurationForAccessGrants } from '../../../lib/offeringAccessGrants'
 import StripeService from '../../services/StripeService'
 import { extractOfferingPresentationFields, getSlidingScaleFromOffering, parseJsonObject, plainTextOfferingDescription } from '../../../lib/stripeOfferingMetadata'
-import { grantCheckoutSessionAccess } from '../../../lib/grantCheckoutSessionAccess'
 import { afterCheckoutGrant } from '../../../lib/paidContent/afterCheckoutGrant'
+import { grantCheckoutSessionAccess, isBlockedFromOffering } from '../../../lib/grantCheckoutSessionAccess'
+import { blockedFromGroupError } from '../../../lib/groupBlocks'
 
 function assertValidOfferingDurationForAccessGrants (accessGrants, duration) {
   const error = validateOfferingDurationForAccessGrants(accessGrants, duration)
@@ -581,6 +582,8 @@ module.exports = {
         throw new GraphQLError('Offering does not belong to the specified group')
       }
 
+      if (await isBlockedFromOffering(userId, offering)) throw blockedFromGroupError()
+
       // Get the group to access its Stripe account ID
       const group = await Group.where({ id: groupId }).fetch()
       if (!group) {
@@ -852,6 +855,9 @@ module.exports = {
 
       const grant = await grantCheckoutSessionAccess(session)
 
+      if (grant.reason === 'blocked') {
+        throw blockedFromGroupError({ refundNeeded: grant.refundNeeded })
+      }
       if (!grant.granted) {
         throw new GraphQLError(`Could not grant access: ${grant.reason || 'unknown'}`)
       }

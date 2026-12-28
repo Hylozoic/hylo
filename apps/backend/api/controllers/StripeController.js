@@ -12,10 +12,10 @@ const StripeService = require('../services/StripeService')
 const HyloProService = require('../services/HyloProService')
 const Stripe = require('stripe')
 const { parseJsonObject: parseAccessGrants } = require('../../lib/stripeOfferingMetadata')
-const { grantCheckoutSessionAccess } = require('../../lib/grantCheckoutSessionAccess')
 const { adminNoticeLinks, subscriptionPeriodFor } = require('../../lib/paidContent/adminNotices')
 const { afterCheckoutGrant } = require('../../lib/paidContent/afterCheckoutGrant')
 const { STRIPE_LOG_TYPES, claimStripeLog } = require('../../lib/paidContent/stripeLogs')
+const { grantCheckoutSessionAccess, isBlockedFromOffering } = require('../../lib/grantCheckoutSessionAccess')
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
   apiVersion: '2025-10-29.clover'
 })
@@ -1313,6 +1313,9 @@ module.exports = {
         return
       }
 
+      // Checkout completion settles a blocked buyer's purchase (see refuseBlockedCheckout)
+      if (await isBlockedFromOffering(parseInt(userId, 10), offering)) return
+
       // Access grants exist but no access records - something went wrong!
       // Create the missing access records now
       console.warn(`Subscription ${subscription.id} should have access records but none exist. Creating now...`)
@@ -1779,8 +1782,10 @@ module.exports = {
 
       const subscriptionId = invoice.subscription
 
-      // Find content access records for this subscription
-      const accessRecords = await ContentAccess.findBySubscriptionId(subscriptionId)
+      // Find content access records for this subscription. A renewal that Stripe took before a
+      // block's cancellation went through must not bring back access the block revoked.
+      const accessRecords = (await ContentAccess.findBySubscriptionId(subscriptionId))
+        .filter(access => !ContentAccess.wasRevokedByBlock(access))
 
       if (!accessRecords || accessRecords.length === 0) {
         if (process.env.NODE_ENV === 'development') {

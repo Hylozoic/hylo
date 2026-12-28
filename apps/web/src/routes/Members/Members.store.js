@@ -12,6 +12,8 @@ export const FETCH_FUNDING_ROUND_MEMBER_COUNTS = 'FETCH_FUNDING_ROUND_MEMBER_COU
 
 export const REMOVE_MEMBER = 'REMOVE_MEMBER'
 export const REMOVE_MEMBER_PENDING = REMOVE_MEMBER + '_PENDING'
+export const FETCH_BLOCKED_MEMBERS = 'FETCH_BLOCKED_MEMBERS'
+export const UNBLOCK_MEMBER = 'UNBLOCK_MEMBER'
 
 export const groupMembersQuery = `
 query FetchGroupMembers ($slug: String, $groupId: ID, $first: Int, $sortBy: String, $order: String, $offset: Int, $search: String, $groupRoleIds: [ID], $trackCompleted: Boolean, $fundingRoundCapability: String, $highlightMemberId: ID) {
@@ -330,17 +332,17 @@ export function fetchGroupMembers ({ slug, groupId, sortBy, order, offset, searc
   }
 }
 
-export function removeMember (personId, groupId, slug) {
+export function removeMember (personId, groupId, slug, block = false) {
   return {
     type: REMOVE_MEMBER,
     graphql: {
-      query: `mutation($personId: ID, $groupId: ID) {
-        removeMember(personId: $personId, groupId: $groupId) {
+      query: `mutation($personId: ID, $groupId: ID, $block: Boolean) {
+        removeMember(personId: $personId, groupId: $groupId, block: $block) {
           id
           memberCount
         }
       }`,
-      variables: { personId, groupId }
+      variables: { personId, groupId, block }
     },
     meta: {
       slug,
@@ -349,6 +351,48 @@ export function removeMember (personId, groupId, slug) {
     }
   }
 }
+
+export function fetchBlockedMembers (groupId) {
+  return {
+    type: FETCH_BLOCKED_MEMBERS,
+    graphql: {
+      query: `query ($groupId: ID) {
+        group(id: $groupId) {
+          id
+          blockedMembers {
+            id
+            person {
+              id
+              name
+              avatarUrl
+            }
+            blockedAt
+            blockedBy {
+              id
+              name
+            }
+          }
+        }
+      }`,
+      variables: { groupId }
+    }
+  }
+}
+
+export function unblockMember (groupId, personId) {
+  return {
+    type: UNBLOCK_MEMBER,
+    graphql: {
+      query: `mutation ($groupId: ID, $personId: ID) {
+        unblockMember(groupId: $groupId, personId: $personId) {
+          id
+        }
+      }`,
+      variables: { groupId, personId }
+    }
+  }
+}
+
 // I don't know why there is this duplication (see fetchGroupMembers). Not taking the time to refactor.
 export function fetchMembers ({ slug, groupId, sortBy, offset, search, groupRoleIds, trackCompleted, fundingRoundCapability, highlightMemberId }) {
   return fetchGroupMembers({ slug, groupId, sortBy, offset, search, groupRoleIds, trackCompleted, fundingRoundCapability, highlightMemberId })

@@ -99,6 +99,7 @@ export {
   deleteGroupInviteLink,
   rejectGroupRelationshipInvite,
   removeMember,
+  unblockMember,
   updateGroup,
   updateGroupTheme,
   importGroupThemeFromUrl,

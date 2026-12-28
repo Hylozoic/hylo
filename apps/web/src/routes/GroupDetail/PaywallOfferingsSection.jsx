@@ -8,6 +8,7 @@ import { DollarSign, CreditCard, LogIn } from 'lucide-react'
 import { localSpaceSlug } from '@hylo/navigation'
 import { getHost } from 'store/middleware/apiMiddleware'
 import fetchPublicStripeOfferings from 'store/actions/fetchPublicStripeOfferings'
+import { blockedMessage } from 'util/joinErrors'
 import { createStripeCheckoutSession } from 'util/offerings'
 import { offeringGrantsGroupAccess, parseAccessGrants } from 'util/accessGrants'
 import formatPrice from 'util/formatPrice'
@@ -143,7 +144,7 @@ export default function PaywallOfferingsSection ({ group, sellingGroup }) {
       window.location.href = checkoutData.url
     } catch (error) {
       console.error('Error creating checkout session:', error)
-      window.alert(t('Failed to start payment process: {{error}}', { error: error.message }))
+      window.alert(blockedMessage(error, t) || t('Failed to start payment process: {{error}}', { error: error.message }))
       setCheckoutLoading(null)
     }
   }, [group, offeringsGroupId, checkoutSlug, barriersState, barriersExpanded])

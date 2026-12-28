@@ -1,4 +1,7 @@
 /* eslint-disable camelcase */
+import { groupBy } from 'lodash'
+import sentry from '../../lib/sentry'
+import { notifyPaymentAfterBlock, notifySubscriptionsNotCancelled } from '../../lib/blockedMemberNotices'
 const { createTrackScope, createGroupRoleScope, createGroupScope } = require('../../lib/scopes')
 const StripeService = require('../services/StripeService')
 const { normalizeLocaleToFull } = require('../../lib/localeHelpers')
@@ -12,6 +15,35 @@ function formatCurrencyFromMinorUnits (amountMinor, currencyCode) {
   } catch (e) {
     return `${((amountMinor || 0) / 100).toFixed(2)} ${(currencyCode || 'USD').toUpperCase()}`
   }
+}
+
+const CANCELLATION_ATTEMPTS = 3
+const CANCELLATION_RETRY_DELAY = 60 * 1000
+
+/**
+ * Whether we know the record's subscription is over at Stripe. ContentAccess.revoke sets
+ * subscriptionCancelled even when Stripe failed, so that marker counts only on refunds,
+ * which set it after Stripe confirmed.
+ */
+function isSubscriptionKnownToHaveEnded (access) {
+  const metadata = access.get('metadata') || {}
+  return !!metadata.subscription_canceled_at ||
+    !!metadata.subscriptionCancelledAt ||
+    (access.get('status') === 'refunded' && !!metadata.subscriptionCancelled)
+}
+
+/** Cancels at Stripe right away, without a refund. Throws unless the subscription has ended. */
+async function endSubscriptionAtStripe (access) {
+  const stripeAccountId = access.related('grantedByGroup').get('stripe_account_id')
+  const stripeAccount = stripeAccountId && await StripeAccount.where({ id: stripeAccountId }).fetch()
+  if (!stripeAccount) throw new Error('The group has no connected Stripe account')
+
+  const accountId = stripeAccount.get('stripe_account_external_id')
+  const subscriptionId = access.get('stripe_subscription_id')
+  // Stripe refuses to cancel twice, so a retry must notice that an earlier attempt worked
+  const { status } = await StripeService.getSubscription(accountId, subscriptionId)
+  if (status === 'canceled' || status === 'incomplete_expired') return
+  await StripeService.cancelSubscription({ accountId, subscriptionId, immediately: true })
 }
 
 module.exports = bookshelf.Model.extend({
@@ -131,6 +163,14 @@ module.exports = bookshelf.Model.extend({
   Type: {
     STRIPE_PURCHASE: 'stripe_purchase',
     ADMIN_GRANT: 'admin_grant'
+  },
+
+  // metadata.revokeReason of access that a block revoked
+  BLOCKED_REASON: 'Blocked from group',
+
+  wasRevokedByBlock: function (access) {
+    return access.get('status') === ContentAccess.Status.REVOKED &&
+      access.get('metadata')?.revokeReason === ContentAccess.BLOCKED_REASON
   },
 
   /**
@@ -317,6 +357,134 @@ module.exports = bookshelf.Model.extend({
       status: this.Status.REVOKED,
       metadata
     }, { transacting })
+  },
+
+  /**
+   * Cancel a person's paid subscriptions right away, without a refund, and revoke the access
+   * they pay for. Each subscription is cancelled once, however many access records it has.
+   * Unlike revoke, it records a subscription as cancelled only when Stripe confirms, and
+   * returns the ones it couldn't cancel. Safe to run again: it skips subscriptions that ended.
+   *
+   * @param {Object} params
+   * @param {String|Number} params.userId - The subscriber
+   * @param {String|Number} [params.grantedByGroupId] - Only offerings sold by this group; default all groups
+   * @param {String} [params.subscriptionId] - Only this subscription
+   * @param {Date|String} [params.createdBefore] - Only subscriptions bought before this time
+   * @param {String|Number} [params.revokedById] - Who caused this
+   * @param {String} [params.reason] - Stored as metadata.revokeReason
+   * @returns {Promise<{ cancelled: String[], failed: Array<{ subscriptionId: String, offeringName: String, error: String }> }>}
+   */
+  cancelSubscriptions: async function ({ userId, grantedByGroupId, subscriptionId, createdBefore, revokedById, reason }) {
+    const records = await ContentAccess.query(q => {
+      q.where({ user_id: userId }).whereNotNull('stripe_subscription_id').orderBy('id')
+      if (grantedByGroupId) q.where({ granted_by_group_id: grantedByGroupId })
+      if (subscriptionId) q.where({ stripe_subscription_id: subscriptionId })
+      if (createdBefore) q.where('created_at', '<', createdBefore)
+    }).fetchAll({ withRelated: ['grantedByGroup', 'product'] })
+
+    const running = Object.entries(groupBy(records.models, access => access.get('stripe_subscription_id')))
+      .filter(([, accesses]) => !accesses.some(isSubscriptionKnownToHaveEnded))
+
+    // Merged in the database, because Stripe's webhooks write to the same records
+    const update = (accesses, metadata, attrs = {}) => bookshelf.knex('content_access')
+      .whereIn('id', accesses.map(access => access.id))
+      .update({
+        ...attrs,
+        metadata: bookshelf.knex.raw("coalesce(metadata, '{}'::jsonb) || ?::jsonb", [JSON.stringify(metadata)]),
+        updated_at: new Date()
+      })
+
+    // Revoke first: access must end even if Stripe is down, and the webhook for a cancelled
+    // subscription marks access that is still active as expired
+    const active = running.flatMap(([, accesses]) => accesses)
+      .filter(access => access.get('status') === ContentAccess.Status.ACTIVE)
+    if (active.length > 0) {
+      await update(active, {
+        revokedAt: new Date().toISOString(),
+        ...(revokedById ? { revokedBy: revokedById } : {}),
+        ...(reason ? { revokeReason: reason } : {})
+      }, { status: ContentAccess.Status.REVOKED })
+    }
+
+    const result = { cancelled: [], failed: [] }
+    for (const [id, accesses] of running) {
+      try {
+        await endSubscriptionAtStripe(accesses[0])
+      } catch (error) {
+        console.error(`Failed to cancel subscription ${id}:`, error.message)
+        result.failed.push({ subscriptionId: id, offeringName: accesses[0].related('product').get('name'), error: error.message })
+        continue
+      }
+      await update(accesses, { subscriptionCancelled: true, subscriptionCancelledAt: new Date().toISOString() })
+      result.cancelled.push(id)
+    }
+    return result
+  },
+
+  /**
+   * Queue the cancellation that comes with a block. Never rejects. If the queue refuses the
+   * job, it cancels here instead, with no retries.
+   */
+  queueCancellationAfterBlock: async function (params) {
+    try {
+      await Queue.classMethod('ContentAccess', 'cancelSubscriptionsAfterBlock', params)
+    } catch (queueError) {
+      try {
+        await ContentAccess.cancelSubscriptionsAfterBlock({ ...params, attempt: CANCELLATION_ATTEMPTS })
+      } catch (error) {
+        console.error(`Error cancelling subscriptions of blocked user ${params.userId} in group ${params.groupId}:`, error)
+        sentry.captureException(error, { extra: params })
+      }
+    }
+  },
+
+  /**
+   * Background job: cancel what a blocked person pays the group for. Tries again a few times,
+   * then tells the group's Administrators which subscriptions may still be running.
+   *
+   * @param {Object} params
+   * @param {String|Number} params.userId - The blocked person
+   * @param {String|Number} params.groupId - The group that sold the subscriptions
+   * @param {String|Number} [params.blockedById]
+   * @param {String} [params.blockedAt]
+   * @param {String} [params.subscriptionId] - Only this subscription
+   * @param {Number} [params.attempt]
+   */
+  cancelSubscriptionsAfterBlock: async function ({ userId, groupId, blockedById, blockedAt, subscriptionId, attempt = 1 }) {
+    // Someone unblocked in the meantime may have subscribed again: leave that subscription alone
+    const isStillBlocked = await GroupMembership.isBlocked(userId, groupId)
+    const { failed } = await ContentAccess.cancelSubscriptions({
+      userId,
+      grantedByGroupId: groupId,
+      subscriptionId,
+      createdBefore: isStillBlocked ? null : blockedAt,
+      revokedById: blockedById,
+      reason: ContentAccess.BLOCKED_REASON
+    })
+    if (failed.length === 0) return
+
+    if (attempt < CANCELLATION_ATTEMPTS) {
+      await Queue.classMethod('ContentAccess', 'cancelSubscriptionsAfterBlock',
+        { userId, groupId, blockedById, blockedAt, subscriptionId, attempt: attempt + 1 },
+        CANCELLATION_RETRY_DELAY * attempt)
+      return
+    }
+    await notifySubscriptionsNotCancelled({
+      user: await User.find(userId, {}, false),
+      group: await Group.find(groupId),
+      failed
+    })
+  },
+
+  /** Background job: ask for a refund of a checkout that was paid after the buyer was blocked. */
+  notifyPaymentAfterBlock: async function ({ userId, offeringId, sessionId }) {
+    const offering = await StripeProduct.where({ id: offeringId }).fetch()
+    await notifyPaymentAfterBlock({
+      user: await User.find(userId, {}, false),
+      group: await Group.find(offering.get('group_id')),
+      offering,
+      sessionId
+    })
   },
 
   /**

@@ -437,8 +437,8 @@ module.exports = bookshelf.Model.extend(merge({
     return memberships[0]
   },
 
-  leaveGroup: async function (group, removedByModerator = false) {
-    await group.removeMembers([this.id])
+  leaveGroup: async function (group, removedByModerator = false, { blockedById, transacting } = {}) {
+    await group.removeMembers([this.id], { blockedById, transacting })
 
     Queue.classMethod('User', 'afterLeaveGroup', {
       groupId: group.id,

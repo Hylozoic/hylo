@@ -6,6 +6,7 @@ import { push } from 'redux-first-history'
 import { messagePersonUrl, personUrl } from '@hylo/navigation'
 import BadgeEmoji from 'components/BadgeEmoji'
 import Dropdown from 'components/Dropdown'
+import BlockFromRejoiningCheckbox from 'components/BlockFromRejoiningCheckbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from 'components/ui/dialog'
 import useAppearance from 'hooks/useAppearance'
 import usePillRowClamp from 'hooks/usePillRowClamp'
@@ -136,12 +137,18 @@ function Member ({
   const rolesClamp = usePillRowClamp(layout === 'row' ? rowRoles.length : 0, 1, rolesExpanded)
 
   const [confirmingRemove, setConfirmingRemove] = useState(false)
+  const [blockOnRemove, setBlockOnRemove] = useState(false)
   const canRemove = Boolean(removeMember) && currentUserResponsibilities.includes(RESP_REMOVE_MEMBERS)
+
+  const openRemoveDialog = () => {
+    setBlockOnRemove(false)
+    setConfirmingRemove(true)
+  }
 
   const confirmRemove = useCallback(() => {
     setConfirmingRemove(false)
-    removeMember(member.id)
-  }, [removeMember, member.id])
+    removeMember(member.id, blockOnRemove)
+  }, [removeMember, member.id, blockOnRemove])
 
   const removeDropdown = (onPhoto) => canRemove && (
     <Dropdown
@@ -158,11 +165,12 @@ function Member ({
           <EllipsisVertical className='w-4 h-4' />
         </span>
       }
-      items={[{ icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Remove member from group'), onClick: () => setConfirmingRemove(true), red: true }]}
+      items={[{ icon: <Trash2 className='w-4 h-4 text-destructive' />, label: t('Remove member from group'), onClick: openRemoveDialog, red: true }]}
     />
   )
 
-  // Rendered through a portal, so it lives outside the card's click target
+  // Keep this outside the clickable card: React events bubble through portals, so clicks in the
+  // dialog would also open the person's profile
   const removeConfirmDialog = canRemove && (
     <Dialog open={confirmingRemove} onOpenChange={setConfirmingRemove}>
       <DialogContent className='max-w-md'>
@@ -179,6 +187,7 @@ function Member ({
             <span>{t('from the group. Are you sure?')}</span>
           </div>
         </DialogDescription>
+        {!group?.parentId && <BlockFromRejoiningCheckbox checked={blockOnRemove} onChange={setBlockOnRemove} />}
         <DialogFooter>
           <button
             type='button'
@@ -405,87 +414,89 @@ function Member ({
   }
 
   return (
-    <div
-      className={cn('relative flex flex-col overflow-hidden rounded-xl bg-card border border-foreground/20 hover:border-foreground/60 hover:-translate-y-px transition-all cursor-pointer', highlighted && 'ring-2 ring-selected bg-selected/5', className)}
-      onClick={goToPerson(id, group?.slug)}
-      data-testid='member-card'
-    >
-      {/* Header: the member's own banner behind avatar, name and message — or a
-          gradient tinted by their name when they have none */}
+    <>
       <div
-        className='relative p-3 bg-cover bg-center'
-        style={bannerUrl
-          ? bgImageStyle(bannerUrl)
-          : { background: `linear-gradient(135deg, hsl(${hue} 42% 30%), hsl(${(hue + 45) % 360} 38% 22%))` }}
+        className={cn('relative flex flex-col overflow-hidden rounded-xl bg-card border border-foreground/20 hover:border-foreground/60 hover:-translate-y-px transition-all cursor-pointer', highlighted && 'ring-2 ring-selected bg-selected/5', className)}
+        onClick={goToPerson(id, group?.slug)}
+        data-testid='member-card'
       >
-        <div className='absolute inset-0' style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.42), rgba(0,0,0,0.66))' }} />
-        <div className='relative flex items-center gap-3'>
-          <div className='relative shrink-0'>
-            <div className={cn('w-12 h-12 rounded-full bg-cover bg-center shadow-md', isSelf && 'ring-2 ring-selected')} style={bgImageStyle(avatarUrl)} />
-            <ActiveDot lastActiveAt={lastActiveAt} className='-bottom-0.5 -right-0.5 w-3.5 h-3.5' />
-          </div>
-          <div className='flex-1 min-w-0'>
-            <div className='text-white font-bold text-base leading-tight truncate'>
-              {name}
-              {isSelf && <span className='text-white/70 font-semibold text-xs'> · {t('You')}</span>}
+        {/* Header: the member's own banner behind avatar, name and message — or a
+            gradient tinted by their name when they have none */}
+        <div
+          className='relative p-3 bg-cover bg-center'
+          style={bannerUrl
+            ? bgImageStyle(bannerUrl)
+            : { background: `linear-gradient(135deg, hsl(${hue} 42% 30%), hsl(${(hue + 45) % 360} 38% 22%))` }}
+        >
+          <div className='absolute inset-0' style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.42), rgba(0,0,0,0.66))' }} />
+          <div className='relative flex items-center gap-3'>
+            <div className='relative shrink-0'>
+              <div className={cn('w-12 h-12 rounded-full bg-cover bg-center shadow-md', isSelf && 'ring-2 ring-selected')} style={bgImageStyle(avatarUrl)} />
+              <ActiveDot lastActiveAt={lastActiveAt} className='-bottom-0.5 -right-0.5 w-3.5 h-3.5' />
             </div>
-            {location && (
-              <div className='flex items-center gap-1 mt-0.5 text-xs text-white/70 min-w-0'>
-                <MapPin className='w-3 h-3 shrink-0' /><span className='truncate'>{location}</span>
+            <div className='flex-1 min-w-0'>
+              <div className='text-white font-bold text-base leading-tight truncate'>
+                {name}
+                {isSelf && <span className='text-white/70 font-semibold text-xs'> · {t('You')}</span>}
               </div>
-            )}
-          </div>
-          <div className='flex items-center gap-1.5 shrink-0' onClick={e => e.stopPropagation()}>
-            {messageButton(true)}
-            {removeDropdown(true)}
-          </div>
-        </div>
-      </div>
-
-      {hasCardBody && (
-        <div className='p-4 pt-3 flex flex-col'>
-          {roles.length > 0 && (
-            <div className='flex flex-wrap gap-1 mb-2'>
-              {roles.map(role => (
-                <BadgeEmoji key={role.id + role.common} expanded showName {...role} responsibilities={role.responsibilities} id={id} />
-              ))}
-            </div>
-          )}
-          {tagline && <div className='text-sm text-foreground/70 leading-relaxed break-words'>{tagline}</div>}
-          {skills.length > 0 && (
-            <div ref={skillsClamp.containerRef} className='flex flex-wrap gap-1.5 mt-3'>
-              {skills.map(skill => (
-                <span key={skill} title={skill} className='max-w-full truncate px-2.5 py-0.5 rounded-full text-xs bg-foreground/5 border border-foreground/15 text-foreground/70'>{skill}</span>
-              ))}
-              {!skillsExpanded && (
-                <button
-                  type='button'
-                  onClick={e => { e.stopPropagation(); setSkillsExpanded(true) }}
-                  className='px-2.5 py-0.5 rounded-full text-xs bg-foreground/10 border border-foreground/15 text-foreground/70 hover:bg-foreground/15 hover:text-foreground transition-colors'
-                >
-                  {t('({{count}} more...)', { count: skills.length - skillsClamp.visibleCount })}
-                </button>
+              {location && (
+                <div className='flex items-center gap-1 mt-0.5 text-xs text-white/70 min-w-0'>
+                  <MapPin className='w-3 h-3 shrink-0' /><span className='truncate'>{location}</span>
+                </div>
               )}
             </div>
-          )}
-          {(trackBlock || fundingRoundBlock) && (
-            <div className='flex flex-col gap-1.5 mt-3'>
-              {trackBlock}
-              {fundingRoundBlock}
+            <div className='flex items-center gap-1.5 shrink-0' onClick={e => e.stopPropagation()}>
+              {messageButton(true)}
+              {removeDropdown(true)}
             </div>
-          )}
-          {joinAnswersBlock && <div className='mt-3'>{joinAnswersBlock}</div>}
-        </div>
-      )}
-      {joinedShort && (
-        <div className='px-4 pb-3'>
-          <div className='border-t border-foreground/10 pt-2.5 flex items-center gap-2 text-xs text-foreground-muted'>
-            <span className='ml-auto'>{t('Joined {{date}}', { date: joinedShort })}</span>
           </div>
         </div>
-      )}
+
+        {hasCardBody && (
+          <div className='p-4 pt-3 flex flex-col'>
+            {roles.length > 0 && (
+              <div className='flex flex-wrap gap-1 mb-2'>
+                {roles.map(role => (
+                  <BadgeEmoji key={role.id + role.common} expanded showName {...role} responsibilities={role.responsibilities} id={id} />
+                ))}
+              </div>
+            )}
+            {tagline && <div className='text-sm text-foreground/70 leading-relaxed break-words'>{tagline}</div>}
+            {skills.length > 0 && (
+              <div ref={skillsClamp.containerRef} className='flex flex-wrap gap-1.5 mt-3'>
+                {skills.map(skill => (
+                  <span key={skill} title={skill} className='max-w-full truncate px-2.5 py-0.5 rounded-full text-xs bg-foreground/5 border border-foreground/15 text-foreground/70'>{skill}</span>
+                ))}
+                {!skillsExpanded && (
+                  <button
+                    type='button'
+                    onClick={e => { e.stopPropagation(); setSkillsExpanded(true) }}
+                    className='px-2.5 py-0.5 rounded-full text-xs bg-foreground/10 border border-foreground/15 text-foreground/70 hover:bg-foreground/15 hover:text-foreground transition-colors'
+                  >
+                    {t('({{count}} more...)', { count: skills.length - skillsClamp.visibleCount })}
+                  </button>
+                )}
+              </div>
+            )}
+            {(trackBlock || fundingRoundBlock) && (
+              <div className='flex flex-col gap-1.5 mt-3'>
+                {trackBlock}
+                {fundingRoundBlock}
+              </div>
+            )}
+            {joinAnswersBlock && <div className='mt-3'>{joinAnswersBlock}</div>}
+          </div>
+        )}
+        {joinedShort && (
+          <div className='px-4 pb-3'>
+            <div className='border-t border-foreground/10 pt-2.5 flex items-center gap-2 text-xs text-foreground-muted'>
+              <span className='ml-auto'>{t('Joined {{date}}', { date: joinedShort })}</span>
+            </div>
+          </div>
+        )}
+      </div>
       {removeConfirmDialog}
-    </div>
+    </>
   )
 }
 

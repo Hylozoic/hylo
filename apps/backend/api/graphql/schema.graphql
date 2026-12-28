@@ -1078,6 +1078,8 @@ type Group {
   icon: String
   # URL to the image of the banner for the group
   bannerUrl: String
+  # People blocked from joining this group. Empty for anyone without the Remove Members responsibility
+  blockedMembers: [BlockedMember]
   # When the group was created
   createdAt: Date
   # Group description text
@@ -1975,6 +1977,15 @@ type GroupInviteLink {
   numJoinedUsers: Int
   # Path of the link, such as /invite/abc or /view/abc when it does not grant access
   url: String
+}
+
+# A person a steward removed from a group and blocked from joining it again
+type BlockedMember {
+  id: ID
+  person: Person
+  blockedAt: Date
+  # The steward who blocked them
+  blockedBy: Person
 }
 
 # A request from a person to join a group
@@ -4233,7 +4244,8 @@ type Mutation {
   # Reject a Group's invite or request to connect to one of your groups. Only a group steward can call this.
   rejectGroupRelationshipInvite(groupRelationshipInviteId: ID): GenericResult
   # Remove a Person from a Group. Only a group Moderator can call this.
-  removeMember(personId: ID, groupId: ID): Group
+  # With block, the person also can't join again, and their paid subscriptions to the group's offerings are cancelled
+  removeMember(personId: ID, groupId: ID, block: Boolean): Group
   # Remove a Post from a group, by groupId or group slug
   removePost(postId: ID, slug: String, groupId: ID): GenericResult
   # Remove a group responsibility from a group
@@ -4291,6 +4303,8 @@ type Mutation {
   unassignTask(postId: ID, userId: ID): Post
   # Unlink profile from previously linked social platform. Provider can be 'facebook', 'twitter', or 'linkedin'
   unlinkAccount(provider: String): GenericResult
+  # Let a person who was blocked from a group join it again. Does not re-add them. Requires the Remove Members responsibility
+  unblockMember(groupId: ID, personId: ID): Group
   # Unblock a user
   unblockUser(blockedUserId: ID): GenericResult
   # Undo your own latest completion or reopening of a task, made in the last few minutes
@@ -4599,6 +4613,8 @@ type RefundResult {
 type InvitationUseResult {
   # If the mutation failed this will contain an error string
   error: String
+  # Machine-readable reason for the error, when there is one, e.g. BLOCKED_FROM_GROUP
+  errorCode: String
   # If the mutation succeeded, the new group Membership object
   membership: Membership
 }

@@ -17,6 +17,7 @@ import { assertPublicUrl } from '../../../lib/safeFetch'
 import { requireAllowance } from '../../../lib/metering'
 import { startAiJob } from '../../../lib/aiJobs'
 import RedisClient from '../../services/RedisClient'
+import { joinAsSteward } from '../../../lib/groupBlocks'
 
 // Util function
 async function getStewardedGroup (userId, groupId, additionalResponsibility = '', opts = {}) {
@@ -206,13 +207,15 @@ export async function deleteGroupInviteLink (userId, id) {
 }
 
 /**
- * As a host, removes member from a group.
+ * As a host, removes member from a group. With block, they also can't join again until unblocked.
  */
-export async function removeMember (loggedInUserId, userIdToRemove, groupId, context) {
+export async function removeMember (loggedInUserId, userIdToRemove, groupId, context, { block = false } = {}) {
   const group = await getStewardedGroup(loggedInUserId, groupId, Responsibility.constants.RESP_REMOVE_MEMBERS)
   const memberToRemove = await User.find(userIdToRemove)
 
-  await GroupService.removeMember(userIdToRemove, groupId)
+  if (block && String(userIdToRemove) === String(loggedInUserId)) throw new GraphQLError("You can't block yourself")
+
+  await GroupService.removeMember(userIdToRemove, groupId, { blockedById: block ? loggedInUserId : null })
 
   publishAsync(publishGroupMembershipUpdate, context, groupId, {
     group,
@@ -222,6 +225,15 @@ export async function removeMember (loggedInUserId, userIdToRemove, groupId, con
     additionalUserIds: [userIdToRemove]
   })
 
+  return group
+}
+
+/**
+ * Lets a blocked person join the group again. Doesn't re-add them.
+ */
+export async function unblockMember (loggedInUserId, groupId, personId) {
+  const group = await getStewardedGroup(loggedInUserId, groupId, Responsibility.constants.RESP_REMOVE_MEMBERS)
+  await GroupMembership.unblock(personId, group.id)
   return group
 }
 
@@ -389,7 +401,8 @@ export async function addMember (userId, groupId, assignAdministrator = false) {
     return { success: false, error: 'Group not found' }
   }
 
-  await group.addMembers([userId], { assignAdministrator: !!assignAdministrator, analyticsSource: GroupMembership.JoinSource.ADMIN_ADD }, {})
+  await joinAsSteward(() =>
+    group.addMembers([userId], { assignAdministrator: !!assignAdministrator, analyticsSource: GroupMembership.JoinSource.ADMIN_ADD }, {}))
   return { success: true }
 }
 

@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql'
 import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
 import { track } from '../../lib/analytics/track'
+import { joinAsSteward } from '../../lib/groupBlocks'
 
 /** Records that a steward accepted or rejected a request. */
 function recordJoinDecision (request, decision) {
@@ -37,7 +38,8 @@ module.exports = bookshelf.Model.extend({
     const group = await this.group().fetch()
     if (user && group) {
       const wasPending = this.get('status') === JoinRequest.STATUS.Pending
-      const membership = await user.joinGroup(group, { analyticsSource: GroupMembership.JoinSource.JOIN_REQUEST })
+      const membership = await joinAsSteward(() =>
+        user.joinGroup(group, { analyticsSource: GroupMembership.JoinSource.JOIN_REQUEST }))
       // Requester already accepted agreements and answered questions when submitting.
       // Carry that through so the welcome modal does not re-ask after approval.
       if (membership) {

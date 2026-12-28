@@ -1524,6 +1524,10 @@ export default function makeModels (userId, isAdmin) {
             invitedById: onlyMine ? userId : null
           })
         },
+        blockedMembers: async g => {
+          if (!userId || !await GroupMembership.hasResponsibility(userId, g, Responsibility.constants.RESP_REMOVE_MEMBERS)) return []
+          return GroupMembership.blockedMembers(g.id)
+        },
         publicListingRequest: async g => {
           const request = g.getSetting('public_listing_request')
           if (!userId || !request) return null
