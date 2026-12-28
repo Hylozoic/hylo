@@ -1,3 +1,21 @@
+const MAX_RETURN_PATH_LENGTH = 2000
+
+/**
+ * The path when it stays inside the app, else null. The return path can come from
+ * a link's returnToUrl param, so a full or protocol-relative URL, or one a browser
+ * would read as such (backslashes, tabs and newlines), must not send anyone to
+ * another site. The backend applies the same rules (sanitizeReturnToUrl).
+ * @param {*} returnToPath
+ * @returns {string|null}
+ */
+export function sanitizeReturnToPath (returnToPath) {
+  if (typeof returnToPath !== 'string' || returnToPath.length > MAX_RETURN_PATH_LENGTH) return null
+  if (!returnToPath.startsWith('/') || returnToPath.startsWith('//')) return null
+  // eslint-disable-next-line no-control-regex
+  if (/[\\\u0000-\u001f\u007f]/.test(returnToPath)) return null
+  return returnToPath
+}
+
 /**
  * True when a stored return path carries group invite credentials (join link or email invite).
  * @param {string|null|undefined} returnToPath
@@ -10,6 +28,19 @@ export function isInviteReturnPath (returnToPath) {
   } catch {
     return false
   }
+}
+
+/**
+ * The path without its group invite credentials.
+ * @param {string} path - path + query
+ */
+export function withoutInviteParams (path) {
+  const [pathname, search = ''] = path.split('?')
+  const params = new URLSearchParams(search)
+  params.delete('accessCode')
+  params.delete('token')
+  const rest = params.toString()
+  return rest ? `${pathname}?${rest}` : pathname
 }
 
 /**
@@ -34,6 +65,6 @@ export function isAtReturnToPath (location, returnToPath) {
  * @param {string|null|undefined} returnToPath - path + query to come back to
  */
 export function authPathWithReturnTo (authPath, returnToPath) {
-  if (!returnToPath || returnToPath === '/') return authPath
+  if (!sanitizeReturnToPath(returnToPath) || returnToPath === '/') return authPath
   return `${authPath}?returnToUrl=${encodeURIComponent(returnToPath)}`
 }

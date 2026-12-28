@@ -695,6 +695,7 @@ type ActivityMeta {
       'groupPeerGroupInvite' = a peer group requested to connect to your group
       'groupPeerGroupInviteAccepted' = a peer group accepted an invite to connect to one of your groups
       'memberJoinedGroup' = someone joined a group
+      'invitationAccepted' = someone joined with the email invitation you sent
       'trackCompleted' = someone completed a track
       'trackEnrollment' = someone enrolled in a track
       'fundingRoundNewSubmission' = someone submitted a new submission to a funding round
@@ -728,6 +729,7 @@ type Activity {
       'groupPeerGroupInvite' = a peer group requested to connect to your group
       'groupPeerGroupInviteAccepted' = a peer group accepted an invite to connect to one of your groups
       'memberJoinedGroup' = someone joined a group
+      'invitationAccepted' = someone joined with the email invitation you sent
       'trackCompleted' = someone completed a track
       'trackEnrollment' = someone enrolled in a track
   """
@@ -854,12 +856,21 @@ type CheckInvitationResult {
   parentGroupName: String
   # The email address from the invitation (for token-based invites)
   email: String
+  # Who sent the invitation (only for a valid token-based invite, never for an invite link)
+  invitedBy: InvitationInviter
   # The group role that will be assigned when this invitation is used
   groupRole: GroupRole
   # True when an invite link lets the person join regardless of accessibility
   grantAccess: Boolean
   # Roles an invite link assigns when someone joins through it
   groupRoles: [GroupRole]
+}
+
+# The person who sent an email invitation, as shown to whoever holds the invitation
+type InvitationInviter {
+  id: ID
+  name: String
+  avatarUrl: String
 }
 
 # A comment on a post
@@ -3395,6 +3406,8 @@ type UserSettings {
   groupNavStyle: String
   # How this person wants to receive notifications for each post in their groups. none, important, or all
   postNotifications: String
+  # Whether to ask for the photo and location skipped at an invited signup: pending, done or dismissed
+  profileNudge: String
   # Whether to enable RSVP calendar subscription
   rsvpCalendarSub: Boolean
   # Whether this person has finished viewing the welcome wizard after first signing up
@@ -5060,6 +5073,8 @@ input UserSettingsInput {
   globalNavStyle: String
   # Override for group menu layout: group-default, two-column, or one-column
   groupNavStyle: String
+  # Whether to ask for the photo and location skipped at an invited signup: pending, done or dismissed
+  profileNudge: String
   # Whether to enable RSVP calendar subscription
   rsvpCalendarSub: Boolean
   # Whether this person has finished viewing the welcome wizard after first signing up

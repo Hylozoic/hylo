@@ -26,6 +26,7 @@ export default function login (email, password) {
                 alreadySeenTour
                 toursSeen
                 hideRsvpCalendarPrompt
+                profileNudge
                 colorScheme
                 dmNotifications
                 commentNotifications

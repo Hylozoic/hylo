@@ -2089,4 +2089,80 @@ describe('invitation checks through GraphQL', () => {
     expect(checked.errors).to.be.undefined
     expect(checked.data.checkInvitation).to.deep.equal({ valid: true, grantAccess: false })
   })
+
+  describe('what a signed-out visitor is told', () => {
+    let hidden, inviter
+
+    const inviteTo = target => Invitation.create({ userId: inviter.id, groupId: target.id, email: 'invited@graphql-check.com' })
+    const invitedBy = async args => {
+      const { errors, data } = await run(null, `{ checkInvitation(${args}) { valid invitedBy { id name avatarUrl } } }`)
+      expect(errors).to.be.undefined
+      return data.checkInvitation
+    }
+    const seesHidden = async args => {
+      const { errors, data } = await run(null, `{ group(slug: "${hidden.get('slug')}"${args}) { id name } }`)
+      expect(errors).to.be.undefined
+      return !!data.group
+    }
+
+    before(async () => {
+      inviter = await factories.user({ name: 'Ines Inviter', avatar_url: 'https://example.com/ines.png' }).save()
+      hidden = await factories.group({ visibility: Group.Visibility.HIDDEN, accessibility: Group.Accessibility.CLOSED }).save()
+      await inviter.joinGroup(hidden, { assignAdministrator: true })
+    })
+
+    it('names the inviter for a valid email invitation, and nothing more about them', async () => {
+      const invitation = await inviteTo(hidden)
+      expect(await invitedBy(`invitationToken: "${invitation.get('token')}"`)).to.deep.equal({
+        valid: true,
+        invitedBy: { id: String(inviter.id), name: 'Ines Inviter', avatarUrl: 'https://example.com/ines.png' }
+      })
+      const asked = await run(null, `{ checkInvitation(invitationToken: "${invitation.get('token')}") { invitedBy { id email } } }`)
+      expect(asked.errors).to.have.lengthOf(1)
+    })
+
+    it('names nobody for an invite link, even with an email invitation next to it', async () => {
+      const token = (await inviteTo(hidden)).get('token')
+      const code = hidden.get('access_code')
+      expect(await invitedBy(`accessCode: "${code}"`)).to.deep.equal({ valid: true, invitedBy: null })
+      expect(await invitedBy(`accessCode: "${code}", invitationToken: "${token}"`)).to.deep.equal({ valid: true, invitedBy: null })
+    })
+
+    it('names nobody for a used, expired or made-up invitation', async () => {
+      const used = await inviteTo(hidden)
+      await used.save({ used_by_id: invitee.id, used_at: new Date() }, { patch: true })
+      const expired = await inviteTo(hidden)
+      await expired.expire(inviter.id)
+      for (const token of [used.get('token'), expired.get('token'), 'made-up']) {
+        expect(await invitedBy(`invitationToken: "${token}"`)).to.deep.equal({ valid: false, invitedBy: null })
+      }
+    })
+
+    it('shows a hidden group only with a valid token or code of its own', async () => {
+      const valid = await inviteTo(hidden)
+      const used = await inviteTo(hidden)
+      await used.save({ used_by_id: invitee.id, used_at: new Date() }, { patch: true })
+      const expired = await inviteTo(hidden)
+      await expired.expire(inviter.id)
+      const elsewhere = await inviteTo(group)
+
+      expect(await seesHidden(`, invitationToken: "${valid.get('token')}"`)).to.be.true
+      expect(await seesHidden(`, accessCode: "${hidden.get('access_code')}"`)).to.be.true
+
+      expect(await seesHidden('')).to.be.false
+      for (const token of [used.get('token'), expired.get('token'), elsewhere.get('token'), 'made-up']) {
+        expect(await seesHidden(`, invitationToken: "${token}"`)).to.be.false
+      }
+      for (const code of [group.get('access_code'), 'made-up']) {
+        expect(await seesHidden(`, accessCode: "${code}"`)).to.be.false
+      }
+    })
+  })
+
+  it('keeps the profile nudge answer in the user settings', async () => {
+    const set = await run(invitee.id, 'mutation { updateMe(changes: { settings: { profileNudge: "pending" } }) { id settings { profileNudge } } }')
+    expect(set.errors).to.be.undefined
+    expect(set.data.updateMe.settings.profileNudge).to.equal('pending')
+    expect((await User.find(invitee.id)).getSetting('profile_nudge')).to.equal('pending')
+  })
 })

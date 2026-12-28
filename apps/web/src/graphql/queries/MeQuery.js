@@ -63,6 +63,7 @@ export default gql`
       alreadySeenTour
       toursSeen
       hideRsvpCalendarPrompt
+      profileNudge
       colorScheme
       dmNotifications
       commentNotifications

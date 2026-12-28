@@ -78,6 +78,7 @@ export default defineConfig({
         '**/unauthenticated.routes.spec.js',
         '**/unauthenticated.invitation-links-about.spec.js',
         '**/unauthenticated.signup-return-path.spec.js',
+        '**/unauthenticated.invited-signup.spec.js',
         '**/authenticated.auth-session.spec.js',
         '**/authenticated.track-paywall.spec.js'
       ],
@@ -92,7 +93,8 @@ export default defineConfig({
       testMatch: [
         '**/unauthenticated.routes.spec.js',
         '**/unauthenticated.invitation-links-about.spec.js',
-        '**/unauthenticated.signup-return-path.spec.js'
+        '**/unauthenticated.signup-return-path.spec.js',
+        '**/unauthenticated.invited-signup.spec.js'
       ],
       use: { ...devices['Desktop Chrome'], storageState: noSessionStorageState },
       timeout: 120000,
@@ -115,6 +117,7 @@ export default defineConfig({
         '**/unauthenticated.routes.spec.js',
         '**/unauthenticated.invitation-links-about.spec.js',
         '**/unauthenticated.signup-return-path.spec.js',
+        '**/unauthenticated.invited-signup.spec.js',
         '**/authenticated.auth-session.spec.js',
         '**/authenticated.track-paywall.spec.js'
       ],
@@ -160,7 +163,8 @@ export default defineConfig({
       testMatch: [
         '**/unauthenticated.routes.spec.js',
         '**/unauthenticated.invitation-links-about.spec.js',
-        '**/unauthenticated.signup-return-path.spec.js'
+        '**/unauthenticated.signup-return-path.spec.js',
+        '**/unauthenticated.invited-signup.spec.js'
       ],
       use: { ...devices['Pixel 5'], storageState: noSessionStorageState },
       timeout: 120000,

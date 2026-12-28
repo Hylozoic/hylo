@@ -1,4 +1,4 @@
-import { authPathWithReturnTo, isAtReturnToPath, isInviteReturnPath } from './returnToPath'
+import { authPathWithReturnTo, isAtReturnToPath, isInviteReturnPath, sanitizeReturnToPath, withoutInviteParams } from './returnToPath'
 
 describe('isInviteReturnPath', () => {
   it('returns true for about URLs with accessCode', () => {
@@ -39,5 +39,33 @@ describe('authPathWithReturnTo', () => {
     expect(authPathWithReturnTo('/signup', '/')).toBe('/signup')
     expect(authPathWithReturnTo('/signup', '')).toBe('/signup')
     expect(authPathWithReturnTo('/login', undefined)).toBe('/login')
+  })
+})
+
+describe('sanitizeReturnToPath', () => {
+  it('keeps paths inside the app', () => {
+    for (const path of ['/', '/groups/foo/about?token=abc#agreements', '/post/91?next=https://example.com']) {
+      expect(sanitizeReturnToPath(path)).toBe(path)
+    }
+  })
+
+  it('drops anything that could leave the app', () => {
+    const outside = [
+      'https://evil.example', 'javascript:alert(1)', 'evil.example', '//evil.example', '/\\evil.example',
+      '/\t/evil.example', '/\n/evil.example', '', null, undefined, {}, ['/x'], '/' + 'a'.repeat(2000)
+    ]
+    for (const path of outside) expect(sanitizeReturnToPath(path)).toBeNull()
+  })
+
+  it('leaves an unsafe path out of login and signup links', () => {
+    expect(authPathWithReturnTo('/login', '//evil.example')).toBe('/login')
+  })
+})
+
+describe('withoutInviteParams', () => {
+  it('takes only the invitation out', () => {
+    expect(withoutInviteParams('/groups/foo/about?token=abc')).toBe('/groups/foo/about')
+    expect(withoutInviteParams('/groups/foo/about?a=b&accessCode=abc')).toBe('/groups/foo/about?a=b')
+    expect(withoutInviteParams('/groups/foo/about')).toBe('/groups/foo/about')
   })
 })

@@ -93,7 +93,7 @@ export default function JoinGroup (props) {
           throw new Error(t('Invalid invitation'))
         }
 
-        const { email, groupId, groupSlug, isSpace, parentGroupSlug } = checkResult
+        const { groupId, groupSlug, isSpace, parentGroupSlug } = checkResult
 
         if (!groupSlug) {
           throw new Error(t('Could not determine group from invitation'))
@@ -129,11 +129,11 @@ export default function JoinGroup (props) {
           // Space invites for non-parent-members go to the parent group's join page.
           setRedirectTo({ to: buildAboutRedirectUrl(destinationSlug, accessCode, invitationToken) })
         } else {
-          // Redirect non-authenticated users to signup, then back to group about page
-          const returnToUrl = buildAboutRedirectUrl(destinationSlug, accessCode, invitationToken)
-          dispatch(setReturnToPath(returnToUrl))
-          const inviteEmail = invitationToken && (email || getQuerystringParam('email', location))
-          setRedirectTo({ to: SIGNUP_PATH, state: inviteEmail ? { email: inviteEmail } : undefined })
+          // Signed-out visitors see the group first, and sign up or log in from there.
+          // The return path brings them back with their invitation however they do that.
+          const aboutUrl = buildAboutRedirectUrl(destinationSlug, accessCode, invitationToken)
+          dispatch(setReturnToPath(aboutUrl))
+          setRedirectTo({ to: aboutUrl })
         }
       } catch (error) {
         if (signupComplete) {

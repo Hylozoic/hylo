@@ -66,6 +66,7 @@ import AllTopics from 'routes/AllTopics'
 import ChatRoom from 'routes/ChatRoom'
 import CreateGroup from 'routes/CreateGroup'
 import CreateGroupModal from 'routes/CreateGroup/CreateGroupModal'
+import Loading from 'components/Loading'
 import RsvpCalendarPrompt from 'components/RsvpCalendarPrompt/RsvpCalendarPrompt'
 import GroupAboutPage from 'routes/GroupAboutPage'
 import GroupDetail from 'routes/GroupDetail'
@@ -99,7 +100,9 @@ import UserSettings from 'routes/UserSettings'
 import DeveloperPortal from 'routes/DeveloperPortal'
 import WelcomeWizardRouter from 'routes/WelcomeWizardRouter'
 import { VIEW_DRAFTS } from 'store/constants'
-import { isAtReturnToPath } from 'util/returnToPath'
+import { isAtReturnToPath, isInviteReturnPath } from 'util/returnToPath'
+import ProfileNudge from 'components/ProfileNudge/ProfileNudge'
+import useFinishInviteSignup from 'components/ProfileNudge/useFinishInviteSignup'
 import Management from 'routes/Management'
 import SiteBanners from 'components/SiteBanners/SiteBanners'
 import { getLocaleFromLocalStorage } from 'util/locale'
@@ -282,6 +285,8 @@ export default function AuthLayoutRouter (props) {
   const supportAllowed = cookieConsent?.support !== false
   const returnToPath = useSelector(getReturnToPath)
   const signupInProgress = useSelector(getSignupInProgress)
+  // Signing up with an invitation skips the welcome photo and location steps
+  const inviteSignup = useFinishInviteSignup(!!signupInProgress && isInviteReturnPath(returnToPath), !!currentUser)
 
   // Stable key for preload effect deps — getMyMemberships returns a new array reference on
   // every ORM update, which would otherwise reset the 4.5s timer indefinitely.
@@ -842,6 +847,10 @@ export default function AuthLayoutRouter (props) {
       }
     : { hideDefaultLauncher: true }
 
+  // Back to the invitation once the server has confirmed, from inside the welcome wizard too
+  if (inviteSignup.finishing) return <Loading type='fullscreen' />
+  if (inviteSignup.finished && returnToPath && isWelcomeContext) return <Navigate to={returnToPath} replace />
+
   // Only redirect to returnToPath when outside the welcome wizard. Inside the wizard,
   // the PENDING optimistic update sets signupInProgress=false before the server confirms,
   // which would cause a premature redirect followed by a race with fetchForCurrentUser.
@@ -1255,6 +1264,7 @@ export default function AuthLayoutRouter (props) {
       </div>
       <CreateGroupModal />
       <RsvpCalendarPrompt />
+      <ProfileNudge />
       <Toaster
         position={compactLayout ? 'top-center' : 'bottom-left'}
         style={compactLayout ? {} : { left: '80px' }}

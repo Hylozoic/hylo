@@ -58,6 +58,7 @@ export function verifyEmail (email, code, token) {
                 alreadySeenTour
                 toursSeen
                 hideRsvpCalendarPrompt
+                profileNudge
                 colorScheme
                 dmNotifications
                 commentNotifications
@@ -111,6 +112,7 @@ export function register (name, password) {
                 alreadySeenTour
                 toursSeen
                 hideRsvpCalendarPrompt
+                profileNudge
                 colorScheme
                 dmNotifications
                 commentNotifications

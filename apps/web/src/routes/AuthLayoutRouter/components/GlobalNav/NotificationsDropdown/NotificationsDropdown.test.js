@@ -7,14 +7,16 @@ import NotificationItem from './NotificationItem'
 import {
   ACTION_NEW_COMMENT,
   ACTION_TAG,
+  ACTION_INVITATION_ACCEPTED,
   ACTION_JOIN_REQUEST,
   ACTION_APPROVED_JOIN_REQUEST,
   ACTION_GROUP_INVITATION,
   ACTION_MENTION,
   ACTION_COMMENT_MENTION,
   ACTION_DONATION_TO,
-  ACTION_DONATION_FROM
+  ACTION_DONATION_FROM,
   // ACTION_EVENT_INVITATION
+  urlForNotification
 } from '@hylo/presenters/NotificationPresenter'
 
 const u1 = { id: 1, name: 'Charles Darwin', avatarUrl: 'foo.png' }
@@ -291,6 +293,17 @@ describe('Notification', () => {
     await waitFor(() => {
       expectItemText(container, /Marie Curie/i, /has invited you to join them in space/i, /The Space/i, /Foomunity/i)
     })
+  })
+
+  it('tells the inviter who joined, and opens their profile', async () => {
+    const activity = { actor: u2, action: ACTION_INVITATION_ACCEPTED, meta: { reasons: [] }, group: { name: 'Foomunity', slug: 'foomunity' }, unread: true }
+    const { container } = render(<NotificationItem notification={{ id: 34, activity, createdAt: new Date() }} />)
+    await waitFor(() => expectItemText(container, /Marie Curie/, /joined/, /Foomunity/, /say hi/))
+    expect(urlForNotification({ id: 34, activity })).toBe(`/groups/foomunity/members/${u2.id}`)
+
+    // For a space, the profile opens in the parent group
+    const inSpace = { ...activity, group: { name: 'The Space', slug: 'the-space' }, otherGroup: { name: 'Foomunity', slug: 'foomunity' } }
+    expect(urlForNotification({ id: 35, activity: inSpace })).toBe(`/groups/foomunity/members/${u2.id}`)
   })
 
   it('renders correctly with an approved join request notification', async () => {
