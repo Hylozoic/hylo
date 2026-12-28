@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- New accounts created by email or with Google on the web keep where the person first came from, in `users.settings.acquisition_source` and on the `signup_completed` event. It is saved once, at creation.
+
 ### Changed
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. The API now enforces the tagline limit, and both limits are shared with the web app through `@hylo/shared`.
 - Password reset, verification, purchase, renewal and refund emails are no longer marked as bulk mail, so they are less likely to land in spam or Promotions.

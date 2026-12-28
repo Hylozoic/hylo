@@ -2,12 +2,11 @@ import passport from 'passport'
 import appleSigninAuth from 'apple-signin-auth'
 import crypto from 'crypto'
 import { some } from 'lodash'
-import { Validators } from '@hylo/shared'
+import { Validators, cleanAcquisitionSource } from '@hylo/shared'
 import OIDCAdapter from '../services/oidc/KnexAdapter'
 import { mintTokensForUser } from '../services/OIDCTokens'
 import { authenticateWithRateLimit } from '../../lib/rateLimit'
-import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
-import { track } from '../../lib/analytics/track'
+import { trackSignupCompleted } from '../../lib/analytics/track'
 
 const sentry = require('../../lib/sentry')
 
@@ -82,7 +81,7 @@ const ensureUserNameFromProfile = async (user, profile) => {
 // session via UserSession.login; for mobile token-auth it records the login without
 // a cookie (the native app authenticates with the minted bearer token, and a stray
 // server session cookie would leak into the WebView jar and desync auth).
-const upsertUser = (req, service, profile, { tokenAuth = false } = {}) => {
+const upsertUser = (req, service, profile, { tokenAuth = false, acquisitionSource } = {}) => {
   return findUser(service, profile.email, profile.id)
     .then(async (user) => {
       if (user) {
@@ -102,6 +101,7 @@ const upsertUser = (req, service, profile, { tokenAuth = false } = {}) => {
       const attrs = {
         email: profile.email,
         account: { type: service, profile },
+        acquisitionSource,
         email_validated: true // When using oAuth email is already verified
       }
       const profileName = typeof profile?.name === 'string' ? profile.name.trim() : ''
@@ -109,12 +109,7 @@ const upsertUser = (req, service, profile, { tokenAuth = false } = {}) => {
 
       const newUser = await User.create(attrs)
       await Analytics.trackSignup(newUser.id, req)
-      track({
-        type: EVENT_TYPES.SIGNUP_COMPLETED,
-        userId: newUser.id,
-        object: { type: 'user', id: newUser.id },
-        occurredAt: newUser.get('created_at') || new Date()
-      })
+      trackSignupCompleted(newUser)
       if (tokenAuth) {
         await recordTokenLogin(newUser)
       } else {
@@ -153,6 +148,13 @@ const finishOAuth = function (strategy, req, res, next) {
     provider = 'google'
   } else if (strategy === 'linkedin-token') {
     provider = 'linkedin'
+  }
+
+  // Taken out of the session before logging in, so it is used at most once
+  let acquisitionSource
+  if (strategy === 'google' && req.session) {
+    acquisitionSource = req.session.acquisitionSource
+    delete req.session.acquisitionSource
   }
 
   return new Promise((resolve, reject) => {
@@ -196,7 +198,7 @@ const finishOAuth = function (strategy, req, res, next) {
 
       // Web/popup flow (cookie session, unchanged): attach to the current session
       // when already logged in, otherwise resolve/create from the profile.
-      return (UserSession.isLoggedIn(req) ? upsertLinkedAccount : upsertUser)(req, provider, profile)
+      return (UserSession.isLoggedIn(req) ? upsertLinkedAccount : upsertUser)(req, provider, profile, { acquisitionSource })
         .then(() => UserExternalData.store(req.session.userId, provider, profile._json))
         .then(() => respond())
         .catch(respond)
@@ -325,6 +327,12 @@ module.exports = {
   },
 
   startGoogleOAuth: setSessionFromParams(function (req, res) {
+    // Where the person first came from, saved if this sign-in creates their account.
+    // Kept in the session, never in the redirect to Google
+    const acquisitionSource = cleanAcquisitionSource(req.param('acquisitionSource'))
+    if (acquisitionSource) req.session.acquisitionSource = acquisitionSource
+    else delete req.session.acquisitionSource
+
     passport.authenticate('google', { scope: ['email', 'profile'] })(req, res)
   }),
 

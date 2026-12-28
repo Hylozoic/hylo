@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Underline button in the editor toolbar. Ctrl/Cmd-U also works.
 - On phones, a dot on the navigation button shows when you have new activity.
+- Sign-up sends where you first came from: the linking site's host, the link's campaign tags, and whether you started from an invitation or the demo. Nothing is kept or sent if you reject analytics.
 
 ### Changed
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. Both limits are double what they were in the editor.

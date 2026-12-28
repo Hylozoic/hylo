@@ -13,6 +13,7 @@ import {
   createCookieConsentData,
   linkCookieConsentToUser
 } from 'util/cookieConsent'
+import { clearAcquisitionSource } from 'util/acquisitionSource'
 import { applyAnalyticsConsent } from 'util/analytics'
 
 const CookieConsentContext = createContext()
@@ -190,6 +191,7 @@ export const CookieConsentProvider = ({ children }) => {
   // at login) lands in cookieData, so Mixpanel's opt-out follows it from here
   useEffect(() => {
     applyAnalyticsConsent(cookieData)
+    if (cookieData?.analytics === false) clearAcquisitionSource()
   }, [cookieData?.analytics])
 
   const value = {
