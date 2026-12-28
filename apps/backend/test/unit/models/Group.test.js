@@ -572,7 +572,7 @@ describe('Group', function () {
         track_id: track.id,
         slug: `space-track-${Date.now()}`
       }).save()
-      await track.save({ group_id: space.id, num_people_enrolled: 2 }, { patch: true })
+      await track.save({ group_id: space.id, num_people_enrolled: 1 }, { patch: true }) // someone else
 
       const user = await factories.user().save()
       await group.addMembers([user.id])
@@ -600,7 +600,7 @@ describe('Group', function () {
       const round = await FundingRound.forge({
         group_id: space.id,
         voting_method: 'quadratic',
-        num_participants: 1,
+        num_participants: 0,
         created_at: new Date(),
         updated_at: new Date()
       }).save()
@@ -631,7 +631,7 @@ describe('Group', function () {
         track_id: track.id,
         slug: `space-track-twice-${Date.now()}`
       }).save()
-      await track.save({ group_id: space.id, num_people_enrolled: 1 }, { patch: true })
+      await track.save({ group_id: space.id, num_people_enrolled: 1 }, { patch: true }) // someone else
 
       const user = await factories.user().save()
       await group.addMembers([user.id])
@@ -641,7 +641,7 @@ describe('Group', function () {
       await space.removeMembers([user.id])
 
       await track.refresh()
-      expect(track.get('num_people_enrolled')).to.equal(0)
+      expect(track.get('num_people_enrolled')).to.equal(1)
     })
   })
 
