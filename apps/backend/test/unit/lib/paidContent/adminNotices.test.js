@@ -1,5 +1,6 @@
 /* eslint-env mocha */
 /* eslint-disable no-unused-expressions */
+const mock = require('mock-require')
 const root = require('root-path')
 const setup = require(root('test/setup'))
 const factories = require(root('test/setup/factories'))
@@ -57,8 +58,10 @@ describe('paid content notices to Administrators', () => {
   }
 
   before(() => {
-    StripeController = require(root('api/controllers/StripeController'))
-    mutations = require(root('api/graphql/mutations/stripe'))
+    // stripe.test.js leaves copies that use its mocked StripeService in the require cache
+    mock.reRequire(root('lib/paidContent/afterCheckoutGrant'))
+    StripeController = mock.reRequire(root('api/controllers/StripeController'))
+    mutations = mock.reRequire(root('api/graphql/mutations/stripe'))
     stripeClient = require('stripe')()
   })
 
