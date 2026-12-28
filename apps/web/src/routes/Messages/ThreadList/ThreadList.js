@@ -26,7 +26,6 @@ import {
 
 import Loading from 'components/Loading'
 import ThreadListItem from './ThreadListItem'
-import useCurrentUserReloaded from '../useCurrentUserReloaded'
 import { cn } from 'util/index'
 import { isPhoneDevice } from 'util/mobile'
 
@@ -83,11 +82,6 @@ function ThreadList () {
   // in the background) would otherwise keep a stale preview, order and unread count
   const refreshThreads = useCallback(() => fetchThreadsAction(0), [fetchThreadsAction])
   useRefreshOnReturn(refreshThreads)
-
-  useCurrentUserReloaded(() => {
-    setThreadSearchAction(debouncedSearch)
-    refreshThreads()
-  })
 
   const closeNavMenuAction = useCallback(() => dispatch(toggleNavMenu(false)), [dispatch])
 

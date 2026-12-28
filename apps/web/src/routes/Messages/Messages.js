@@ -31,7 +31,6 @@ import MessagesMobile from './MessagesMobile'
 import { canAddThreadParticipant } from './messageThreadLimits'
 import MutedThreadNotice from './MutedThreadNotice'
 import ConversationEndedNotice, { isConversationEnded } from './ConversationEndedNotice'
-import useCurrentUserReloaded from './useCurrentUserReloaded'
 import newThreadErrorMessage from './newThreadErrorMessage'
 import { addAttachment } from 'components/AttachmentManager/AttachmentManager.store'
 
@@ -207,8 +206,6 @@ const Messages = () => {
     }
     focusForm()
   }, [messageThreadId])
-
-  useCurrentUserReloaded(() => { if (isRealThread) fetchThreadAction() })
 
   // Messages that arrived while the socket was down (e.g. the mobile app was in the
   // background) are never pushed to us, so refresh the open thread in place when the

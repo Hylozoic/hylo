@@ -70,11 +70,10 @@ export default function Header ({ currentUser, messageThread, pending, threadId 
     }
   }, [measure, showAll])
 
-  // No current user for a moment after blocking someone, which reloads the store
-  if (pending || !currentUser) return null
+  if (pending) return null
 
   const noOthers = otherParticipants.length === 0
-  const isParticipant = participants.some(p => p.id === currentUser.id)
+  const isParticipant = participants.some(p => p.id === currentUser?.id)
   const displayParticipants = showAll || maxVisible === null
     ? otherParticipants
     : otherParticipants.slice(0, maxVisible)
