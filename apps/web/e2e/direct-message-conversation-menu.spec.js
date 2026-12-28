@@ -94,11 +94,12 @@ async function signInAndOpen (page, email, threadId) {
 
 async function openMenu (page) {
   await page.getByRole('button', { name: 'Conversation options' }).click(uiTimeout)
-  await expect(page.getByRole('menu')).toBeVisible()
+  await expect(page.getByRole('menu')).toHaveAttribute('data-state', 'open')
 }
 
 async function shot (page, name) {
   fs.mkdirSync(screenshotDir, { recursive: true })
+  await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity)) // finish opening
   const size = test.info().project.name.includes('mobile') ? 'phone' : 'desktop'
   await page.screenshot({ path: path.resolve(screenshotDir, `issue-1879-${name}-${size}.png`) })
 }
@@ -115,6 +116,7 @@ function acceptNextDialog (page) {
 test('leaving a conversation opens the next one, and the same person can be messaged again', async ({ page }) => {
   const { viewer, ana, bo, email } = setUpPeople(test.info())
   const anaThread = createConversation([viewer, ana], 1)
+  const groupThread = createConversation([viewer, ana, bo], 5)
   const boThread = createConversation([viewer, bo], 10)
   await signInAndOpen(page, email, anaThread)
 
@@ -122,21 +124,27 @@ test('leaving a conversation opens the next one, and the same person can be mess
   await expect(page.getByRole('menuitem')).toHaveText(['Block Ana Lopez', 'Report to Hylo', 'Leave conversation'])
   const dialog = acceptNextDialog(page)
   await page.getByRole('menuitem', { name: 'Leave conversation' }).click()
-  await expect(page).toHaveURL(new RegExp(`/messages/${boThread}$`), uiTimeout)
+  await expect(page).toHaveURL(new RegExp(`/messages/${groupThread}$`), uiTimeout)
   expect(dialog.message).toContain('Leave this conversation?')
-  await expect(page.locator('#thread-header')).toContainText('Bo Jansen', uiTimeout)
-  await expect(page.locator(`a[href="/messages/${anaThread}"]`)).toHaveCount(0)
 
-  // Someone else writing in the old conversation doesn't bring it back
-  const other = await page.context().browser().newContext({ baseURL: new URL(page.url()).origin })
-  const anaPage = await other.newPage()
-  await ensureHyloCookieConsent(anaPage)
-  await anaPage.goto('/login')
-  await graphql(anaPage, 'mutation ($email: String, $password: String) { login(email: $email, password: $password) { error } }', { email: email.replace('-vera@', '-ana@'), password: PASSWORD })
-  const refused = await graphql(anaPage, 'mutation ($id: ID, $text: String) { createMessage(data: { messageThreadId: $id, text: $text }) { id } }', { id: anaThread, text: 'Still there?' })
-  expect(refused.errors?.[0]?.message).toContain('cannot send a message to this thread')
-  await other.close()
-  expect(sql(`SELECT active FROM posts_users WHERE post_id = ${anaThread} AND user_id = ${viewer}`)).toBe('f')
+  await expect(page.locator('#thread-header')).toContainText('Bo Jansen', uiTimeout)
+  await openMenu(page)
+  acceptNextDialog(page)
+  await page.getByRole('menuitem', { name: 'Leave conversation' }).click()
+  await expect(page).toHaveURL(new RegExp(`/messages/${boThread}$`), uiTimeout)
+
+  // Someone else writing in a conversation the viewer left doesn't bring it back
+  const anaContext = await page.context().browser().newContext({ baseURL: new URL(page.url()).origin, storageState: { cookies: [], origins: [] } })
+  const anaPage = await anaContext.newPage()
+  await signInAndOpen(anaPage, email.replace('-vera@', '-ana@'), groupThread)
+  const sent = await graphql(anaPage, 'mutation ($id: String, $text: String) { createMessage(data: { messageThreadId: $id, text: $text }) { id } }', { id: groupThread, text: 'Are you still there?' })
+  expect(sent.data?.createMessage?.id).toBeTruthy()
+  await anaContext.close()
+  const inbox = await graphql(page, 'query { me { messageThreads(first: 20) { items { id } } } }')
+  expect(inbox.data.me.messageThreads.items.map(thread => thread.id)).toEqual([boThread])
+  await expect(page.locator(`a[href="/messages/${boThread}"]`)).toHaveCount(1)
+  await expect(page.locator(`a[href="/messages/${groupThread}"]`)).toHaveCount(0)
+  await expect(page.locator(`a[href="/messages/${anaThread}"]`)).toHaveCount(0)
 
   // A new message to the same person starts a new conversation
   await page.goto('/messages/new')
@@ -162,6 +170,7 @@ test('blocking one person keeps a group conversation, blocking the last ends it'
   await shot(page, 'menu')
 
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
   const textarea = page.locator('#center-column textarea')
   await textarea.fill('Not sent yet')
   await openMenu(page)
