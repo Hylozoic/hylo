@@ -112,7 +112,7 @@ opts.jsonWebTokenOptions = {
 }
 passport.use(new JwtStrategy(opts, (jwt_payload, done) => {
   User.find(jwt_payload.sub, {}, false).then(user => {
-    if (user) {
+    if (user && !user.isDeleted()) {
       return done(null, user)
     } else {
       return done(null, false, "User not found")

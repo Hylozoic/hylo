@@ -113,6 +113,52 @@ describe('AccountSettingsTab', () => {
     await waitFor(() => expect(screen.getByText('Save Changes')).toBeInTheDocument())
     expect(updateUserSettings).not.toHaveBeenCalled()
   })
+
+  describe('deleting the account', () => {
+    const setup = deleteMe => {
+      const logout = jest.fn()
+      render(
+        <AccountSettingsTab
+          currentUser={{ id: '1', email: 'old@example.com' }}
+          updateUserSettings={jest.fn()}
+          setConfirm={jest.fn()}
+          deleteMe={deleteMe}
+          logout={logout}
+        />
+      )
+      fireEvent.click(screen.getByText('Delete Account'))
+      return { logout }
+    }
+
+    it('sends one request, disables the button while waiting, then logs out', async () => {
+      let finish
+      const deleteMe = jest.fn(() => new Promise(resolve => { finish = resolve }))
+      const { logout } = setup(deleteMe)
+
+      fireEvent.click(screen.getByText('Delete my account'))
+      expect(await screen.findByText('Deleting your account...')).toBeDisabled()
+      fireEvent.keyDown(document, { code: 'Enter' })
+      expect(deleteMe).toHaveBeenCalledTimes(1)
+      expect(logout).not.toHaveBeenCalled()
+
+      finish({})
+      await waitFor(() => expect(logout).toHaveBeenCalledTimes(1))
+    })
+
+    it('says so when it fails, stays logged in and lets the person try again', async () => {
+      const deleteMe = jest.fn()
+        .mockRejectedValueOnce(new Error('Service Unavailable'))
+        .mockResolvedValueOnce({})
+      const { logout } = setup(deleteMe)
+
+      fireEvent.click(screen.getByText('Delete my account'))
+      expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't delete your account")
+      expect(logout).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByText('Delete my account'))
+      await waitFor(() => expect(logout).toHaveBeenCalledTimes(1))
+    })
+  })
 })
 
 describe('emailChangeErrorMessage', () => {

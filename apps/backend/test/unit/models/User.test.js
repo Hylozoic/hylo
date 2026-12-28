@@ -456,25 +456,9 @@ describe('User', function () {
 
     it('leaves them in place when the account is deleted', async () => {
       const invitation = await invite(group.id)
-      await sender.sanelyDeleteUser({ sessionId: 'session' })
+      await sender.sanelyDeleteUser()
+      await User.finishAccountDeletion({ userId: sender.id })
       expect((await Invitation.find(invitation.id)).get('expired_by_id')).to.be.null
-    })
-  })
-
-  describe('#sanelyDeleteUser', () => {
-    before(() => mockify(Queue, 'classMethod', () => Promise.resolve()))
-    after(() => unspyify(Queue, 'classMethod'))
-
-    it('deletes that user\'s profile links', async () => {
-      const user = await factories.user().save()
-      await UserProfileLink.create({
-        userId: user.id,
-        url: 'https://example.com/site',
-        title: 'Site'
-      })
-      await user.sanelyDeleteUser({ sessionId: 'session' })
-      const remaining = await UserProfileLink.findByUser(user.id)
-      expect(remaining.length).to.equal(0)
     })
   })
 

@@ -959,7 +959,7 @@ export function makeMutations ({ fetchOne }) {
 
     deleteLiveRoomTranscript: (root, { transcriptId }, context) => deleteLiveRoomTranscript({ userId: context.currentUserId, transcriptId }),
 
-    deleteMe: (root, args, context) => deleteUser({ sessionId: context.req.sessionID, userId: context.currentUserId }),
+    deleteMe: (root, args, context) => deleteUser({ req: context.req, userId: context.currentUserId }),
 
     deletePost: (root, { id }, context) => deletePost(context.currentUserId, id),
 

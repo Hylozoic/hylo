@@ -28,6 +28,7 @@ import getMyMemberships from 'store/selectors/getMyMemberships'
 import {
   updateUserSettings
 } from './UserSettings.store'
+import { logoutFromMobileWebView } from 'util/webView'
 import { fetchLocation } from 'components/LocationInput/LocationInput.store'
 import { setConfirmBeforeClose } from '../FullPageModal/FullPageModal.store'
 
@@ -105,7 +106,7 @@ const UserSettings = () => {
           currentUser={currentUser}
           deactivateMe={(...args) => dispatch(deactivateMe(...args))}
           deleteMe={(...args) => dispatch(deleteMe(...args))}
-          logout={(...args) => dispatch(logout(...args))}
+          logout={() => logoutFromMobileWebView(dispatch, logout())}
           setConfirm={setConfirm}
           updateUserSettings={(...args) => dispatch(updateUserSettings(...args))}
         />
