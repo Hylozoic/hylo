@@ -67,6 +67,8 @@ import ChatRoom from 'routes/ChatRoom'
 import CreateGroup from 'routes/CreateGroup'
 import CreateGroupModal from 'routes/CreateGroup/CreateGroupModal'
 import Loading from 'components/Loading'
+import ProfileNudge from 'components/ProfileNudge/ProfileNudge'
+import useFinishInviteSignup from 'components/ProfileNudge/useFinishInviteSignup'
 import RsvpCalendarPrompt from 'components/RsvpCalendarPrompt/RsvpCalendarPrompt'
 import GroupAboutPage from 'routes/GroupAboutPage'
 import GroupDetail from 'routes/GroupDetail'
@@ -100,9 +102,7 @@ import UserSettings from 'routes/UserSettings'
 import DeveloperPortal from 'routes/DeveloperPortal'
 import WelcomeWizardRouter from 'routes/WelcomeWizardRouter'
 import { VIEW_DRAFTS } from 'store/constants'
-import { isAtReturnToPath, isInviteReturnPath } from 'util/returnToPath'
-import ProfileNudge from 'components/ProfileNudge/ProfileNudge'
-import useFinishInviteSignup from 'components/ProfileNudge/useFinishInviteSignup'
+import { isAtReturnToPath } from 'util/returnToPath'
 import Management from 'routes/Management'
 import SiteBanners from 'components/SiteBanners/SiteBanners'
 import { getLocaleFromLocalStorage } from 'util/locale'
@@ -286,7 +286,7 @@ export default function AuthLayoutRouter (props) {
   const returnToPath = useSelector(getReturnToPath)
   const signupInProgress = useSelector(getSignupInProgress)
   // Signing up with an invitation skips the welcome photo and location steps
-  const inviteSignup = useFinishInviteSignup(!!signupInProgress && isInviteReturnPath(returnToPath), !!currentUser)
+  const inviteSignup = useFinishInviteSignup({ signupInProgress, returnToPath, ready: !!currentUser })
 
   // Stable key for preload effect deps — getMyMemberships returns a new array reference on
   // every ORM update, which would otherwise reset the 4.5s timer indefinitely.

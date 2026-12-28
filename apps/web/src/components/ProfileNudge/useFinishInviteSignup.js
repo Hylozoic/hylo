@@ -3,6 +3,7 @@ import { useDispatch } from 'react-redux'
 import { AnalyticsEvents } from '@hylo/shared'
 import trackAnalyticsEvent from 'store/actions/trackAnalyticsEvent'
 import updateUserSettings from 'store/actions/updateUserSettings'
+import { isInviteReturnPath } from 'util/returnToPath'
 import { PROFILE_NUDGE_PENDING } from './profileNudgeState'
 
 /**
@@ -14,11 +15,12 @@ import { PROFILE_NUDGE_PENDING } from './profileNudgeState'
  * fetch of the current user that still says signup is in progress. If the update fails,
  * signup stays in progress and the person sees the usual welcome steps.
  *
- * @param {boolean} shouldFinish - signup is in progress and the return path is an invitation
- * @param {boolean} ready - the current user has loaded, so the update can apply to it
+ * @param {{ signupInProgress: boolean, returnToPath?: string, ready: boolean }} state
+ *   ready: the current user has loaded, so the update can apply to it
  * @returns {{ finishing: boolean, finished: boolean }}
  */
-export default function useFinishInviteSignup (shouldFinish, ready) {
+export default function useFinishInviteSignup ({ signupInProgress, returnToPath, ready }) {
+  const shouldFinish = !!signupInProgress && isInviteReturnPath(returnToPath)
   const dispatch = useDispatch()
   const startedRef = useRef(false)
   const [status, setStatus] = useState(null)
