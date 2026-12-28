@@ -1,6 +1,6 @@
 import React from 'react'
 import { render, screen } from 'util/testing/reactTestingLibraryExtended'
-import useProFeature, { hasProFeature } from './useProFeature'
+import useProFeature, { hasProFeature, proAdditionsHidden } from './useProFeature'
 
 function Probe ({ group, feature }) {
   return <span data-testid='probe'>{String(useProFeature(group, feature))}</span>
@@ -30,6 +30,14 @@ describe('useProFeature', () => {
     // Refunded in full: Pro stopped at once, even if a stale proFeatures still says otherwise
     expect(hasProFeature({ ...group, proState: 'refunded' }, 'groupThemes')).toBe(false)
     expect(hasProFeature({ ...group, proState: 'none' }, 'groupThemes')).toBe(false)
+  })
+
+  it('hides what the group made with Pro only after a refund, not after a lapse', () => {
+    expect(proAdditionsHidden({ ...group, proState: 'refunded' })).toBe(true)
+    for (const proState of ['active', 'cancelled', 'grace', 'lapsed', 'none', undefined]) {
+      expect(proAdditionsHidden({ ...group, proState })).toBe(false)
+    }
+    expect(proAdditionsHidden(null)).toBe(false)
   })
 
   it('throws for a key that is not registered', () => {

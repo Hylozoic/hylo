@@ -22,6 +22,9 @@ import ExportDataTab from './ExportDataTab'
 import InsightsTab from './InsightsTab/InsightsTab'
 import PaidContentTab from './PaidContentTab'
 import BillingTab from './BillingTab'
+import { GroupAssistantSettingsTab } from 'routes/GroupAssistant'
+import { isHyloProEnabled } from 'config/featureFlags'
+import { hasProFeature } from 'hooks/useProFeature'
 import UsageTab from './UsageTab'
 import Loading from 'components/Loading'
 import { fetchLocation } from 'components/LocationInput/LocationInput.store'
@@ -36,7 +39,6 @@ import { GROUP_TYPES } from 'store/models/Group'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import { getParentGroups } from 'store/selectors/getGroupRelationships'
 import getMe from 'store/selectors/getMe'
-import { isHyloProEnabled } from 'config/featureFlags'
 import {
   FETCH_GROUP_SETTINGS,
   deleteGroup,
@@ -92,6 +94,8 @@ export default function GroupSettings () {
   const parentGroups = useSelector(state => getParentGroups(state, rawGroup))
   const fetchPending = useSelector(state => state.pending[FETCH_GROUP_SETTINGS])
   const hyloProEnabled = isHyloProEnabled(currentUser)
+  // The Group Assistant tab is offered wherever Hylo Pro is, and always to a group that has the assistant
+  const offerAssistant = hyloProEnabled || hasProFeature(group, 'groupAssistant')
 
   // Action creators
   const fetchGroupSettingsAction = () => slug && dispatch(fetchGroupSettings(slug))
@@ -159,6 +163,7 @@ export default function GroupSettings () {
     canAdminister && { name: t('Export Data'), path: 'export' },
     canAdminister && { name: t('Appearance & Layout'), path: 'appearance' },
     canAdminister && { name: t('Paid Content'), path: 'paid-content' },
+    canAdminister && !isSpace && offerAssistant && { name: t('Group Assistant'), path: 'assistant' },
     canAdminister && !isSpace && hyloProEnabled && { name: t('Usage'), path: 'usage' },
     canAdminister && !isSpace && hyloProEnabled && { name: t('Billing'), path: 'billing' },
     canAdminister && { name: t('Delete'), path: 'delete' }
@@ -258,6 +263,12 @@ export default function GroupSettings () {
     component: <BillingTab group={group} />
   }
 
+  const assistantSettings = {
+    name: t('Group Assistant'),
+    path: 'assistant',
+    component: <GroupAssistantSettingsTab group={group} />
+  }
+
   const deleteSettings = {
     name: t('Delete'),
     path: 'delete',
@@ -282,6 +293,7 @@ export default function GroupSettings () {
         canAdminister ? exportSettings : null,
         canAdminister ? appearanceSettings : null,
         canAdminister ? paidContentSettings : null,
+        canAdminister && !isSpace && offerAssistant ? assistantSettings : null,
         canAdminister && !isSpace && hyloProEnabled ? { name: t('Usage'), path: 'usage', component: <UsageTab group={group} /> } : null,
         canAdminister && !isSpace && hyloProEnabled ? billingSettings : null,
         canAdminister ? deleteSettings : null

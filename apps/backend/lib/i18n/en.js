@@ -100,6 +100,7 @@ exports.en = {
     ? `${actor.get('name')} asked to join ${groupName} in ${parentGroupName}`
     : `${actor.get('name')} asked to join ${groupName}`,
   textForMemberJoinedGroup: ({ group, actor }) => `New member has joined ${group.get('name')}: ${actor.get('name')}`,
+  textForGroupAssistantAgreement: ({ group }) => `${group.get('name')} has updated its agreements: please choose whether your posts may be shared with the group's AI assistant`,
   textForTask: ({ post, actor, reason, meta = {} }) => {
     const name = post.summary()
     if (reason === 'taskAssigned') return `${actor.get('name')} assigned you to "${name}"`
