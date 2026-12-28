@@ -8,10 +8,11 @@ import { waitPastRootSessionLoading } from './helpers/waitPastRootSessionLoading
  * profile hover card. The Message button only appears for people the viewer could pick in the
  * new-message recipient search (`Person.canMessage`).
  *
- * Seed (`scripts/seed-e2e-baseline.js`): posts in `e2e-public-group` are by the E2E user, who is
- * its Administrator. `e2e.member-a` shares that group, so can message the E2E user. `e2e.stranger`
- * is only a member of `e2e-nomember-a` (the join host also administers groups the E2E user is in,
- * so they can be messaged). The test makes the stranger's profile public and has them publish a
+ * Seed (`scripts/seed-e2e-baseline.js`): the E2E user is the Administrator of `e2e-public-group`.
+ * Other specs post there too, as other people, so the tests hover the avatar on a post of their own.
+ * `e2e.member-a` shares that group, so can message the E2E user. `e2e.stranger` is only a member of
+ * `e2e-nomember-a` (the join host also administers groups the E2E user is in, so they can be
+ * messaged). The test makes the stranger's profile public and has them publish a
  * public post, so the E2E user can see them but not message them.
  */
 
@@ -47,10 +48,12 @@ async function contextFor (browser, email) {
   return context
 }
 
-async function firstAvatarIn (page, urlPath) {
+async function firstAvatarIn (page, urlPath, postTitle) {
   await page.goto(urlPath)
   await waitPastRootSessionLoading(page)
-  const avatar = page.locator('#center-column [data-profile-hover-card-trigger]').first()
+  const column = page.locator('#center-column')
+  const post = postTitle ? column.getByTestId('post-card').filter({ hasText: postTitle }) : column
+  const avatar = post.locator('[data-profile-hover-card-trigger]').first()
   await expect(avatar).toBeVisible(uiTimeout)
   return avatar
 }
@@ -65,13 +68,22 @@ async function expectCard (page, { name, role, message }) {
   return card
 }
 
-async function createChatPost (page, text) {
+async function createPublicGroupPost (page, data) {
   const { me } = await graphql(page.request, '{ me { memberships { group { id slug } } } }')
   const group = me.memberships.map(m => m.group).find(g => g.slug === 'e2e-public-group')
   const { createPost } = await graphql(page.request,
     'mutation ($data: PostInput) { createPost(data: $data) { id } }',
-    { data: { type: 'chat', details: `<p>${text}</p>`, groupIds: [group.id] } })
+    { data: { ...data, groupIds: [group.id] } })
   return createPost.id
+}
+
+const createChatPost = (page, text) => createPublicGroupPost(page, { type: 'chat', details: `<p>${text}</p>` })
+
+/** A post by the E2E user in the public group's stream; returns its title. */
+async function createStreamPost (page) {
+  const title = `E2E hover card ${test.info().project.name} ${Date.now()}`
+  await createPublicGroupPost(page, { type: 'discussion', title, details: '<p>By the E2E user</p>' })
+  return title
 }
 
 /** Long-press `locator` with raw touch events (Playwright has no long-press gesture), then release. */
@@ -112,7 +124,7 @@ function saveScreenshot (page, name) {
 test.describe('Profile hover card', () => {
   test('opens on hover over a feed avatar and closes on Escape (own card: no Message)', async ({ page, isMobile }) => {
     test.skip(isMobile, 'hover is desktop-only; see the long-press test')
-    const avatar = await firstAvatarIn(page, STREAM_PATH)
+    const avatar = await firstAvatarIn(page, STREAM_PATH, await createStreamPost(page))
     await avatar.hover()
     await expectCard(page, { name: 'E2E User', role: 'Administrator', message: false })
 
@@ -120,12 +132,13 @@ test.describe('Profile hover card', () => {
     await expect(page.getByTestId('profile-hover-card')).toHaveCount(0)
   })
 
-  test('shows Message for a fellow group member, and links to the profile', async ({ browser, isMobile }) => {
+  test('shows Message for a fellow group member, and links to the profile', async ({ browser, page: ownPage, isMobile }) => {
     test.skip(isMobile, 'hover is desktop-only')
+    const title = await createStreamPost(ownPage)
     const context = await contextFor(browser, MEMBER_A_EMAIL)
     try {
       const page = await context.newPage()
-      const avatar = await firstAvatarIn(page, STREAM_PATH)
+      const avatar = await firstAvatarIn(page, STREAM_PATH, title)
       await avatar.hover()
       const card = await expectCard(page, { name: 'E2E User', role: 'Administrator', message: true })
       await saveScreenshot(page, 'issue-1599-desktop-can-message.png')
@@ -161,7 +174,7 @@ test.describe('Profile hover card', () => {
 
   test('opens on long press without following the avatar link', async ({ page, isMobile, browserName }) => {
     test.skip(!isMobile || browserName !== 'chromium', 'long press is checked on the mobile-chrome project')
-    const avatar = await firstAvatarIn(page, STREAM_PATH)
+    const avatar = await firstAvatarIn(page, STREAM_PATH, await createStreamPost(page))
     const box = await avatar.boundingBox()
     const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), id: 1 }
     const startUrl = page.url()

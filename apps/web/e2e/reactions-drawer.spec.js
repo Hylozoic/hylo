@@ -94,13 +94,14 @@ async function touchTap (page, point) {
   await client.detach()
 }
 
+/** Long-presses `locator` until the drawer is open: a busy page can take longer than any fixed press to notice it. */
 async function longPress (page, locator) {
   await locator.scrollIntoViewIfNeeded()
   const box = await locator.boundingBox()
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   const client = await page.context().newCDPSession(page)
   await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
-  await page.waitForTimeout(800)
+  await expect(page.getByTestId('reactions-drawer')).toBeVisible({ timeout: 60000 })
   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await client.detach()
 }
