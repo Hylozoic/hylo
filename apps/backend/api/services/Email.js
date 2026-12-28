@@ -16,6 +16,14 @@ const EMAIL_CHANGE_REQUESTED_TEMPLATE = 'tem_gfCWyJRpp6Q996d6ykVgJKCW'
 // (translations in scripts/i18n/sendwithus-locales/*.po).
 const TASK_NOTIFICATION_TEMPLATE = 'tem_kbQqxKxXh6pJwCFTMjHfym46'
 
+// Tells a group's Administrators about a new subscriber. Data: admin_name, contact_user_url, email_settings_url,
+// group_avatar_url, group_name, group_url, offering_name, subscribed_at, subscription_amount, subscription_period,
+// user_name, user_profile_url, view_content_access_url.
+// Source: scripts/i18n/i18n-templates/New_Subscriber_Admin_i18n/ (translations in scripts/i18n/sendwithus-locales/*.po).
+// TODO: this template does not exist in SendWithUs yet. Create it by following "Adding a New Email Template" in
+// docs/SENDWITHUS_I18N_WORKFLOW.md, then set its ID here. Until then sendNewSubscriberAdminNotification sends nothing.
+const NEW_SUBSCRIBER_ADMIN_TEMPLATE_ID = null
+
 /**
  * Never send from unit tests or the isolated E2E backend (DISABLE_EMAIL_SENDING=1), whatever key the local
  * .env holds: sendwithus delivers mail sent with a test key to the account owner (#1722).
@@ -320,6 +328,9 @@ Profile: ${opts.actorProfileUrl}
   sendRefundProcessed: sendTransactionalEmailWithOptions('tem_qKY6tQFyBcyBXry9wm8yvbxJ'),
   sendSubscriptionCancelled: sendEmailWithOptions('tem_XfXjrYGdvDrPK4Sjprq7FtbS'),
   sendSubscriptionCancelledAdminNotification: sendEmailWithOptions('tem_9ySxcvxKGKBXFQHJm4vS8cDC'),
+  sendNewSubscriberAdminNotification: opts => NEW_SUBSCRIBER_ADMIN_TEMPLATE_ID
+    ? sendEmailWithOptions(NEW_SUBSCRIBER_ADMIN_TEMPLATE_ID, opts)
+    : Promise.resolve(false),
   sendAccessExpired: sendEmailWithOptions('tem_HVKwWYTMDbhWvvd3TGxtMkMG'),
   sendTrackAccessPurchased: sendTransactionalEmailWithOptions('tem_T63TXtFjmyqhyrw8yfp6YwH8'),
 

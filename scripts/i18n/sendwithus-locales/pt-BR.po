@@ -1379,3 +1379,33 @@ msgstr "Você recebe estes e-mails sobre tarefas atribuídas a você ou criadas 
 
 msgid "Change your email settings"
 msgstr "Alterar suas configurações de e-mail"
+
+# New Subscriber (admin) template strings
+#, python-format
+msgid "Someone new has subscribed in %(group_name_var)s."
+msgstr "Uma nova pessoa assinou em %(group_name_var)s."
+
+msgid "Subscriber:"
+msgstr "Assinante:"
+
+msgid "Subscribed:"
+msgstr "Data da assinatura:"
+
+msgid "daily"
+msgstr "diário"
+
+msgid "monthly"
+msgstr "mensal"
+
+msgid "quarterly"
+msgstr "trimestral"
+
+msgid "annual"
+msgstr "anual"
+
+msgid "Message subscriber"
+msgstr "Enviar mensagem ao assinante"
+
+#, python-format
+msgid "New subscriber: %(offering_name)s in %(group_name)s"
+msgstr "Nova assinatura: %(offering_name)s em %(group_name)s"
