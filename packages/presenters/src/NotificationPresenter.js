@@ -90,6 +90,18 @@ export function usageMeterPhrase (meter, t) {
   }
 }
 
+const DIRECT_ACTIONS = [ACTION_MENTION, ACTION_COMMENT_MENTION, ACTION_APPROVED_JOIN_REQUEST]
+
+/**
+ * Whether a notification is aimed at its reader: a mention, an approved join request, or a comment
+ * that replies to them (the server sets replyToYou). The web app shows a toast for these.
+ */
+export function isDirectAction (notification) {
+  const activity = notification?.activity
+  if (!activity) return false
+  return DIRECT_ACTIONS.includes(activity.action) || (activity.action === ACTION_NEW_COMMENT && !!activity.replyToYou)
+}
+
 export default function NotificationPresenter (notification) {
   return {
     ...notification,

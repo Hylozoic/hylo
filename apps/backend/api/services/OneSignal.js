@@ -14,7 +14,9 @@ const configuration = OneSignal.createConfiguration(authConfig)
 const client = new OneSignal.DefaultApi(configuration)
 
 // Helper function to create notification object for SDK
-function createNotificationObject ({ readerId, alert, path, appId, badgeNo }) {
+// heading, groupKey and collapseKey come from pushGroupingFor, idempotencyKey from pushIdempotencyKey
+// (see models/notification/pushGrouping).
+function createNotificationObject ({ readerId, alert, path, appId, badgeNo, heading, groupKey, collapseKey, idempotencyKey }) {
   if (!readerId) {
     throw new Error('Need a readerId to send a push notification')
   }
@@ -29,6 +31,18 @@ function createNotificationObject ({ readerId, alert, path, appId, badgeNo }) {
   notification.target_channel = 'push'
 
   if (alert) notification.contents = { en: alert }
+
+  if (heading) notification.headings = { en: heading }
+
+  if (groupKey) {
+    notification.thread_id = groupKey // iOS
+    notification.android_group = groupKey
+  }
+
+  if (collapseKey) notification.collapse_id = collapseKey
+
+  // OneSignal doesn't send a push again when it has already accepted one with this key
+  if (idempotencyKey) notification.idempotency_key = idempotencyKey
 
   if (path) {
     // Send path in additionalData so the mobile click listener can navigate in-app
@@ -50,6 +64,8 @@ function createNotificationObject ({ readerId, alert, path, appId, badgeNo }) {
 }
 
 module.exports = {
+  createNotificationObject,
+
   // Resolves false when the send fails so callers can leave the push unsent.
   notify: async (opts) => {
     const { readerId } = opts

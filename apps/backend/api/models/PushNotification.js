@@ -1,6 +1,13 @@
 import decode from 'ent/decode'
 import { TextHelpers } from '@hylo/shared'
 import { getLocaleStrings } from '../../lib/i18n/locales'
+import { firstLine } from './notification/pushGrouping'
+
+// The first line of a post's title, or of its text when it has none
+const postFirstLine = post =>
+  firstLine(decode(post.get('name') || TextHelpers.presentHTMLToText(post.details(), {
+    providedConvertHtmlToTextOptions: { wordwrap: false }
+  })))
 
 module.exports = bookshelf.Model.extend({
   tableName: 'push_notifications',
@@ -10,7 +17,9 @@ module.exports = bookshelf.Model.extend({
     return this.belongsTo(User)
   },
 
-  send: async function (options) {
+  // delivery: { heading, groupKey, collapseKey, idempotencyKey } (see notification/pushGrouping).
+  // Passed on to OneSignal, not stored.
+  send: async function (options, delivery = {}) {
     const alert = this.get('alert')
     const path = this.get('path')
     const badgeNo = this.get('badge_no')
@@ -32,7 +41,7 @@ module.exports = bookshelf.Model.extend({
 
     if (!disabled) {
       const result = await OneSignal.notify({
-        readerId, alert, path, badgeNo
+        readerId, alert, path, badgeNo, ...delivery
       })
       if (result === false) return false
     }
@@ -71,29 +80,28 @@ module.exports = bookshelf.Model.extend({
       : getLocaleStrings(locale).textForComment({ person, blurb, postName })
   },
 
-  textForPost: function (post, group, firstTag, version, locale) {
+  textForPost: function (post, group, version, locale) {
     const person = post.relations.user.get('name')
-    const postName = decode(post.summary())
-    const groupName = group.get('name')
+    const L = getLocaleStrings(locale)
 
-    switch (version) {
-      case 'chat':
-        return getLocaleStrings(locale).textForChatPost({ groupName, person, postName })
-      case 'mention':
-        return getLocaleStrings(locale).textForPostMention({ groupName, person, postName })
-      case 'voteReset':
-        return getLocaleStrings(locale).textForVoteReset({ person, postName, groupName })
-      default:
-        return getLocaleStrings(locale).textForPost({ person, postName, groupName, firstTag })
+    if (version === 'voteReset') {
+      return L.textForVoteReset({ person, postName: decode(post.summary()), groupName: group.get('name') })
     }
+
+    // The push's heading names the group, so these don't
+    const postName = postFirstLine(post)
+    if (version === 'mention') return L.textForPostMention({ person, postName })
+    if (version === 'chat') {
+      const hasImage = post.relations.media?.some(m => m.get('type') === 'image')
+      return !postName && hasImage ? L.textForCommentImage(person) : L.textForChatPost({ person, postName })
+    }
+    return L.textForPost({ person, postName })
   },
 
-  textForAnnouncement: function (post, group, locale) {
+  textForAnnouncement: function (post, locale) {
     const person = post.relations.user.get('name')
-    const postName = decode(post.summary())
-    const groupName = group.get('name')
 
-    return getLocaleStrings(locale).textForAnnouncement({ groupName, person, postName })
+    return getLocaleStrings(locale).textForAnnouncement({ person, postName: postFirstLine(post) })
   },
 
   textForEventInvitation: function (post, actor, locale) {

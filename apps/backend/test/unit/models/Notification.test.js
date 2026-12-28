@@ -23,6 +23,7 @@ const relations = [
   'activity.comment.user',
   'activity.comment.post',
   'activity.comment.post.groups',
+  'activity.parentComment',
   'activity.group',
   'activity.reader',
   'activity.actor'
@@ -127,7 +128,7 @@ describe('Notification', function () {
         .then(pns => {
           expect(pns.length).to.equal(1)
           const pn = pns.first()
-          expect(pn.get('alert')).to.equal('Joe posted "My Post" in My Group')
+          expect(pn.get('alert')).to.equal('Joe: My Post')
         })
     })
 
@@ -138,7 +139,7 @@ describe('Notification', function () {
         .then(pns => {
           expect(pns.length).to.equal(1)
           const pn = pns.first()
-          expect(pn.get('alert')).to.equal('Joe mentioned you in post "My Post" in My Group')
+          expect(pn.get('alert')).to.equal('Joe mentioned you: My Post')
         })
     })
 
@@ -633,6 +634,27 @@ describe('Notification', function () {
       expect(await Notification.claimUnsentIds()).to.deep.equal([])
     })
 
+    describe('for pushes', () => {
+      const unsentPush = async timestamps => {
+        const id = await unsentNotification(timestamps)
+        await bookshelf.knex('notifications').where({ id }).update({ medium: Notification.MEDIUM.Push })
+        return id
+      }
+
+      it('reclaims a failed push two minutes after it failed', async () => {
+        await unsentPush({ created_at: minutesAgo(5), failed_at: minutesAgo(1) })
+        const id = await unsentPush({ created_at: minutesAgo(5), failed_at: minutesAgo(2.1) })
+        expect(await Notification.claimUnsentIds()).to.deep.equal([id])
+      })
+
+      it('does not claim a push created more than 15 minutes ago', async () => {
+        await unsentPush({ created_at: minutesAgo(16), failed_at: minutesAgo(5) })
+        await unsentPush({ created_at: minutesAgo(16) })
+        const id = await unsentPush({ created_at: minutesAgo(14), failed_at: minutesAgo(5) })
+        expect(await Notification.claimUnsentIds()).to.deep.equal([id])
+      })
+    })
+
     it('skips notifications claimed in the last 30 minutes and reclaims stale claims', async () => {
       await unsentNotification({ created_at: minutesAgo(20), processing_started_at: minutesAgo(10) })
       const staleId = await unsentNotification({ created_at: minutesAgo(60), processing_started_at: minutesAgo(40) })
@@ -667,6 +689,194 @@ describe('Notification', function () {
       const reloaded = await Notification.find(notification.id)
       expect(Email.sendApprovedJoinRequestNotification).to.have.been.called.exactly(1)
       expect(reloaded.get('sent_at')).not.to.equal(null)
+    })
+  })
+
+  describe('.sendUnsent push retries', () => {
+    let originalPushEnabled
+
+    beforeEach(async () => {
+      await bookshelf.knex('notifications').del()
+      originalPushEnabled = process.env.PUSH_NOTIFICATIONS_ENABLED
+      process.env.PUSH_NOTIFICATIONS_ENABLED = 'true'
+      mockify(Queue, 'classMethod', () => Promise.resolve())
+    })
+
+    afterEach(() => {
+      process.env.PUSH_NOTIFICATIONS_ENABLED = originalPushEnabled
+      unspyify(Queue, 'classMethod')
+      unspyify(OneSignal, 'notify')
+      unspyify(global, 'fetch')
+    })
+
+    const failPushes = () => mockify(OneSignal, 'notify', () => Promise.resolve(false))
+    const makeRetryable = notification => bookshelf.knex('notifications').where({ id: notification.id })
+      .update({ failed_at: new Date(Date.now() - 3 * 60000) })
+
+    it('queues one retry for the pushes that failed', async () => {
+      failPushes()
+      const notification = await preloadNotification(activities.newPost, Notification.MEDIUM.Push)
+      await preloadNotification(activities.mention, Notification.MEDIUM.Push)
+
+      await Notification.sendUnsent()
+
+      const reloaded = await Notification.find(notification.id)
+      expect(reloaded.get('sent_at')).to.equal(null)
+      expect(reloaded.get('failed_at')).not.to.equal(null)
+      expect(Queue.classMethod).to.have.been.called.exactly(1)
+      expect(Queue.classMethod).to.have.been.called.with('Notification', 'sendUnsent', {}, 135000)
+    })
+
+    it('queues no retry that would run more than 15 minutes after the push was created', async () => {
+      failPushes()
+      const notification = await preloadNotification(activities.newPost, Notification.MEDIUM.Push)
+      await bookshelf.knex('notifications').where({ id: notification.id })
+        .update({ created_at: new Date(Date.now() - 14 * 60000) })
+
+      await Notification.sendUnsent()
+
+      expect(OneSignal.notify).to.have.been.called.exactly(1)
+      expect(Queue.classMethod).not.to.have.been.called()
+    })
+
+    it('queues no quick retry for a failed email', async () => {
+      const originalEmailEnabled = process.env.EMAIL_NOTIFICATIONS_ENABLED
+      process.env.EMAIL_NOTIFICATIONS_ENABLED = 'true'
+      mockify(Email, 'sendApprovedJoinRequestNotification', () => Promise.resolve(false))
+      try {
+        await preloadNotification(activities.approvedJoinRequest, Notification.MEDIUM.Email)
+        await Notification.sendUnsent()
+        expect(Email.sendApprovedJoinRequestNotification).to.have.been.called.exactly(1)
+        expect(Queue.classMethod).not.to.have.been.called()
+      } finally {
+        process.env.EMAIL_NOTIFICATIONS_ENABLED = originalEmailEnabled
+        unspyify(Email, 'sendApprovedJoinRequestNotification')
+      }
+    })
+
+    it('delivers a push once when OneSignal accepted it but the answer was lost', async () => {
+      // Like OneSignal: a push whose idempotency key was already accepted isn't sent again.
+      // The OneSignal client uses the built-in fetch, which nock can't intercept.
+      const requests = []
+      const delivered = new Map()
+      mockify(global, 'fetch', async (url, { body }) => {
+        expect(url).to.contain('api.onesignal.com')
+        const push = JSON.parse(body)
+        requests.push(push)
+        if (!delivered.has(push.idempotency_key)) delivered.set(push.idempotency_key, push)
+        if (requests.length === 1) throw new Error('socket hang up')
+        return new Response(JSON.stringify({ id: 'accepted-the-first-time' }), { headers: { 'content-type': 'application/json' } })
+      })
+      const notification = await preloadNotification(activities.newPost, Notification.MEDIUM.Push)
+
+      await Notification.sendUnsent()
+      expect((await Notification.find(notification.id)).get('sent_at')).to.equal(null)
+
+      await makeRetryable(notification)
+      await Notification.sendUnsent()
+
+      expect((await Notification.find(notification.id)).get('sent_at')).not.to.equal(null)
+      expect(requests.length).to.equal(2)
+      expect(requests[0].idempotency_key).to.match(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+      expect(delivered.size).to.equal(1)
+    })
+
+    it('uses a different key for each notification', async () => {
+      const keys = []
+      mockify(OneSignal, 'notify', opts => { keys.push(opts.idempotencyKey) })
+      await preloadNotification(activities.newPost, Notification.MEDIUM.Push)
+      await preloadNotification(activities.newPost, Notification.MEDIUM.Push)
+      await Notification.sendUnsent()
+      expect(keys.length).to.equal(2)
+      expect(keys[0]).not.to.equal(keys[1])
+    })
+  })
+
+  describe('how pushes look and stack', () => {
+    let originalPushEnabled, sent, space
+
+    before(async () => {
+      space = await factories.group({ name: 'My Space', slug: 'my-group-space', type: 'space', parent_id: group.id }).save()
+      await space.members().attach(reader)
+    })
+
+    beforeEach(() => {
+      originalPushEnabled = process.env.PUSH_NOTIFICATIONS_ENABLED
+      process.env.PUSH_NOTIFICATIONS_ENABLED = 'true'
+      mockify(OneSignal, 'notify', opts => { sent = opts })
+    })
+
+    afterEach(() => {
+      process.env.PUSH_NOTIFICATIONS_ENABLED = originalPushEnabled
+      unspyify(OneSignal, 'notify')
+    })
+
+    const push = async activity => {
+      sent = null
+      await (await preloadNotification(activity, Notification.MEDIUM.Push)).send()
+      return sent
+    }
+
+    it('has the group as heading and stack for posts, join requests and tasks', async () => {
+      const reasons = ['announcement', 'approvedJoinRequest', 'joinRequest', 'groupInvitation', 'eventInvitation',
+        'postFulfilled', 'taskAssigned', 'taskStatusChanged', 'taskDueSoon', 'memberJoinedGroup']
+      for (const reason of reasons) {
+        const opts = await push({ ...activities.newPost, meta: { reasons: [reason], statusName: 'Done', when: 'today' } })
+        expect(opts.heading, reason).to.equal('My Group')
+        expect(opts.groupKey, reason).to.equal(`group-${group.id}`)
+        expect(opts.collapseKey, reason).to.equal(undefined)
+      }
+    })
+
+    it('stacks a space with its parent group, under its own name', async () => {
+      const opts = await push({ ...activities.newPost, group_id: space.id })
+      expect(opts.heading).to.equal('My Space')
+      expect(opts.groupKey).to.equal(`group-${group.id}`)
+    })
+
+    it('collapses chat pushes per room, but not a mention in a chat', async () => {
+      const chat = { ...activities.newPost, meta: { reasons: [`chat: ${group.id}`] } }
+      expect((await push(chat)).collapseKey).to.equal(`chat-${group.id}`)
+
+      const spaceChat = await push({ ...chat, group_id: space.id })
+      expect(spaceChat.collapseKey).to.equal(`chat-${space.id}`)
+      expect(spaceChat.groupKey).to.equal(`group-${group.id}`)
+
+      const mention = await push({ ...chat, meta: { reasons: [`chat: ${group.id}`, 'mention'] } })
+      expect(mention.alert).to.equal('Joe mentioned you: My Post')
+      expect(mention.collapseKey).to.equal(undefined)
+    })
+  })
+
+  describe('.updateUserSocketRoom', () => {
+    const payloadFor = async activity => {
+      const originalSockets = sails.sockets
+      let payload
+      sails.sockets = { broadcast: (room, type, data) => { payload = data } }
+      try {
+        const notification = await preloadNotification(activity, Notification.MEDIUM.InApp)
+        await notification.updateUserSocketRoom(reader.id)
+      } finally {
+        sails.sockets = originalSockets
+      }
+      return payload
+    }
+
+    it('says whether a comment replies to the reader', async () => {
+      const readersPost = await factories.post({ user_id: reader.id }).save()
+      const readersComment = await new Comment({ text: 'mine', user_id: reader.id, post_id: post.id }).save()
+      const newComment = { ...activities.newComment, post_id: post.id }
+
+      expect((await payloadFor(newComment)).activity.replyToYou).to.equal(false)
+      expect((await payloadFor({ ...newComment, post_id: readersPost.id })).activity.replyToYou).to.equal(true)
+      expect((await payloadFor({ ...newComment, parent_comment_id: readersComment.id })).activity.replyToYou).to.equal(true)
+    })
+
+    it("includes a space's parent group so the web app can link to it", async () => {
+      const space = await factories.group({ type: 'space', parent_id: group.id }).save()
+      const { activity } = await payloadFor({ ...activities.mention, group_id: space.id })
+      expect(activity.group.type).to.equal('space')
+      expect(activity.group.parentGroup.slug).to.equal('my-group')
     })
   })
 
@@ -897,7 +1107,7 @@ describe('Notification', function () {
   //   it('calls sendPushNotification with the correct params', async () => {
   //     await notification.sendPushAnnouncement()
   //     expect(notification.relations.activity.relations.reader.sendPushNotification).to.have.been.called()
-  //     expect(alertText).to.equal(PushNotification.textForAnnouncement(post, group, 'en'))
+  //     expect(alertText).to.equal(PushNotification.textForAnnouncement(post, 'en'))
   //     expect(path).to.equal(new URL(Frontend.Route.post(post, group)).pathname)
   //   })
   // })
