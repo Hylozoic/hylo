@@ -42,7 +42,7 @@ export function myHomeUrl () {
   return '/my'
 }
 
-/** Landing path for the My Home button (All My Groups Activity). */
+/** Landing path for the My Home button (All My Groups). */
 export function myHomeLandingUrl () {
   return '/all/all'
 }

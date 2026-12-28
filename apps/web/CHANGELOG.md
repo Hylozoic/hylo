@@ -9,8 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Underline button in the editor toolbar. Ctrl/Cmd-U also works.
 - On phones, a dot on the navigation button shows when you have new activity.
+- All My Groups marks where the posts from before your last visit begin, if you are in 3 or more groups.
 
 ### Changed
+- Hylo opens on All My Groups if you are in 3 or more groups, and on the Group Explorer if you are in none. With 1 or 2 groups it still opens the group you viewed last.
+- The feed of posts from all your groups is called All My Groups everywhere.
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. Both limits are double what they were in the editor.
 - In list view on phones and in narrow columns, the post title gets its own space, with the creator, post type and comment count below it. The post type is now translated.
 - If a reaction can't be saved, a message says so and only that reaction is removed.

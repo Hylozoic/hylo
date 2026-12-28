@@ -310,3 +310,83 @@ describe('cookie consent', () => {
     expect(mixpanel.people.set).toHaveBeenCalledWith(expect.objectContaining({ $email: 'test@example.com' }))
   })
 })
+
+describe('landing page and /my', () => {
+  const { useLocation: useActualLocation, useParams: useActualParams, useNavigationType } = jest.requireActual('react-router-dom')
+  const group = (id, extra = {}) => ({ id, slug: `group-${id}`, name: `Group ${id}`, ...extra })
+  const membership = (id, lastViewedAt, groupExtra) => ({ id, person: { id: '1' }, lastViewedAt, group: group(id, groupExtra) })
+  const twoGroups = [membership('1', '2026-01-01T00:00:00.000Z'), membership('2', '2026-02-01T00:00:00.000Z')]
+  const space = membership('9', '2025-01-01T00:00:00.000Z', { type: 'space', parentId: '1' })
+
+  let visited
+  function LocationProbe () {
+    const { pathname, search } = useActualLocation()
+    visited.push({ path: pathname + search, type: useNavigationType() })
+    return null
+  }
+
+  async function open (path, { memberships, settings, state }) {
+    mockGraphqlServer.use(
+      graphql.query('MeQuery', () => HttpResponse.json({
+        data: {
+          me: {
+            id: '1',
+            name: 'Test User',
+            hasRegistered: true,
+            emailValidated: true,
+            settings: { signupInProgress: false, alreadySeenTour: true, ...settings },
+            memberships
+          }
+        }
+      })),
+      ...defaultGraphqlHandlers()
+    )
+    render(<><AuthLayoutRouter /><LocationProbe /></>, { wrapper: testWrapper(state, [path]) })
+    await waitForElementToBeRemoved(screen.queryByTestId('loading-screen'))
+  }
+  const currentPath = () => visited[visited.length - 1].path
+
+  beforeEach(() => {
+    visited = []
+    useParamsMocked.mockImplementation(useActualParams)
+    useLocationMocked.mockImplementation(useActualLocation)
+  })
+
+  it.each([
+    ['no groups', [], '/public/groups'],
+    ['1 group', [twoGroups[0]], '/groups/group-1'],
+    ['2 groups and a space', [...twoGroups, space], '/groups/group-2'],
+    ['3 groups', [...twoGroups, membership('3', null)], '/all/all']
+  ])('opens the right page for someone in %s', async (_, memberships, expected) => {
+    await open('/', { memberships })
+    await waitFor(() => expect(currentPath()).toMatch(new RegExp(`^${expected}`)))
+    // The redirect replaces "/", so Back doesn't return to it and redirect again
+    expect(visited.filter(v => v.path !== '/').every(v => v.type === 'REPLACE')).toBe(true)
+  })
+
+  it('leaves a link to a specific page alone', async () => {
+    await open('/my/posts?s=updated', { memberships: [...twoGroups, membership('3', null)] })
+    expect(new Set(visited.map(v => v.path))).toEqual(new Set(['/my/posts?s=updated']))
+  })
+
+  it('goes to the saved return path, not the landing page, after sign-in', async () => {
+    await open('/', { memberships: [...twoGroups, membership('3', null)], state: { returnToPath: '/my/saved-posts' } })
+    await waitFor(() => expect(currentPath()).toBe('/my/saved-posts'))
+    expect(visited.map(v => v.path)).not.toContain('/all/all')
+  })
+
+  it('sends /my to All My Groups for a member', async () => {
+    await open('/my', { memberships: [twoGroups[0]] })
+    await waitFor(() => expect(currentPath()).toBe('/all/all'))
+  })
+
+  it('sends /my to their own profile for someone in no groups', async () => {
+    await open('/my', { memberships: [] })
+    await waitFor(() => expect(currentPath()).toBe('/all/members/1'))
+  })
+
+  it('keeps the card grid at /my for the card menu layout', async () => {
+    await open('/my', { memberships: [], settings: { groupNavStyle: 'one-column' } })
+    expect(currentPath()).toBe('/my')
+  })
+})

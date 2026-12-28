@@ -35,12 +35,12 @@ export function formatParams (search) {
   ].filter(p => p.length).join('<br/>')
 }
 
-export function formatParamPreview (search) {
+export function formatParamPreview (search, t) {
   const { context, group, postTypes } = search
   const contextDetails = {
     groups: group ? parsegroup(group) : '',
     public: 'Public Groups',
-    all: 'All Groups'
+    all: t('All My Groups')
   }
   return `${contextDetails[context]} • ${parsePostTypes(postTypes)}`
 }
