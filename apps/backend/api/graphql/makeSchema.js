@@ -231,7 +231,8 @@ import {
   myTransactions,
   membershipChangeEligibleOfferings,
   membershipChangePreview,
-  membershipChangeInvoicePreview
+  membershipChangeInvoicePreview,
+  postTeaser
 } from './queries'
 import peopleTyping from './mutations/peopleTyping'
 import { leaveMessageThread } from './mutations/messageThread'
@@ -508,6 +509,7 @@ export function makePublicQueries ({ fetchOne, fetchMany }) {
     platformAgreements: (root, args) => PlatformAgreement.fetchAll(args),
     person: (root, { id }) => isNumericId(id) ? fetchOne('Person', id, 'id') : null,
     post: (root, { id }) => isNumericId(id) ? fetchOne('Post', id, 'id', { isPublic: true }) : null,
+    postTeaser: (root, { id }) => postTeaser(id),
     posts: (root, args) => fetchMany('Post', Object.assign(args, { isPublic: true })),
     publicStripeOfferings: (root, { groupId }) => publicStripeOfferings(null, { groupId }),
     publicStripeOffering: (root, { offeringId }) => publicStripeOffering(null, { offeringId }),
