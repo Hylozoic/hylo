@@ -1,7 +1,7 @@
 import isMobile from 'ismobilejs'
+import { APP_STORE_APP_URL, GOOGLE_PLAY_APP_URL } from './appLinks'
 
-export const APP_STORE_APP_URL = 'https://apps.apple.com/us/app/hylo/id1002185140'
-export const GOOGLE_PLAY_APP_URL = 'https://play.google.com/store/apps/details?id=com.hylo.hyloandroid'
+export { APP_STORE_APP_URL, GOOGLE_PLAY_APP_URL }
 
 export function mobileRedirect () {
   if (isMobileDevice()) {
