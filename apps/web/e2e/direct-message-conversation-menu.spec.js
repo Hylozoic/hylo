@@ -92,9 +92,17 @@ async function signInAndOpen (page, email, threadId) {
   await expect(page.locator('#message-list')).toContainText('Hello, this is message 1', uiTimeout)
 }
 
+// On a phone the composer takes the focus 100 ms after a conversation opens, which closes
+// a menu opened before that. So check that the menu stays open, and open it again if not.
 async function openMenu (page) {
-  await page.getByRole('button', { name: 'Conversation options' }).click(uiTimeout)
-  await expect(page.getByRole('menu')).toHaveAttribute('data-state', 'open')
+  const menu = page.getByRole('menu')
+  await expect(async () => {
+    if (await menu.count() === 0) {
+      await page.getByRole('button', { name: 'Conversation options' }).click({ timeout: 10000 })
+    }
+    await page.waitForTimeout(300)
+    await expect(menu).toHaveAttribute('data-state', 'open', { timeout: 1000 })
+  }).toPass(uiTimeout)
 }
 
 async function shot (page, name) {
@@ -128,8 +136,6 @@ test('leaving a conversation opens the next one, and the same person can be mess
   expect(dialog.message).toContain('Leave this conversation?')
 
   await expect(page.locator('#thread-header')).toContainText('Bo Jansen', uiTimeout)
-  // The composer takes the focus just after a conversation opens, which closes an open menu
-  await expect(page.locator('#center-column textarea')).toBeFocused(uiTimeout)
   await openMenu(page)
   acceptNextDialog(page)
   await page.getByRole('menuitem', { name: 'Leave conversation' }).click()
