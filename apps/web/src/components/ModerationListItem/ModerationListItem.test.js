@@ -44,6 +44,11 @@ describe('ModerationListItem', () => {
     expect(screen.getByText('This comment is no longer available')).toBeInTheDocument()
   })
 
+  it("links the reporter's name to their profile", () => {
+    renderItem({ anonymous: false })
+    expect(screen.getByRole('link', { name: 'Rita' })).toHaveAttribute('href', '/groups/garden-club/members/1')
+  })
+
   it('has no comment box for a post report', () => {
     renderItem()
     expect(screen.queryByTestId('reported-comment')).not.toBeInTheDocument()

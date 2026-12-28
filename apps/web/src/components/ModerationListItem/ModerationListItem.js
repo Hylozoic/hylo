@@ -57,7 +57,7 @@ const ModerationListItem = ({
   const platformAgreementsIds = moderationAction.platformAgreements.map(agreement => agreement.id)
   const allPlatformAgreements = useSelector(getPlatformAgreements)
   const platformAgreements = allPlatformAgreements.filter(agreement => platformAgreementsIds.includes(agreement.id))
-  const reporterUrl = `/user/${reporter.id}`
+  const reporterUrl = personUrl(reporter.id, group?.slug)
   const groupAgreementsUrl = group ? groupUrl(group.slug) + `/group/${group.slug}` : ''
   const currentUserIsReporter = reporter.id === currentUser.id
 
@@ -77,10 +77,8 @@ const ModerationListItem = ({
             ? (<span className='text-foreground-muted'>{t('Anonymous')}</span>)
             : (
               <div className='flex items-center gap-2'>
-                <Button variant='link' className='p-0' to={reporterUrl}>
-                  <Avatar avatarUrl={reporter.avatarUrl} personId={reporter.id} url={reporterUrl} medium />
-                  <span className='over:text-accent/80 font-medium text-foreground'>{reporter.name}</span>
-                </Button>
+                <Avatar avatarUrl={reporter.avatarUrl} personId={reporter.id} url={reporterUrl} medium />
+                <Link to={reporterUrl} className='text-sm font-medium text-foreground hover:text-foreground/80'>{reporter.name}</Link>
               </div>)}
           <div className='text-foreground-muted text-sm flex flex-row gap-1 items-center flex-wrap'>
             <span>{t('reported this on')}</span>
