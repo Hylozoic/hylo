@@ -151,6 +151,10 @@ export default function SpaceContent ({ parentGroup: parentGroupProp, isOneColum
 
   // Non-members (including /about from a card's (i)): join interstitial only.
   if (!isSpaceMember) {
+    // A post link through the map opens the detail column, which would cover the join page
+    const mapPostPath = location.pathname.match(/\/map(\/post\/\d+.*)$/)?.[1]
+    if (mapPostPath) return <Navigate to={`${spaceBase}${mapPostPath}${location.search}`} replace />
+
     return (
       <SpaceGroupSlugContext.Provider value={spaceFullSlug}>
         <Routes>

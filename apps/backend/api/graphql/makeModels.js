@@ -737,7 +737,7 @@ export default function makeModels (userId, isAdmin) {
       ],
       filter: nonAdminFilter(personFilter(userId)),
       isDefaultTypeForTable: true,
-      fetchMany: ({ boundingBox, first, order, sortBy, offset, search, autocomplete, groupIds, filter, excludeGroupId, requireName }) =>
+      fetchMany: ({ boundingBox, first, order, sortBy, offset, search, autocomplete, groupIds, filter, excludeGroupId, excludeFormerMembers, requireName }) =>
         searchQuerySet('users', {
           boundingBox,
           term: search,
@@ -749,6 +749,7 @@ export default function makeModels (userId, isAdmin) {
           groups: groupIds,
           sort: sortBy,
           excludeGroupId,
+          excludeFormerMembers,
           requireName
         })
     },
@@ -1336,7 +1337,8 @@ export default function makeModels (userId, isAdmin) {
           const membership = await GroupMembership.forPair(userId, g, { includeInactive: true }).fetch()
           return membership ? !!membership.get('active') : null
         },
-        mentionsAddMembers: g => g.mentionsAddMembers(),
+        mentionsNotifyParentMembers: async g =>
+          !!userId && g.mentionsNotifyParentMembers() && !!(await GroupMembership.hasActiveMembership(userId, g)),
         stripeDashboardUrl: g => g.stripeDashboardUrl(),
         invitePath: async g => {
           if (!userId || !await GroupMembership.hasResponsibility(userId, g, Responsibility.constants.RESP_ADD_MEMBERS)) {

@@ -47,7 +47,7 @@ export default function (opts) {
       qb.whereNotIn('users.id', function () {
         this.select('user_id')
           .from('group_memberships')
-          .where({ group_id: opts.excludeGroupId, active: true })
+          .where({ group_id: opts.excludeGroupId, ...(!opts.excludeFormerMembers && { active: true }) })
       })
     }
 

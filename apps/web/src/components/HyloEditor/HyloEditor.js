@@ -55,7 +55,7 @@ const HyloEditor = React.forwardRef(({
   placeholder,
   readOnly,
   showMenu = false,
-  // In an Open space, also suggest parent-group members. Only for text whose mentions add them (posts, comments)
+  // In an Open space, also suggest parent-group members. Only for text whose mentions notify them (posts, comments)
   suggestParentMembers = false,
   extendedMenu = false,
   suggestionsThemeName = 'suggestions',

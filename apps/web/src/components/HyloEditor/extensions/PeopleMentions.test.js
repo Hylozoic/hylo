@@ -1,4 +1,5 @@
 import React from 'react'
+import { print } from 'graphql'
 import { queryHyloAPI } from 'util/graphql'
 import { render, screen } from 'util/testing/reactTestingLibraryExtended'
 import { loadPeople } from './PeopleMentions'
@@ -14,7 +15,7 @@ const makeEditor = (storage = {}) => ({
 })
 const person = (id, name) => ({ id, name, avatarUrl: `${name}.png` })
 const people = (items, hasMore = false) => ({ people: { items, hasMore } })
-const openSpace = { id: '5', parentId: '1', mentionsAddMembers: true }
+const openSpace = { id: '5', parentId: '1', mentionsNotifyParentMembers: true }
 const variablesOfCall = index => queryHyloAPI.mock.calls[index][0].variables
 
 describe('loadPeople', () => {
@@ -31,6 +32,8 @@ describe('loadPeople', () => {
 
     expect(variablesOfCall(0)).toMatchObject({ autocomplete: 'an', groupIds: ['5'], spaceId: '5', withSpace: true })
     expect(variablesOfCall(1)).toMatchObject({ autocomplete: 'an', groupIds: ['1'], excludeGroupId: '5', offset: 0 })
+    // People who left the space would not be notified
+    expect(print(queryHyloAPI.mock.calls[1][0].query)).toContain('excludeFormerMembers: true')
     expect(result.items.map(i => [i.label, !!i.notInSpace])).toEqual([['Ana', false], ['Andy', true]])
     expect(result.hasMore).toBe(true)
   })
@@ -57,8 +60,8 @@ describe('loadPeople', () => {
     expect(result).toMatchObject({ hasMore: true, items: [{ id: '10' }] })
   })
 
-  it('suggests only space members when the server says mentions do not add people', async () => {
-    queryHyloAPI.mockResolvedValueOnce({ data: { ...people([person('10', 'Ana')]), group: { ...openSpace, mentionsAddMembers: false } } })
+  it('suggests only space members when the server says mentions do not notify other people', async () => {
+    queryHyloAPI.mockResolvedValueOnce({ data: { ...people([person('10', 'Ana')]), group: { ...openSpace, mentionsNotifyParentMembers: false } } })
     const result = await loadPeople(0, 'an', makeEditor())
     expect(queryHyloAPI).toHaveBeenCalledTimes(1)
     expect(result.items).toHaveLength(1)

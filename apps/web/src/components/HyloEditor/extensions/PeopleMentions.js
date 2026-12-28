@@ -22,7 +22,7 @@ const fetchPeople = async (params) => {
   }
 }
 
-/** Members of the space's parent group who aren't in the space; mentioning them adds them to it. */
+/** Members of the space's parent group who have never been in the space; a mention notifies them. */
 const fetchPeopleOutsideSpace = async ({ query, space, offset }) => {
   const { items, hasMore } = await fetchPeople({
     autocomplete: query,
@@ -37,7 +37,7 @@ const fetchPeopleOutsideSpace = async ({ query, space, offset }) => {
  * Loads people matching `query` for the @-mention dropdown.
  * Empty query returns members of the post's groups so the list can open immediately.
  * With `suggestParentMembers`, once a space's own members run out, the list goes on with
- * parent-group members, if the server says mentions add them to this space.
+ * parent-group members, if the server says a mention notifies them.
  */
 export const loadPeople = async (offset = 0, query, editor, loadedItems = []) => {
   const storage = editor.extensionStorage.mention
@@ -52,7 +52,7 @@ export const loadPeople = async (offset = 0, query, editor, loadedItems = []) =>
 
   const spaceId = suggestParentMembers && groupIds?.length === 1 ? groupIds[0] : undefined
   const { group, items, hasMore } = await fetchPeople({ autocomplete: query, groupIds, offset, spaceId })
-  if (hasMore || !group?.mentionsAddMembers || !group.parentId) return { items, hasMore, query }
+  if (hasMore || !group?.mentionsNotifyParentMembers || !group.parentId) return { items, hasMore, query }
 
   storage.mentionSpace = group
   try {

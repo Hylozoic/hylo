@@ -2,7 +2,7 @@ import { flatten, difference, uniq } from 'lodash'
 import { postRoom, pushToSockets, userRoom } from '../../services/Websockets'
 import { groupIdsForPost, trackComment } from '../../../lib/analytics/track'
 import { refineOne, refineMany } from '../util/relations'
-import addMentionedMembersToSpaces from '../group/addMentionedMembersToSpaces'
+import { findOutsideMembers } from '../group/outsideMentions'
 
 export default async function createComment (commenterId, opts = {}) {
   const { text, post, parentComment } = opts
@@ -23,7 +23,12 @@ export default async function createComment (commenterId, opts = {}) {
   const existingFollowers = await post.followers().fetch().then(f => f.pluck('id'))
   const isThread = post.get('type') === Post.Type.THREAD
 
+  // People outside the space are only notified of the mention, so they don't follow the post
+  const outsideMembers = isThread || mentioned.length === 0
+    ? new Map()
+    : await findOutsideMembers({ actorId: commenterId, groupIds: await groupIdsForPost(post.id), userIds: mentioned })
   const newFollowers = difference(uniq(mentioned.concat(commenterId)), existingFollowers)
+    .filter(id => !outsideMembers.has(String(id)))
 
   return bookshelf.transaction(async (trx) => {
     const comment = await new Comment(attrs).save(null, { transacting: trx })
@@ -38,13 +43,6 @@ export default async function createComment (commenterId, opts = {}) {
     return comment
   }).then(async (comment) => {
     recordComment(comment, post, isThread)
-    if (!isThread && mentioned.length > 0) {
-      await addMentionedMembersToSpaces({
-        authorId: commenterId,
-        groupIds: await groupIdsForPost(post.id),
-        html: text
-      })
-    }
     await createOrUpdateConnections(commenterId, existingFollowers)
     await post.addFollowers(newFollowers)
     await notifySockets(comment, post, isThread)

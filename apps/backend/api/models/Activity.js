@@ -1,5 +1,6 @@
 import { values, omit, filter, find, includes, isEmpty, get } from 'lodash'
 import { EMAIL_REASONS } from './notification/emailReasons'
+import { isMentionActivity, outsideSpaceForMention } from './group/outsideMentions'
 
 const isNewPost = activity => {
   const reasons = activity.get('meta').reasons
@@ -346,7 +347,7 @@ module.exports = bookshelf.Model.extend({
 
     const memberships = await user.memberships().fetch({ withRelated: 'group' })
 
-    const relevantMemberships = filter(memberships.models, mem =>
+    let relevantMemberships = filter(memberships.models, mem =>
       includes(groups, mem.related('group').id))
     // People who left every group this post is in get no notifications about it or its comments.
     // Post.createActivities already drops mentions and event invites for them, but this is the
@@ -354,6 +355,14 @@ module.exports = bookshelf.Model.extend({
     // still follow, mentions added when a post is edited, event invites sent later, vote resets.
     if (relevantMemberships.length === 0 && (await Activity.formerMemberIds([user.id], groups)).size > 0) {
       return []
+    }
+    // Mentioned in an Open space they aren't in: their parent-group settings apply
+    if (relevantMemberships.length === 0 && isMentionActivity(activity)) {
+      const space = await outsideSpaceForMention(activity, activity.relations.post)
+      if (space) {
+        relevantMemberships = filter(memberships.models, mem =>
+          String(mem.related('group').id) === String(space.get('parent_id')))
+      }
     }
 
     // Spaces have no channel settings of their own in the UI; they follow the parent group's

@@ -1,8 +1,10 @@
 import { TextHelpers } from '@hylo/shared'
 import { notifyAboutMessage, sendDigests } from './comment/notifications'
 import EnsureLoad from './mixins/EnsureLoad'
+import { findOutsideMembers } from './group/outsideMentions'
 import * as RichText from '../services/RichText'
 import emojiLabel from '../../lib/emojiLabel'
+import { groupIdsForPost } from '../../lib/analytics/track'
 
 module.exports = bookshelf.Model.extend(Object.assign({
   tableName: 'comments',
@@ -137,9 +139,20 @@ module.exports = bookshelf.Model.extend(Object.assign({
       .map(u => u.id)
       .map(createActivity('newComment'))
 
+    const outsideMembers = mentionedIds.length === 0
+      ? new Map()
+      : await findOutsideMembers({ actorId, groupIds: await groupIdsForPost(this.relations.post.id), userIds: mentionedIds })
+
     const mentionActivities = mentionedIds
       .filter(id => String(id) !== String(actorId))
-      .map(createActivity('commentMention'))
+      .filter(id => !outsideMembers.get(String(id))?.blocked)
+      .map(id => {
+        const outside = outsideMembers.get(String(id))
+        return {
+          ...createActivity('commentMention')(id),
+          ...(outside && { group_id: outside.space.id, meta: { outsideSpace: true } })
+        }
+      })
 
     return Activity.saveForReasons(
       newCommentActivities.concat(mentionActivities), trx)

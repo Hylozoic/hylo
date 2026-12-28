@@ -774,11 +774,11 @@ module.exports = bookshelf.Model.extend(merge({
   },
 
   /**
-   * Whether @mentioning a parent-group member who isn't in this space adds them to it.
+   * Whether @mentioning a parent-group member who isn't in this space notifies them.
    * Only spaces any parent-group member could join unaided: not hidden, role-gated, paid,
    * draft or archived. Joining a track or funding round space is enrolling, so not those either.
    */
-  mentionsAddMembers () {
+  mentionsNotifyParentMembers () {
     const requiredRoles = this.get('required_roles')
     return this.get('type') === 'space' &&
       !!this.get('parent_id') &&
@@ -1438,27 +1438,18 @@ module.exports = bookshelf.Model.extend(merge({
     }
     if (candidateIds.length === 0) return
 
-    await Group.addParentMembersToSpace(space, candidateIds)
-  },
-
-  /**
-   * Add these parent-group members to a space without the join form, skipping people who
-   * already belong and people who left or were removed (leftSpace). The caller decides who is
-   * eligible. Used by auto-add and by @mentions in Open spaces.
-   */
-  async addParentMembersToSpace (space, userIds, { transacting } = {}) {
     const existing = await space.memberships(true)
-      .query(q => q.whereIn('user_id', userIds))
-      .fetch({ transacting })
+      .query(q => q.whereIn('user_id', candidateIds))
+      .fetch()
     const skipIds = new Set(
       existing
         .filter(m => m.get('active') || m.getSetting('leftSpace'))
         .map(m => String(m.get('user_id')))
     )
-    const toAdd = userIds.filter(id => !skipIds.has(String(id)))
+    const toAdd = candidateIds.filter(id => !skipIds.has(String(id)))
     if (toAdd.length === 0) return
 
-    const parentMemberships = await GroupMembership.forIds(toAdd, space.get('parent_id'), { multiple: true }).fetch({ transacting })
+    const parentMemberships = await GroupMembership.forIds(toAdd, parentId, { multiple: true }).fetch()
     const notificationSettingsByUserId = {}
     for (const membership of parentMemberships.models) {
       notificationSettingsByUserId[String(membership.get('user_id'))] = notificationSettingsFromMembership(membership)
@@ -1483,10 +1474,10 @@ module.exports = bookshelf.Model.extend(merge({
           joinQuestionsAnsweredAt: joinedAt,
           ...notificationSettings
         }
-      }, { transacting })
+      })
     }
 
-    await Group.ensureSpaceViewUsers(space.id, toAdd, { transacting })
+    await Group.ensureSpaceViewUsers(spaceId, toAdd)
   },
 
   // create a calendar subscription for group events

@@ -11,24 +11,13 @@ import {
 } from '@hylo/shared'
 import { trackPostCreated } from '../../../lib/analytics/track'
 import { setupNewTask } from '../task/assignees'
-import addMentionedMembersToSpaces from '../group/addMentionedMembersToSpaces'
+import { findOutsideMembers } from '../group/outsideMentions'
 
 export default async function createPost (userId, params) {
   await assertCanCreateSilentPost(userId, params)
   await assertGroupsAcceptPostType(params.group_ids, params.type)
   const { hosted: hostedImageUrls, remote: remoteImageUrls } = partitionImageUrls(params.imageUrls)
   return setupPostAttrs(userId, merge(Post.newPostAttrs(), params), true)
-    .then(async attrs => {
-      // A silent post notifies nobody, so it doesn't add the people it mentions either
-      if (!params.silent) {
-        await addMentionedMembersToSpaces({
-          authorId: userId,
-          groupIds: params.group_ids,
-          html: attrs.description
-        })
-      }
-      return attrs
-    })
     .then(attrs => bookshelf.transaction(transacting =>
       Post.create(attrs, { transacting })
         .tap(post => afterCreatingPost(post, merge(
@@ -84,10 +73,12 @@ async function assertCanCreateSilentPost (userId, params) {
   }
 }
 
-export function afterCreatingPost (post, opts) {
+export async function afterCreatingPost (post, opts) {
   const userId = post.get('user_id')
   const mentioned = RichText.getUserMentions(post.details())
-  const followerIds = uniq(mentioned.concat(userId))
+  // People outside the space are only notified of the mention, so they don't follow the post
+  const outsideMembers = await findOutsideMembers({ actorId: userId, groupIds: opts.group_ids, userIds: mentioned })
+  const followerIds = uniq(mentioned.concat(userId)).filter(id => !outsideMembers.has(String(id)))
   const trx = opts.transacting
   const trxOpts = pick(opts, 'transacting')
   return Promise.all(flatten([

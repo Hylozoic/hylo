@@ -437,6 +437,8 @@ type Query {
     groupIds: [ID],
     # Exclude active members of this group
     excludeGroupId: ID,
+    # With excludeGroupId: also exclude people who left that group or were removed from it
+    excludeFormerMembers: Boolean,
     # When true, omit people with a blank or missing name
     requireName: Boolean,
     # For pagination return people after this offset
@@ -1025,8 +1027,8 @@ type Group {
   openJoinRequestCount: Int
   # Count of active (unresolved) moderation actions in this group
   openModerationActionCount: Int
-  # Whether @mentioning a parent-group member who isn't in this space adds them to it (Open spaces only)
-  mentionsAddMembers: Boolean
+  # Whether a mention by the current user notifies parent-group members who aren't in this space (Open spaces only)
+  mentionsNotifyParentMembers: Boolean
   # Word used to describe an admin/moderator of this group. Defaults to "Moderator". TODO: remove once mobile app switches to stewardDescriptor
   moderatorDescriptor: String
   # Plural word used to describe admins/moderators of this group. Defaults to "Moderators". TODO: remove once mobile app switches to stewardDescriptor
