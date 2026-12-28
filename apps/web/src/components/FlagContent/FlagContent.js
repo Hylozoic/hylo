@@ -49,8 +49,7 @@ function FlagContent ({ linkData, onClose, type = 'content', groupNames = [], mo
     return () => document.removeEventListener('keydown', handleEscape)
   }, [])
 
-  const isExplanationOptional = (selectedCategory) =>
-    (selectedCategory || selectedCategory) !== 'other'
+  const isExplanationOptional = (category = selectedCategory) => category !== 'other'
 
   const submit = () => {
     if (isEmpty(selectedCategory)) {
@@ -69,7 +68,6 @@ function FlagContent ({ linkData, onClose, type = 'content', groupNames = [], mo
 
     if (!isExplanationOptional() && isEmpty(trim(explanation))) {
       setHighlightRequired(true)
-      updateSelected(selectedCategory)
     } else {
       dispatch(submitFlagContent(selectedCategory, trim(explanation), linkData))
       toast.success(flagReportMessage(t, i18n.language, groupNames))
@@ -97,7 +95,7 @@ function FlagContent ({ linkData, onClose, type = 'content', groupNames = [], mo
   const updateSelected = (selectedCategory) => {
     setSelectedCategory(selectedCategory)
 
-    const required = !isExplanationOptional(selectedCategory) && highlightRequired
+    const required = !isExplanationOptional(selectedCategory)
       ? ` ${t('(explanation required)')}`
       : ''
     const newSubtitle = t('Why was this {{type}} \'{{selectedCategory}}\'{{required}}?', {

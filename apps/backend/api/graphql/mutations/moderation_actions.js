@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql'
+import sentry from '../../../lib/sentry'
 
 export async function createModerationAction ({ userId, data }) {
   const { groupId, text, anonymous, commentId } = data
@@ -55,8 +56,9 @@ export async function createModerationAction ({ userId, data }) {
 }
 
 /**
- * Report a person, or a direct message conversation, to Hylo staff. The report
- * lands in the staff queue in Management, not in any group's moderation queue.
+ * Report a person, or a direct message conversation, to Hylo staff. The report is
+ * saved in the staff queue, not in any group's moderation queue, and Hylo staff get
+ * one direct message about it.
  */
 export async function reportToStaff ({ userId, data = {} }) {
   const { reportedUserId, messageThreadId, category } = data
@@ -89,13 +91,23 @@ export async function reportToStaff ({ userId, data = {} }) {
     }
   }
 
-  await ModerationAction.createStaffReport({
+  const report = await ModerationAction.findOrCreateStaffReport({
     reporterId: userId,
     reportedUserId: reportedId,
     messageThreadId: messageThreadId || null,
     category,
     text: text || null
   })
+
+  // The report is saved: a problem with the alert is logged, never shown as a failed report.
+  // Not awaited, because saving a job waits for as long as Redis is unreachable.
+  Promise.resolve()
+    .then(() => Queue.classMethod('ModerationAction', 'alertStaff', { moderationActionId: report.id }))
+    .catch(err => {
+      sails.log.error(`reportToStaff: could not queue the staff alert for report ${report.id}`, err)
+      sentry.error(err, null, { moderationActionId: report.id })
+    })
+
   return { success: true }
 }
 

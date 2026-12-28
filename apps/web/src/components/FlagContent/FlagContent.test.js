@@ -49,6 +49,23 @@ describe('FlagContent', () => {
     expect(screen.getByRole('button', { name: /submit/i })).toBeDisabled()
   })
 
+  it('needs an explanation for "Other", and says so on the first submit', () => {
+    render(<FlagContent {...defaultProps} />)
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' })
+    fireEvent.click(screen.getByRole('option', { name: 'Other' }))
+    fireEvent.click(screen.getByRole('button', { name: /submit/i }))
+
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(mockOnClose).not.toHaveBeenCalled()
+    const explanation = screen.getByRole('textbox')
+    expect(explanation.placeholder).toContain('(explanation required)')
+    expect(explanation).toHaveClass('border-red-500')
+
+    fireEvent.change(explanation, { target: { value: 'It copies my post' } })
+    fireEvent.click(screen.getByRole('button', { name: /submit/i }))
+    expect(toast.success).toHaveBeenCalled()
+  })
+
   it('names the post groups in the confirmation toast', () => {
     const t = (key, params) => key.replace('{{groups}}', params?.groups || '')
     expect(flagReportMessage(t, 'en', ['Garden Club'])).toBe('Your report has been sent to moderators of the Garden Club')
