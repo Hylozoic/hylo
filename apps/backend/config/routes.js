@@ -12,6 +12,10 @@ module.exports.routes = {
   'POST   /noo/user/update-notification-settings':        'UserController.updateNotificationSettings',
   'GET    /noo/user/notification-settings':               'UserController.getNotificationSettings',
 
+  'GET    /noo/email/unsubscribe':                        'EmailController.unsubscribePage',
+  'POST   /noo/email/unsubscribe':                        'EmailController.unsubscribe',
+  'POST   /noo/email/unsubscribe/describe':               'EmailController.describeUnsubscribe',
+
   'POST   /noo/post/:postId/update-last-read':            'PostController.updateLastRead',
 
   'GET    /noo/admin/login':                              'AdminSessionController.create',
@@ -23,6 +27,7 @@ module.exports.routes = {
   'GET    /noo/admin/login-as/:userId':                   'AdminController.loginAsUser',
 
   'POST   /noo/hook/comment':                             'CommentController.createFromEmail',
+  'POST   /noo/hook/email-events':                        'EmailController.events',
   'GET    /noo/hook/postForm':                            'PostController.createFromEmailForm',
   'POST   /noo/hook/postForm':                            'PostController.createFromEmailForm',
   'GET    /noo/hook/batchCommentForm':                    'CommentController.createBatchFromEmailForm',

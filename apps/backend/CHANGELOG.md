@@ -6,7 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Bulk email has a `List-Unsubscribe` header. Digests, posts, announcements, event invitations and comment and message digests can be stopped with one click.
+- Hylo learns from SendGrid which addresses bounce and skips non-essential email to them. A spam complaint switches off that kind of email.
+
 ### Changed
+- Chat emails stop when a group's digest is set to Never.
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. The API now enforces the tagline limit, and both limits are shared with the web app through `@hylo/shared`.
 - Password reset, verification, purchase, renewal and refund emails are no longer marked as bulk mail, so they are less likely to land in spam or Promotions.
 - RSVP, export and comment digest emails use the reader's language.

@@ -10,6 +10,7 @@
 */
 
 const Sentry = require('@sentry/node')
+const { redactUrl } = require('./redactUrl')
 
 const dsn = process.env.SENTRY_DSN
 const environment = process.env.SENTRY_ENV || process.env.NODE_ENV
@@ -48,7 +49,7 @@ function applyRequestContext (req) {
 
   Sentry.setContext('request', {
     method: req.method,
-    url: req.originalUrl || req.url,
+    url: redactUrl(req.originalUrl || req.url),
     headers: req.headers && {
       host: req.headers.host,
       'user-agent': req.headers['user-agent']

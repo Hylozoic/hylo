@@ -853,6 +853,7 @@ describe('group digest v2', () => {
         expect(args[2].discussions[0].reply_url).to.equal(Email.postReplyAddress(post.id, u1.id))
         expect(args[2].recipient).to.deep.equal(u1.pick('avatar_url', 'name'))
         expect(args[2].email_settings_url).to.contain('/notifications?')
+        expect(args[3].unsubscribe).to.deep.equal({ kind: 'group_digest', groupId: group.id })
       })
     })
 

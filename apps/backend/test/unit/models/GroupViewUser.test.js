@@ -107,6 +107,15 @@ describe('GroupViewUser', () => {
       expect(Email.sendChatDigest).to.have.been.called.exactly(1)
     })
 
+    it("is skipped when the parent group's digest is Never, which is what unsubscribing sets", async () => {
+      await parent.addMembers([reader.id], { settings: { sendEmail: true, postNotifications: 'all', digestFrequency: 'never' } })
+      await space.addMembers([reader.id], { settings: { sendEmail: true, postNotifications: 'all', digestFrequency: 'daily' } })
+
+      const sent = await GroupViewUser.sendDigests()
+      expect(sent).to.equal(0)
+      expect(Email.sendChatDigest).not.to.have.been.called()
+    })
+
     it("falls back to the space membership's setting without a parent membership", async () => {
       await space.addMembers([reader.id], { settings: { sendEmail: true, postNotifications: 'all' } })
 
