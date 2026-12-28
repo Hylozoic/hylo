@@ -15,6 +15,8 @@ import {
   CREATE_POST,
   FETCH_MODERATION_ACTIONS,
   FETCH_POSTS,
+  FETCH_THREADS,
+  LEAVE_MESSAGE_THREAD,
   REMOVE_POST_PENDING,
   REORDER_VIEW_POST_PENDING
 } from 'store/constants'
@@ -26,6 +28,28 @@ const variables = { activePostsOnly: false, context: 'groups', slug: 'foo', sort
 const key = JSON.stringify({
   type: FETCH_MEMBERS,
   params: variables
+})
+
+describe('LEAVE_MESSAGE_THREAD', () => {
+  const inboxKey = buildKey(FETCH_THREADS, { muted: false })
+  const mutedKey = buildKey(FETCH_THREADS, { muted: true })
+  const postsKey = buildKey(FETCH_POSTS, { slug: 'foo' })
+  const state = {
+    [inboxKey]: { ids: ['7', '8'], total: 2, hasMore: false },
+    [mutedKey]: { ids: ['8'], total: 1, hasMore: false },
+    [postsKey]: { ids: ['8'], hasMore: false }
+  }
+
+  it('drops the conversation from every conversation list and nothing else', () => {
+    const newState = queryResults(state, { type: LEAVE_MESSAGE_THREAD, meta: { messageThreadId: '8' } })
+    expect(newState[inboxKey]).toEqual({ ids: ['7'], total: 1, hasMore: false })
+    expect(newState[mutedKey]).toEqual({ ids: [], total: 0, hasMore: false })
+    expect(newState[postsKey]).toBe(state[postsKey])
+  })
+
+  it('keeps it when leaving failed', () => {
+    expect(queryResults(state, { type: LEAVE_MESSAGE_THREAD, error: true, meta: { messageThreadId: '8' } })).toBe(state)
+  })
 })
 
 describe('using extractQueryResults', () => {

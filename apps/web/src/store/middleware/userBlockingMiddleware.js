@@ -4,7 +4,7 @@ import resetStore from '../actions/resetStore'
 
 export default function userBlockingMiddleware (store) {
   return next => action => {
-    if (action.type === BLOCK_USER || action.type === UNBLOCK_USER) {
+    if ((action.type === BLOCK_USER || action.type === UNBLOCK_USER) && !action.error) {
       store.dispatch(resetStore())
       store.dispatch(fetchForCurrentUser())
     }

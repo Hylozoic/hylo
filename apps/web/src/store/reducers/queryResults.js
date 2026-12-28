@@ -21,6 +21,7 @@ import {
   DROP_QUERY_RESULTS,
   FIND_OR_CREATE_THREAD,
   FETCH_THREADS,
+  LEAVE_MESSAGE_THREAD,
   MUTE_MESSAGE_THREAD,
   UNMUTE_MESSAGE_THREAD,
   FETCH_CHILD_COMMENTS,
@@ -120,6 +121,16 @@ export default function (state = {}, action) {
 
     case RECEIVE_THREAD:
       return matchNewThreadIntoQueryResults(state, payload.data.thread)
+
+    case LEAVE_MESSAGE_THREAD:
+      return mapValues(state, (results, key) => {
+        if (JSON.parse(key).type !== FETCH_THREADS || !results.ids.includes(meta.messageThreadId)) return results
+        return {
+          ...results,
+          ids: results.ids.filter(id => id !== meta.messageThreadId),
+          total: (results.total || results.total === 0) && results.total - 1
+        }
+      })
 
     case MUTE_MESSAGE_THREAD:
       return mapValues(state, (results, key) => {

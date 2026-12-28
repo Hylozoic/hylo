@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { render, AllTheProviders, act, waitFor, screen, fireEvent } from 'util/testing/reactTestingLibraryExtended'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
 import { graphql, HttpResponse } from 'msw'
+import { toast } from 'sonner'
 import orm from 'store/models'
 import Messages from './Messages'
 
@@ -89,6 +90,56 @@ describe('Messages component', () => {
     expect(container.querySelector('#root') || container).toBeTruthy()
     // let the thread fetch settle so it isn't counted by a later test
     await waitFor(() => expect(threadQueryCount).toBe(1))
+  })
+
+  describe('when a conversation has no one else in it', () => {
+    const me = { id: '1', name: 'Test User', avatarUrl: null }
+    const ana = { id: '2', name: 'Ana', avatarUrl: null }
+    let participants
+
+    beforeEach(() => {
+      jest.spyOn(toast, 'error').mockImplementation(() => {})
+      mockGraphqlServer.use(
+        graphql.query('MessageThreadQuery', () => HttpResponse.json({
+          data: { messageThread: { id: '1', unreadCount: 0, participants, messages: { items: [] } } }
+        }))
+      )
+    })
+    afterEach(() => jest.restoreAllMocks())
+
+    function renderThread () {
+      const ormSession = orm.mutableSession(orm.getEmptyState())
+      ormSession.Me.create({ id: '1', name: 'Test User' })
+      return render(<Messages />, null, AllTheProviders({ orm: ormSession.state }, ['/messages/1']))
+    }
+
+    it('shows a notice with a new message link instead of the composer', async () => {
+      participants = [me]
+      const { container } = renderThread()
+      expect(await screen.findByTestId('conversation-ended-notice')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Start a new message' })).toHaveAttribute('href', '/messages/new')
+      expect(container.querySelector('textarea')).toBeNull()
+    })
+
+    it('reports a failed send, then shows the notice if everyone has left', async () => {
+      participants = [me, ana]
+      mockGraphqlServer.use(
+        graphql.mutation('CreateMessageMutation', () => HttpResponse.json({
+          data: { createMessage: null },
+          errors: [{ message: 'cannot send a message to this thread' }]
+        }))
+      )
+      const { container } = renderThread()
+      await screen.findAllByText('Ana')
+      expect(screen.queryByTestId('conversation-ended-notice')).not.toBeInTheDocument()
+
+      participants = [me]
+      const textarea = container.querySelector('textarea')
+      fireEvent.change(textarea, { target: { value: 'Are you there?' } })
+      fireEvent.submit(textarea.closest('form'))
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Your message could not be sent. Please try again.'))
+      expect(await screen.findByTestId('conversation-ended-notice')).toBeInTheDocument()
+    })
   })
 
   describe('starting a new thread', () => {

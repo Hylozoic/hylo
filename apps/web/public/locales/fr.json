@@ -3739,5 +3739,19 @@
   "About analytics cookies": "À propos des cookies d'analyse",
   "About support cookies": "À propos des cookies d'assistance",
   "Accept analytics": "Accepter l'analyse",
-  "cookieConsentAnalyticsInfo": "Aidez-nous à améliorer les services que nous vous proposons en acceptant nos outils d'analyse. <1>Cliquez ici</1> pour voir quelles données sont collectées et comment elles sont utilisées."
+  "cookieConsentAnalyticsInfo": "Aidez-nous à améliorer les services que nous vous proposons en acceptant nos outils d'analyse. <1>Cliquez ici</1> pour voir quelles données sont collectées et comment elles sont utilisées.",
+  "Conversation options": "Options de la conversation",
+  "Block {{name}}": "Bloquer {{name}}",
+  "Report to Hylo": "Signaler à Hylo",
+  "Leave conversation": "Quitter la conversation",
+  "Leave this conversation? It will be removed from your messages, you won't see anything new in it, and you can't rejoin it.": "Quitter cette conversation ? Elle sera retirée de vos messages, vous n'en verrez plus les nouveautés et vous ne pourrez pas la rejoindre à nouveau.",
+  "No one in this conversation can receive your messages anymore.": "Plus personne dans cette conversation ne peut recevoir vos messages.",
+  "Start a new message": "Commencer un nouveau message",
+  "Thanks. Your report went to the Hylo team.": "Merci. Votre signalement a été envoyé à l'équipe Hylo.",
+  "Your report could not be sent. Please try again.": "Votre signalement n'a pas pu être envoyé. Veuillez réessayer.",
+  "Safety concern": "Problème de sécurité",
+  "This report goes to the Hylo team, not to group moderators. It isn't anonymous: they will see your name, the reason you pick and what you write here.": "Ce signalement est envoyé à l'équipe Hylo, pas aux modérateurs du groupe. Il n'est pas anonyme : l'équipe verra votre nom, le motif choisi et ce que vous écrivez ici.",
+  "They will also see who is or was in this conversation, but never the messages.": "Elle verra aussi qui participe ou a participé à cette conversation, mais jamais les messages.",
+  "What happened?": "Que s'est-il passé ?",
+  "Please explain what happened": "Veuillez expliquer ce qui s'est passé"
 }
