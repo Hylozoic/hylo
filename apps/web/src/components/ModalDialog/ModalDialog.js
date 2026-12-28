@@ -66,7 +66,8 @@ class ModalDialog extends Component {
 
   handleKeydown = event => {
     if (event.code === 'Escape') this.cancel()
-    if (event.code === 'Enter') this.submit()
+    // Enter on a link in the dialog follows the link
+    if (event.code === 'Enter' && !event.target.closest?.('a[href]')) this.submit()
   }
 
   handleMousedown = event => {

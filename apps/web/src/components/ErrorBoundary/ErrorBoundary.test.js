@@ -71,6 +71,21 @@ describe('ErrorBoundary', () => {
     Object.defineProperty(window, 'location', { configurable: true, value: location })
     consoleErrorSpy.mockRestore()
   })
+
+  it('has a plain "Need help?" link to the Building Hylo About page', () => {
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    render(
+      <ErrorBoundary>
+        <ErrorThrowingComponent />
+      </ErrorBoundary>
+    )
+
+    const link = screen.getByRole('link', { name: 'Need help?' })
+    expect(link).toHaveAttribute('href', '/groups/building-hylo/about')
+    // A router Link would cancel the click to navigate without a page load
+    expect(fireEvent.click(link)).toBe(true)
+    consoleErrorSpy.mockRestore()
+  })
 })
 
 const ErrorThrowingComponent = () => {

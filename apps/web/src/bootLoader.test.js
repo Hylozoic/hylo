@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { BUILDING_HYLO_ABOUT_PATH } from 'util/support'
 
 // The boot loading screen is an inline script in index.html that runs before
 // the app. Run that script against a stub page to check how it animates.
@@ -77,5 +78,32 @@ describe('boot loading screen', () => {
     startLoader({ reducedMotion: true })
     expect(typeof window.HyloBootLoader.milestone).toBe('function')
     expect(typeof window.HyloBootLoader.ready).toBe('function')
+  })
+
+  describe('help after a long wait', () => {
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => {
+      jest.useRealTimers()
+      window.localStorage.removeItem('hylo-i18n-lng')
+    })
+
+    it.each([
+      ['en', 'Need help?'],
+      ['es', '¿Necesitas ayuda?'],
+      ['fr-FR', 'Besoin d\'aide ?'],
+      ['de', 'Brauchst du Hilfe?'],
+      ['hi', 'मदद चाहिए?'],
+      ['pt', 'Precisa de ajuda?'],
+      ['ja', 'Need help?']
+    ])('links to Building Hylo in the visitor\'s language (%s)', (language, text) => {
+      window.localStorage.setItem('hylo-i18n-lng', language)
+      startLoader({ reducedMotion: false })
+      expect(document.querySelector('#hylo-boot-help')).toBeNull()
+
+      jest.advanceTimersByTime(20000)
+      const link = document.querySelector('#hylo-boot-help a')
+      expect(link.textContent).toBe(text)
+      expect(link.getAttribute('href')).toBe(BUILDING_HYLO_ABOUT_PATH)
+    })
   })
 })

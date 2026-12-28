@@ -1,6 +1,6 @@
 import { cn } from 'util/index'
 import { get } from 'lodash/fp'
-import { Globe, HelpCircle, PlusCircle, Bell, MessagesSquare, Layers, Pin } from 'lucide-react'
+import { Globe, PlusCircle, Bell, MessagesSquare, Layers, Pin } from 'lucide-react'
 import React, { Suspense, useState, useRef, useMemo, useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSelector, useDispatch } from 'react-redux'
@@ -23,8 +23,8 @@ import { baseUrl, myHomeLandingUrl, isMyHomeContext, localSpaceSlug } from '@hyl
 import { spaceEntryUrl } from 'routes/AuthLayoutRouter/components/ContextMenu/groupViewMenuUrl'
 import { DEFAULT_AVATAR } from 'store/models/Group'
 import { SettingsMenu } from '../GlobalNav/GlobalNav'
+import HelpMenu from '../GlobalNav/HelpMenu'
 import { pinGroup } from 'store/actions/pinGroup'
-import SupportHyloModal from 'components/SupportHyloModal/SupportHyloModal'
 
 const NotificationsDropdown = React.lazy(() => import('../GlobalNav/NotificationsDropdown'))
 
@@ -186,7 +186,6 @@ export default function TopNav ({ currentUser }) {
   const tabContainerRef = useRef(null)
   const [visibleGroupCount, setVisibleGroupCount] = useState(sortedNavItems.length)
   const [iconOnly, setIconOnly] = useState(false)
-  const [showSupportHyloModal, setShowSupportHyloModal] = useState(false)
 
   const currentBase = baseUrl({ context: routeParams.context, groupSlug: routeParams.groupSlug })
 
@@ -467,21 +466,13 @@ export default function TopNav ({ currentUser }) {
           contentAlign='end'
         />
 
-        <Popover>
-          <PopoverTrigger>
-            <div className={cn(SYSTEM_ICON_FRAME, 'cursor-pointer transition-all hover:drop-shadow [&>svg]:w-4 [&>svg]:h-4')}>
-              <HelpCircle />
-            </div>
-          </PopoverTrigger>
-          <PopoverContent side='bottom' align='end'>
-            <ul className='flex flex-col gap-2 m-0 p-0'>
-              <li className='w-full'><a className='text-foreground cursor-pointer hover:text-foreground/100 px-2 py-1 border-foreground/20 border-2 w-full rounded-lg block hover:scale-105 transition-all hover:border-foreground/50 flex items-center gap-2 text-sm' href='https://hylozoic.gitbook.io/hylo/guides/hylo-user-guide' target='_blank' rel='noreferrer'>{t('User Guide')}</a></li>
-              <li className='w-full'><a className='text-foreground cursor-pointer hover:text-foreground/100 px-2 py-1 border-foreground/20 border-2 w-full rounded-lg block hover:scale-105 transition-all hover:border-foreground/50 flex items-center gap-2 text-sm' href='http://hylo.com/terms/' target='_blank' rel='noreferrer'>{t('Terms & Privacy')}</a></li>
-              <li className='w-full'><button type='button' onClick={() => setShowSupportHyloModal(true)} className='text-foreground cursor-pointer hover:text-foreground/100 px-2 py-1 border-foreground/20 border-2 w-full rounded-lg block hover:scale-105 transition-all hover:border-foreground/50 flex items-center gap-2 text-sm text-left bg-transparent'>{t('Contribute to Hylo')}</button></li>
-            </ul>
-          </PopoverContent>
-        </Popover>
-        <SupportHyloModal open={showSupportHyloModal} onOpenChange={setShowSupportHyloModal} />
+        {/* No tours until this bar has the data-tour anchors they point at (#1877 part B) */}
+        <HelpMenu
+          currentUser={currentUser}
+          triggerClassName={cn(SYSTEM_ICON_FRAME, 'cursor-pointer transition-all hover:drop-shadow [&>svg]:w-4 [&>svg]:h-4')}
+          contentSide='bottom'
+          contentAlign='end'
+        />
       </div>
     </div>
   )
