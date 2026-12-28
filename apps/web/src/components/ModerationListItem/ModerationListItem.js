@@ -9,15 +9,16 @@ import getMe from 'store/selectors/getMe'
 import hasResponsibilityForGroup from 'store/selectors/hasResponsibilityForGroup'
 import useRouteParams from 'hooks/useRouteParams'
 import Avatar from 'components/Avatar/Avatar'
+import HyloHTML from 'components/HyloHTML/HyloHTML'
 import LucideIcon from 'components/LucideIcon/LucideIcon'
 import MultiSelect from 'components/MultiSelect/MultiSelect'
-import { groupUrl, localSpaceSlug, spaceUrl } from '@hylo/navigation'
+import { groupUrl, localSpaceSlug, personUrl, spaceUrl } from '@hylo/navigation'
 import Button from 'components/ui/button'
 import PostListRow from 'components/PostListRow'
 import { cn } from 'util/index'
 import { format } from 'date-fns'
 
-/** Renders a flagged post in the moderation queue, including its source space when viewed from a parent group. */
+/** Renders a report about a post or one of its comments in the moderation queue, including its source space when viewed from a parent group. */
 const ModerationListItem = ({
   moderationAction,
   handleClearModerationAction,
@@ -44,6 +45,8 @@ const ModerationListItem = ({
   const {
     agreements,
     anonymous,
+    comment,
+    commentId,
     createdAt,
     post,
     reporter,
@@ -105,8 +108,29 @@ const ModerationListItem = ({
           <p className='text-foreground/100'>{text}</p>
         </div>
 
+        {commentId && (
+          <div data-testid='reported-comment'>
+            <h3 className='text-foreground-muted text-center text-sm mb-2'>{t('Reported comment')}</h3>
+            <div className='rounded-lg p-4 bg-card shadow-xl border-2 border-accent/40'>
+              {comment
+                ? (
+                  <>
+                    {comment.creator && (
+                      <Link to={personUrl(comment.creator.id, group?.slug)} className='inline-flex items-center gap-2 text-foreground hover:text-foreground/80'>
+                        <Avatar avatarUrl={comment.creator.avatarUrl} small />
+                        <span className='text-sm font-bold'>{comment.creator.name}</span>
+                      </Link>
+                    )}
+                    <HyloHTML className='mt-2 text-foreground break-words' html={comment.text} />
+                  </>
+                  )
+                : <p className='text-foreground-muted'>{t('This comment is no longer available')}</p>}
+            </div>
+          </div>
+        )}
+
         <div>
-          <h3 className='text-foreground-muted text-center text-sm mb-2'>{t('Reported content')}</h3>
+          <h3 className='text-foreground-muted text-center text-sm mb-2'>{commentId ? t('Post with the reported comment') : t('Reported content')}</h3>
           <div className='rounded-lg p-0 h-98 overflow-hidden shadow-xl border-2 border-foreground/10 border-b-0'>
             <PostListRow
               post={post}
@@ -155,7 +179,7 @@ const ModerationListItem = ({
             onClick={handleClearModerationAction}
             variant='outline'
           >
-            {t('Clear')} <span className='text-xs text-foreground-muted'>{t('This will remove the report from the moderation queue, and remove the flag from the post.')}</span>
+            {t('Clear')} <span className='text-xs text-foreground-muted'>{commentId ? t('This will remove the report from the moderation queue.') : t('This will remove the report from the moderation queue, and remove the flag from the post.')}</span>
           </Button>
         </div>
       )}

@@ -21,13 +21,18 @@ import { useEffectiveGroupSlug, useGroupRouteOpts } from 'contexts/SpaceGroupCon
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import { flagReportMessage } from 'components/FlagContent/flagReportMessage'
 
+/**
+ * Report form for a group's moderators.
+ * @param {Object} linkData - { id, slug } of the post and its group. With a commentId the report
+ *   is about that comment, and goes to the group in slug even when another group is being viewed.
+ */
 const FlagGroupContent = ({ onClose, onFlag, linkData, type = 'content', groupNames = [] }) => {
   const { t, i18n } = useTranslation()
   const dispatch = useDispatch()
-  const { id, slug } = linkData || {}
+  const { id, slug, commentId } = linkData || {}
   const effectiveGroupSlug = useEffectiveGroupSlug()
   const { parentGroupSlug, spaceSlug } = useGroupRouteOpts()
-  const groupSlug = effectiveGroupSlug || slug
+  const groupSlug = commentId ? slug : (effectiveGroupSlug || slug)
 
   useEffect(() => {
     dispatch(fetchPlatformAgreements())
@@ -47,7 +52,7 @@ const FlagGroupContent = ({ onClose, onFlag, linkData, type = 'content', groupNa
   const platformAgreements = useSelector(getPlatformAgreements)
   const currentGroup = useSelector(state => getGroupForDetail(state, { slug: groupSlug }))
   const parentGroup = useSelector(state => {
-    if (spaceSlug && parentGroupSlug) return getGroupForSlug(state, parentGroupSlug)
+    if (spaceSlug && parentGroupSlug && groupSlug === effectiveGroupSlug) return getGroupForSlug(state, parentGroupSlug)
     return null
   })
   const group = presentGroup(currentGroup)
@@ -63,13 +68,14 @@ const FlagGroupContent = ({ onClose, onFlag, linkData, type = 'content', groupNa
 
   const [anonymous, setAnonymous] = useState(false)
   const [explanation, setExplanation] = useState('')
+  const [sending, setSending] = useState(false)
   const explanationPlaceholder = t('What was wrong?')
   const [agreementsSelected, setAgreementsSelected] = useState([])
   const [platformAgreementsSelected, setPlatformAgreementsSelected] = useState([])
 
   const isValid = () => {
     if (isEmpty(agreementsSelected) && isEmpty(platformAgreementsSelected)) return false
-    if (explanation.length < 1) return false
+    if (explanation.trim().length < 1) return false
     return true
   }
 
@@ -95,23 +101,31 @@ const FlagGroupContent = ({ onClose, onFlag, linkData, type = 'content', groupNa
     }
   }
 
-  const submit = () => {
+  // Stays open until the report is in, so a failure doesn't lose what was written
+  const submit = async () => {
     const slugs = [...new Set([group?.slug, parentGroupSlug].filter(Boolean))]
-    dispatch(createModerationAction({
-      text: explanation,
-      postId: id,
-      groupId: group.id,
-      agreements: agreementsSelected,
-      platformAgreements: platformAgreementsSelected,
-      anonymous
-    }, { slugs }))
+    setSending(true)
+    try {
+      await dispatch(createModerationAction({
+        text: explanation,
+        postId: id,
+        ...(commentId && { commentId }),
+        groupId: group.id,
+        agreements: agreementsSelected,
+        platformAgreements: platformAgreementsSelected,
+        anonymous
+      }, { slugs }))
+    } catch {
+      toast.error(t('Something went wrong. Please try again.'))
+      setSending(false)
+      return
+    }
     if (onFlag) {
       onFlag({ postId: id, groupId: group.id })
     }
     const reportGroups = groupNames.length ? groupNames : [group?.name]
     toast.success(flagReportMessage(t, i18n.language, reportGroups))
     closeModal()
-    return true
   }
 
   return (
@@ -124,7 +138,7 @@ const FlagGroupContent = ({ onClose, onFlag, linkData, type = 'content', groupNa
         onClick={(e) => e.stopPropagation()}
       >
         <div className='flex flex-row items-center justify-between mb-4 shrink-0'>
-          <h2 className='text-xl font-semibold'>{t('Explanation for Flagging')}</h2>
+          <h2 className='text-xl font-semibold'>{commentId ? t('Report comment') : t('Explanation for Flagging')}</h2>
           <button onClick={closeModal} className='text-foreground/70 hover:text-foreground transition-colors'>
             <Icon name='Ex' className='w-5 h-5' />
           </button>
@@ -132,10 +146,10 @@ const FlagGroupContent = ({ onClose, onFlag, linkData, type = 'content', groupNa
 
         <div className='space-y-4 overflow-y-auto px-1 min-h-0'>
           <div className='text-foreground/70 text-sm'>
-            {t('flaggingExplainer')}
+            {commentId ? t('flaggingCommentExplainer') : t('flaggingExplainer')}
           </div>
           <div className='text-accent text-sm font-medium'>
-            {t('flagsNeedACategory')}
+            {commentId ? t('commentFlagsNeedACategory') : t('flagsNeedACategory')}
           </div>
           <TextareaAutosize
             className='w-full min-h-[120px] p-3 rounded-lg border-2 border-foreground/10 bg-transparent text-foreground/80 focus:outline-none focus:ring-2 focus:ring-accent placeholder:text-foreground/50'
@@ -200,8 +214,10 @@ const FlagGroupContent = ({ onClose, onFlag, linkData, type = 'content', groupNa
           <Button
             variant='secondary'
             onClick={submit}
-            disabled={!isValid()}
-            data-tooltip-content={t('Select an agreement and add an explanation for why you are flagging this post')}
+            disabled={!isValid() || sending}
+            data-tooltip-content={commentId
+              ? t('Select an agreement and add an explanation for why you are reporting this comment')
+              : t('Select an agreement and add an explanation for why you are flagging this post')}
             data-tooltip-id='flagging-submit-tt'
           >
             {t('Submit')}

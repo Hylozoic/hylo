@@ -2,6 +2,7 @@ import '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { recordClickthrough, clearModerationAction, createModerationAction, reportToStaff, resolveStaffReport } from './moderation_actions'
 import searchForModerationActions from '../../services/Search/forModerationActions'
+import { mockify, unspyify, wait } from '../../../test/setup/helpers'
 
 describe('Moderation Action', () => {
   var user, post, g1, user2, agreements, modActions
@@ -140,6 +141,27 @@ describe('Moderation Action', () => {
         .catch(e => expect(e.message).to.match(/not in that group/))
     })
 
+    it('rejects a person who cannot see the post', async () => {
+      const outsider = await factories.user().save()
+      return createModerationAction({
+        userId: outsider.id,
+        data: { commentId: comment.id, text: 'Rude reply', groupId: g1.id, anonymous: false, agreements: [agreements.models[0].id], platformAgreements: [] }
+      })
+        .then(() => expect.fail('should reject'))
+        .catch(e => expect(e.message).to.match(/permission to see this post/))
+    })
+
+    it('rejects a comment on a post in no group', async () => {
+      const loosePost = await factories.post({ type: 'discussion', user_id: commenter.id, is_public: true }).save()
+      const looseComment = await factories.comment({ post_id: loosePost.id, user_id: commenter.id }).save()
+      return createModerationAction({
+        userId: user2.id,
+        data: { commentId: looseComment.id, text: 'Rude reply', groupId: g1.id, anonymous: false, agreements: [agreements.models[0].id], platformAgreements: [] }
+      })
+        .then(() => expect.fail('should reject'))
+        .catch(e => expect(e.message).to.match(/not in that group/))
+    })
+
     it('accepts the parent group of a space the post is in', async () => {
       const parent = await factories.group({ active: true }).save()
       const space = await factories.group({ active: true, parent_id: parent.id }).save()
@@ -192,6 +214,66 @@ describe('Moderation Action', () => {
 
       const staffQueue = await searchForModerationActions({ queue: 'staff', status: 'active' }).fetchAll()
       expect(staffQueue.pluck('id')).to.include(report.id)
+    })
+
+    describe('the staff alert', () => {
+      let queued, errors, failQueue
+
+      beforeEach(() => {
+        queued = []
+        errors = []
+        failQueue = false
+        mockify(Queue, 'classMethod', (className, methodName, data) => {
+          if (methodName === 'alertStaff') queued.push(data)
+          return failQueue ? Promise.reject(new Error('no redis')) : Promise.resolve()
+        })
+        mockify(sails.log, 'error', (...args) => errors.push(args.join(' ')))
+      })
+
+      afterEach(() => {
+        unspyify(Queue, 'classMethod')
+        unspyify(sails.log, 'error')
+      })
+
+      const report = text => reportToStaff({ userId: user.id, data: { reportedUserId: reported.id, category: 'safety', text } })
+      const saved = text => ModerationAction.where({ reporter_id: user.id, queue: 'staff', text }).fetchAll()
+
+      it('is queued once, with only the id of the report', async () => {
+        await report('Alert me')
+        const reports = await saved('Alert me')
+        expect(reports.length).to.equal(1)
+        expect(queued).to.deep.equal([{ moderationActionId: reports.first().id }])
+      })
+
+      it('failing to queue neither loses the report nor fails the mutation', async () => {
+        failQueue = true
+        expect(await report('Queue is down')).to.deep.equal({ success: true })
+        await wait(10)
+        expect(queued.length).to.equal(1)
+        expect((await saved('Queue is down')).length).to.equal(1)
+        expect(errors.some(e => /could not queue the staff alert/.test(e))).to.equal(true)
+      })
+
+      it('sending the same report again right away keeps one report, so one alert', async () => {
+        await report('Sent twice')
+        await report('Sent twice')
+        const reports = await saved('Sent twice')
+        expect(reports.length).to.equal(1)
+        expect(queued.map(q => q.moderationActionId)).to.deep.equal([reports.first().id, reports.first().id])
+        await report('Something else')
+        expect((await saved('Something else')).length).to.equal(1)
+      })
+
+      it('saves the report without HYLO_ADMINS', async () => {
+        const admins = process.env.HYLO_ADMINS
+        delete process.env.HYLO_ADMINS
+        try {
+          expect(await report('No staff set')).to.deep.equal({ success: true })
+          expect((await saved('No staff set')).length).to.equal(1)
+        } finally {
+          process.env.HYLO_ADMINS = admins
+        }
+      })
     })
 
     it('files a conversation report against the other person in a one-to-one thread', async () => {

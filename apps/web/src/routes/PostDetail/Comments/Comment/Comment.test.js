@@ -1,7 +1,7 @@
 import React from 'react'
 import { render, screen, fireEvent, AllTheProviders, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import orm from 'store/models'
-import Comment from './Comment'
+import Comment, { getReportGroup } from './Comment'
 
 function testProviders () {
   const ormSession = orm.mutableSession(orm.getEmptyState())
@@ -115,6 +115,39 @@ describe('Comment', () => {
     expect(edit).toHaveAttribute('tabindex', '0')
     fireEvent.keyDown(edit, { key: ' ' })
     expect(screen.getByTestId('Save')).toBeInTheDocument()
+  })
+
+  describe('Report comment', () => {
+    const theirs = { ...props.comment, creator: { id: '9', name: 'Ann Other', avatarUrl: 'foo.jpg' } }
+    const inGroup = { id: 1, groups: [{ id: 'g1', name: 'Garden Club', slug: 'garden-club' }] }
+    const reportButton = () => screen.queryByRole('button', { name: 'Report comment' })
+
+    it("opens the report form for another person's comment", () => {
+      render(<Comment {...props} comment={theirs} post={inGroup} />, { wrapper: testProviders() })
+      expect(screen.queryByRole('heading', { name: 'Report comment' })).not.toBeInTheDocument()
+      fireEvent.click(reportButton())
+      expect(screen.getByRole('heading', { name: 'Report comment' })).toBeInTheDocument()
+    })
+
+    it("is hidden on the person's own comment", () => {
+      render(<Comment {...props} post={inGroup} />, { wrapper: testProviders() })
+      expect(reportButton()).not.toBeInTheDocument()
+    })
+
+    it('is hidden on a post in no group', () => {
+      render(<Comment {...props} comment={theirs} />, { wrapper: testProviders() })
+      expect(reportButton()).not.toBeInTheDocument()
+    })
+
+    it('goes to the group being viewed, or else the first group of the post', () => {
+      const viewed = { id: 'g2', slug: 'viewed' }
+      const first = { id: 'g1', slug: 'first' }
+      expect(getReportGroup(viewed, [first, viewed])).toBe(viewed)
+      expect(getReportGroup(viewed, [first, { id: 'space', slug: 'space', parentId: 'g2' }])).toBe(viewed)
+      expect(getReportGroup(viewed, [first])).toBe(first)
+      expect(getReportGroup(null, [first, viewed])).toBe(first)
+      expect(getReportGroup(viewed, [])).toBe(null)
+    })
   })
 
   describe('handleEditComment', () => {

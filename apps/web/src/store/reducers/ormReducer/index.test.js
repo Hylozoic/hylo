@@ -1172,6 +1172,26 @@ describe('on CREATE_MODERATION_ACTION', () => {
     expect(newSession.Group.withId('g1').openModerationActionCount).toEqual(3)
   })
 
+  it('shows a reported comment in the list without flagging its post', () => {
+    const commentSession = orm.session(session.state)
+    commentSession.Person.create({ id: 'commenter-1', name: 'Commenter', avatarUrl: 'commenter.png' })
+    commentSession.Post.create({ id: 'p2', title: 'Calm post', creator: 'author-1', flaggedGroups: [] })
+    commentSession.Comment.create({ id: 'c1', text: '<p>Rude</p>', post: 'p2', creator: 'commenter-1' })
+    const newSession = orm.session(ormReducer(commentSession.state, {
+      ...pendingAction,
+      meta: { ...pendingAction.meta, data: { ...pendingAction.meta.data, postId: 'p2', commentId: 'c1' } }
+    }))
+    const action = newSession.ModerationAction.withId('temp-mod-1')
+    expect(action.commentId).toEqual('c1')
+    expect(action.comment).toEqual({
+      id: 'c1',
+      text: '<p>Rude</p>',
+      creator: { id: 'commenter-1', name: 'Commenter', avatarUrl: 'commenter.png' }
+    })
+    expect(newSession.Post.withId('p2').flaggedGroups).toEqual([])
+    expect(newSession.Group.withId('g1').openModerationActionCount).toEqual(3)
+  })
+
   it('replaces the temp id with the server id', () => {
     const pendingState = ormReducer(session.state, pendingAction)
     const newState = ormReducer(pendingState, {
