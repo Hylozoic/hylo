@@ -10,11 +10,11 @@ import { normalizeLocaleToFull } from '../../lib/localeHelpers'
 import RedisClient from '../services/RedisClient'
 import HasSettings from './mixins/HasSettings'
 import { findThread } from './post/findOrCreateThread'
-import { recordSignupCompleted } from './user/firstWeekEmails'
 import { generateHyloJWT } from '../../lib/HyloJWT'
 import ical from 'ical-generator'
 import { withStandardConference } from './event/mixin'
 import Frontend from '../services/Frontend'
+import { recordSignupCompleted } from './user/firstWeekEmails'
 
 // Join table for groupRoles(). The view has no id column; Bookshelf joins it on
 // user_id and group_role_id, which this view does have.

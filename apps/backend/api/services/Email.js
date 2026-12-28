@@ -16,13 +16,6 @@ const EMAIL_CHANGE_REQUESTED_TEMPLATE = 'tem_gfCWyJRpp6Q996d6ykVgJKCW'
 // (translations in scripts/i18n/sendwithus-locales/*.po).
 const TASK_NOTIFICATION_TEMPLATE = 'tem_kbQqxKxXh6pJwCFTMjHfym46'
 
-// First-week emails (api/models/user/firstWeekEmails.js). Not created in SendWithUs yet: while an id is null
-// that email is not sent and nobody is marked as having had it. To switch one on, create the template from the
-// folder in scripts/i18n/i18n-templates/ (see docs/SENDWITHUS_I18N_WORKFLOW.md) and put its id here.
-// Data for both: subject, first_name, email_settings_url
-const FIND_GROUP_TEMPLATE = null // Lifecycle_Find_A_Group_i18n. Also: explore_url
-const INTRODUCE_YOURSELF_TEMPLATE = null // Lifecycle_Introduce_Yourself_i18n. Also: group_name, introduce_url
-
 /**
  * Never send from unit tests or the isolated E2E backend (DISABLE_EMAIL_SENDING=1), whatever key the local
  * .env holds: sendwithus delivers mail sent with a test key to the account owner (#1722).
@@ -122,6 +115,12 @@ const emailWithOptionsSender = baseOptions => curry((templateId, opts) => {
 const sendEmailWithOptions = emailWithOptionsSender(bulkOptions)
 const sendTransactionalEmailWithOptions = emailWithOptionsSender(transactionalOptions)
 
+// First-week emails (api/models/user/firstWeekEmails.js). Not created in SendWithUs yet: while an id is null
+// that email is not sent and nobody is marked as having had it. To switch one on, create the template from the
+// folder in scripts/i18n/i18n-templates/ (see docs/SENDWITHUS_I18N_WORKFLOW.md) and put its id here.
+// Data for both: subject, first_name, email_settings_url
+const FIND_GROUP_TEMPLATE = null // Lifecycle_Find_A_Group_i18n. Also: explore_url
+const INTRODUCE_YOURSELF_TEMPLATE = null // Lifecycle_Introduce_Yourself_i18n. Also: group_name, introduce_url
 const sendIfTemplateExists = templateId => opts =>
   templateId ? sendEmailWithOptions(templateId, opts) : Promise.resolve(false)
 

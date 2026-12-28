@@ -1428,16 +1428,6 @@ msgstr ""
 msgid "Welcome to Hylo – Together, Let's Create a Thriving World"
 msgstr ""
 
-# Task Notification template strings
-msgid "View the task"
-msgstr ""
-
-msgid "You get these emails about tasks you are assigned to or created."
-msgstr ""
-
-msgid "Change your email settings"
-msgstr ""
-
 # First-week email template strings (Lifecycle Find A Group, Lifecycle Introduce Yourself)
 msgid "You haven't joined a group on Hylo yet. Groups are where people meet, plan and help each other."
 msgstr ""
@@ -1459,4 +1449,14 @@ msgid "You're getting this email because you recently signed up for Hylo."
 msgstr ""
 
 msgid "Unsubscribe or change your email settings"
+msgstr ""
+
+# Task Notification template strings
+msgid "View the task"
+msgstr ""
+
+msgid "You get these emails about tasks you are assigned to or created."
+msgstr ""
+
+msgid "Change your email settings"
 msgstr ""

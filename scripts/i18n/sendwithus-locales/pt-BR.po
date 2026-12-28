@@ -1370,16 +1370,6 @@ msgstr ". \n\nGerenciar sua solicitação [ %(settings_url)s ] "
 msgid "New chats in %(group_name)s #%(chat_topic)s"
 msgstr "Novos chats em %(group_name)s #%(chat_topic)s"
 
-# Task Notification template strings
-msgid "View the task"
-msgstr "Ver a tarefa"
-
-msgid "You get these emails about tasks you are assigned to or created."
-msgstr "Você recebe estes e-mails sobre tarefas atribuídas a você ou criadas por você."
-
-msgid "Change your email settings"
-msgstr "Alterar suas configurações de e-mail"
-
 # First-week email template strings (Lifecycle Find A Group, Lifecycle Introduce Yourself)
 msgid "You haven't joined a group on Hylo yet. Groups are where people meet, plan and help each other."
 msgstr "Você ainda não entrou em nenhum grupo no Hylo. Nos grupos, as pessoas se encontram, planejam e se ajudam."
@@ -1402,3 +1392,13 @@ msgstr "Você está recebendo este e-mail porque se cadastrou no Hylo recentemen
 
 msgid "Unsubscribe or change your email settings"
 msgstr "Cancelar a inscrição ou alterar suas configurações de e-mail"
+
+# Task Notification template strings
+msgid "View the task"
+msgstr "Ver a tarefa"
+
+msgid "You get these emails about tasks you are assigned to or created."
+msgstr "Você recebe estes e-mails sobre tarefas atribuídas a você ou criadas por você."
+
+msgid "Change your email settings"
+msgstr "Alterar suas configurações de e-mail"
