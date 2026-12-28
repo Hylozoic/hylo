@@ -34,8 +34,9 @@ async function openAbout (page, { parent, space }) {
   return pinButton
 }
 
+// The space's name labels the sortable wrapper (the keyboard stop), not the tile inside it
 function pinnedNavItem (page, name) {
-  return page.locator(`[data-testid^="global-nav-space-"][aria-label="${name}"]`)
+  return page.locator(`[aria-label="${name}"] [data-testid^="global-nav-space-"]`)
 }
 
 test('pin a space from its About page, see it in the global nav, then unpin it', async ({ page }, testInfo) => {
