@@ -14,6 +14,13 @@ export default function updateUserSettings (changes) {
             emailValidated
             hasRegistered
             isProfilePublic
+            locationObject {
+              id
+              center {
+                lat
+                lng
+              }
+            }
             name
             rsvpCalendarUrl
             settings {
