@@ -10,6 +10,7 @@ import {
   shouldSendData
 } from './util'
 import { senderNameViaHylo } from '../../email/senderNameViaHylo'
+import { UNSUBSCRIBE_KIND } from '../../email/unsubscribeKinds'
 import sentry from '../../sentry'
 
 const DIGEST_TEMPLATE_ID = 'tem_t7rmGfJKvqXrvmrVWJjjWkg4'
@@ -67,6 +68,13 @@ export const sendToUser = (user, type, data, opts = {}) => {
     senderName = `${data.group_name} ${startCase(type)} Digest`
   }
 
+  let unsubscribe // saved search emails have no switch of their own
+  if (data.unified) {
+    unsubscribe = { kind: UNSUBSCRIBE_KIND.COMBINED_DIGEST, frequency: type }
+  } else if (!data.search) {
+    unsubscribe = { kind: UNSUBSCRIBE_KIND.GROUP_DIGEST, groupId: data.group_id }
+  }
+
   return personalizeData(user, type, data, opts)
     .then(data => {
       if (!data) return false
@@ -77,6 +85,7 @@ export const sendToUser = (user, type, data, opts = {}) => {
           name: senderNameViaHylo(senderName, locale),
           reply_to: 'DoNotReply@hylo.com'
         },
+        unsubscribe,
         version: 'Spaces'
       }, locale)
     })

@@ -2,6 +2,7 @@
 import '../../../test/setup'
 import factories from '../../../test/setup/factories'
 import { mockify, unspyify } from '../../../test/setup/helpers'
+import { markUndeliverable } from '../../../lib/email/undeliverable'
 import { RATE_LIMITED_ERROR } from '../../../lib/rateLimit'
 import { updateMe } from './index'
 import { sendPasswordReset } from './user'
@@ -136,6 +137,14 @@ describe('email change', () => {
       expect(fresh.getSetting(PENDING_EMAIL_SETTING)).to.be.undefined
 
       expect(await verifyEmailChange(user.id, { code })).to.deep.equal({ error: 'invalid-code' })
+    })
+
+    it('clears the undeliverable mark of the old address, only once the new one is verified', async () => {
+      await markUndeliverable(oldEmail, 'bounce')
+      expect((await reload()).getSetting('email_undeliverable').reason).to.equal('bounce')
+
+      await verifyEmailChange(user.id, { code: lastVerification().code })
+      expect((await reload()).getSetting('email_undeliverable')).to.be.undefined
     })
 
     it('changes the email with the link token', async () => {

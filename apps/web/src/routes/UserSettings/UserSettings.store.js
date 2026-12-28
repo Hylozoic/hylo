@@ -118,6 +118,7 @@ export function verifyEmailChange ({ code, token }) {
           me {
             id
             email
+            emailUndeliverable
             emailValidated
             pendingEmail
           }

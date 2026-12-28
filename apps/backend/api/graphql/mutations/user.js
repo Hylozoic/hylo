@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql'
 import request from 'request'
 import validator from 'validator'
 import { Validators } from '@hylo/shared'
+import { clearUndeliverable } from '../../../lib/email/undeliverable'
 import { decodeHyloJWT } from '../../../lib/HyloJWT'
 import { RATE_LIMITED_ERROR, authenticateWithRateLimit, isRateLimited, recordAttempt } from '../../../lib/rateLimit'
 import sentry from '../../../lib/sentry'
@@ -94,6 +95,7 @@ export const verifyEmail = (fetchOne) => async (_, { email: providedEmail, code:
     const user = await findUserByEmail(email)
 
     await user.save({ email_validated: true })
+    await clearUndeliverable(user.id)
 
     await UserSession.regenerate(context.req, user.id)
     context.req.session.userId = user.id

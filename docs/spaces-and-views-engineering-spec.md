@@ -1403,7 +1403,7 @@ Per-view notification overrides is out of scope
 
 ### Chat digest email
 
-`GroupViewUser.sendDigests()` runs **hourly** from `cron.js`. It finds chat `group_views_users` rows with `new_post_count > 0` updated since a Redis-stored watermark (capped to a 24-hour catch-up), respects the recipient's `group_memberships.settings` (`sendEmail`, and `postNotifications` — `important` narrows to mentions and announcements, `none` skips), and sends via `Email.sendChatDigest` with links built by `Frontend.Route.post`.
+`GroupViewUser.sendDigests()` runs **hourly** from `cron.js`. It finds chat `group_views_users` rows with `new_post_count > 0` updated since a Redis-stored watermark (capped to a 24-hour catch-up), respects the recipient's `group_memberships.settings` (`sendEmail` and `digestFrequency`, where `never` stops it, both from the parent group's membership for a space; and `postNotifications` — `important` narrows to mentions and announcements, `none` skips), and sends via `Email.sendChatDigest` with links built by `Frontend.Route.post`.
 
 Comment and message digests remain on `Comment.sendDigests()`, every 10 minutes.
 

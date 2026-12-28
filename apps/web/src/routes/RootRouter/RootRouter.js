@@ -9,6 +9,7 @@ import Loading from 'components/Loading'
 import BootstrapShell from 'components/Skeleton/BootstrapShell'
 import NavigateWithParams from 'components/NavigateWithParams'
 import AuthLayoutRouter from 'routes/AuthLayoutRouter'
+import EmailUnsubscribe from 'routes/EmailUnsubscribe'
 import JoinGroup from 'routes/JoinGroup'
 import NonAuthLayoutRouter from 'routes/NonAuthLayoutRouter'
 import OAuthLayoutRouter from 'routes/OAuth/OAuthLayoutRouter'
@@ -78,7 +79,7 @@ function writeMobileReauthAttempts (n) {
  * that render login, signup, or other non-auth layouts so the flash matches those pages.
  */
 export function isNeutralRootSessionLoadingPath (pathname) {
-  if (pathname === '/' || pathname === '/login' || pathname === '/reset-password' || pathname === '/notifications') {
+  if (pathname === '/' || pathname === '/login' || pathname === '/reset-password' || pathname === '/notifications' || pathname === '/email/unsubscribe') {
     return true
   }
   if (pathname.startsWith('/signup')) return true
@@ -276,6 +277,7 @@ export default function RootRouter () {
       <Routes>
         {/* If authenticated we still need to do oauth stuff when requested */}
         <Route path='/oauth/*' element={<OAuthLayoutRouter />} />
+        <Route path='/email/unsubscribe' element={<EmailUnsubscribe />} />
         <Route path='*' element={<AuthLayoutRouter />} />
       </Routes>
     )
@@ -329,6 +331,7 @@ export default function RootRouter () {
           <Route path='/groups/:groupSlug/offerings/:offeringId' element={<OfferingDetails />} />
           <Route path='/groups/:groupSlug/*' element={<PublicGroupDetail />} />
 
+          <Route path='/email/unsubscribe' element={<EmailUnsubscribe />} />
           <Route path='*' element={<NonAuthLayoutRouter />} />
         </Routes>
       </>
