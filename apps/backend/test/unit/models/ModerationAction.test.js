@@ -103,7 +103,13 @@ describe('ModerationAction.sendToModerators', () => {
     space = await factories.group({ name: 'Garden Space', type: 'space', parent_id: group.id }).save()
     await moderator.joinGroup(group, { assignAdministrator: true })
     const { rows } = await bookshelf.knex.raw("INSERT INTO platform_agreements (text, type) VALUES ('Illegal content', 'anywhere') RETURNING id")
-    agreement = rows[0].id || rows[0]
+    agreement = rows[0].id
+  })
+
+  // clearDb can't delete reports that still have platform agreements, nor does it clear the agreements
+  after(async () => {
+    await bookshelf.knex('moderation_actions_platform_agreements').where({ platform_agreement_id: agreement }).del()
+    await bookshelf.knex('platform_agreements').where({ id: agreement }).del()
   })
 
   beforeEach(() => {
