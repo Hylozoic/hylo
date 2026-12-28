@@ -142,6 +142,10 @@ module.exports = {
       return this.group(group) + normalizeViewPath(homeRoute)
     },
 
+    groupExplorer: function () {
+      return url('/public/groups')
+    },
+
     groupRelationships: function (group) {
       return this.group(group) + '/groups'
     },
@@ -209,9 +213,9 @@ module.exports = {
         action: 'notification_settings' // To track that this token can only be used for changing notification settings
       })
       return appendQueryString(
-        url('/notifications'),
-        clickthroughParams
-      ) + '&expand=account&token=' + loginToken + '&name=' + encodeURIComponent(user.get('name')) + '&u=' + user.id
+        appendQueryString(url('/notifications'), clickthroughParams),
+        'expand=account&token=' + loginToken + '&name=' + encodeURIComponent(user.get('name')) + '&u=' + user.id
+      )
     },
 
     profile: function (user, group) {

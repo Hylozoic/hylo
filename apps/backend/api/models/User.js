@@ -10,6 +10,7 @@ import { normalizeLocaleToFull } from '../../lib/localeHelpers'
 import RedisClient from '../services/RedisClient'
 import HasSettings from './mixins/HasSettings'
 import { findThread } from './post/findOrCreateThread'
+import { recordSignupCompleted } from './user/firstWeekEmails'
 import { generateHyloJWT } from '../../lib/HyloJWT'
 import ical from 'ical-generator'
 import { withStandardConference } from './event/mixin'
@@ -546,6 +547,7 @@ module.exports = bookshelf.Model.extend(merge({
       // condition between two updates on the same user that depend upon
       // existing data, e.g. when updating settings
       await this.refresh({ transacting })
+      const finishesSignup = this.getSetting('signup_in_progress') === true && changes.settings?.signup_in_progress === false
 
       this.setSanely(omit(whitelist, 'password'))
 
@@ -562,6 +564,11 @@ module.exports = bookshelf.Model.extend(merge({
         ])
 
         await this.save(Object.assign({ updated_at: new Date() }, this.changed), { patch: true, transacting })
+
+        if (finishesSignup) {
+          await recordSignupCompleted(this.id, { transacting })
+          await this.refresh({ transacting })
+        }
 
         if (!isEmpty(changedForTrigger)) {
           Queue.classMethod('User', 'afterUpdate', { userId: this.id, changes: changedForTrigger })

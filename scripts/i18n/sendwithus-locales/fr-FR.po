@@ -1379,3 +1379,26 @@ msgstr "Vous recevez ces e-mails pour les tâches qui vous sont attribuées ou q
 
 msgid "Change your email settings"
 msgstr "Modifier vos paramètres d’e-mail"
+
+# First-week email template strings (Lifecycle Find A Group, Lifecycle Introduce Yourself)
+msgid "You haven't joined a group on Hylo yet. Groups are where people meet, plan and help each other."
+msgstr "Vous n’avez pas encore rejoint de groupe sur Hylo. Les groupes permettent de se rencontrer, de s’organiser et de s’entraider."
+
+msgid "Explore groups"
+msgstr "Explorer les groupes"
+
+msgid "Were you invited to a group? Open the invitation email and follow its link to join."
+msgstr "Avez-vous reçu une invitation à rejoindre un groupe ? Ouvrez l’e-mail d’invitation et suivez son lien pour le rejoindre."
+
+#, python-format
+msgid "Welcome to %(group_name_var)s! Say hello so the group can get to know you: what brought you here, and what you'd like to share or learn."
+msgstr "Bienvenue dans %(group_name_var)s ! Dites bonjour pour que le groupe apprenne à vous connaître : ce qui vous amène ici, et ce que vous aimeriez partager ou apprendre."
+
+msgid "Introduce yourself"
+msgstr "Présentez-vous"
+
+msgid "You're getting this email because you recently signed up for Hylo."
+msgstr "Vous recevez cet e-mail suite à votre inscription récente sur Hylo."
+
+msgid "Unsubscribe or change your email settings"
+msgstr "Vous désabonner ou modifier vos paramètres d’e-mail"
