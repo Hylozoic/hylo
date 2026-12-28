@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Two emails in a new person's first week: "Find a group to join on Hylo" on day 2 and "Introduce yourself" on day 3. Neither is sent until its SendWithUs template exists and its id is set.
 - Bulk email has a `List-Unsubscribe` header. Digests, posts, announcements, event invitations and comment and message digests can be stopped with one click.
 - Hylo learns from SendGrid which addresses bounce and skips non-essential email to them. A spam complaint switches off that kind of email.
+- `Group.setupChecklist` tells a group's Administrators what the founder has done to set the group up. Membership settings accept `setupChecklistDismissedAt` and `setupChecklistInvitedAt`.
 
 ### Changed
 - Chat emails stop when a group's digest is set to Never.

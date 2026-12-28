@@ -233,6 +233,7 @@ Group.fields = {
   }),
   members: many('Person'),
   memberCount: attr(),
+  setupChecklist: attr(),
   memberRole: attr(),
   myInviteAccess: attr(),
   myInviteAllowance: attr(),

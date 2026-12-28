@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A page to unsubscribe from one kind of email, opened from the link in the email. It works without logging in.
 - A banner when Hylo can't deliver email to your address.
 - Underline button in the editor toolbar. Ctrl/Cmd-U also works.
+- A "Get your group started" card in the menu of a new group. It helps the founder invite people, write a welcome post and add a first event, and goes away once someone else joins or posts.
 - On phones, a dot on the navigation button shows when you have new activity.
 - When you remove a member from a group, you can also block them from rejoining. Blocked people are listed on the Members page, where you can unblock them.
 - All My Groups marks where the posts from before your last visit begin, if you are in 3 or more groups.

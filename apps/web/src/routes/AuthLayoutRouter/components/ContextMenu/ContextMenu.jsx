@@ -26,6 +26,7 @@ import GroupMenuHeader from 'components/GroupMenuHeader'
 import GroupNotificationsPopover from 'components/GroupNotificationsPopover/GroupNotificationsPopover'
 import CurrentlyActiveMembers, { MENU_ACTIVE_MAX } from 'components/CurrentlyActiveMembers'
 import InviteMembersDialog from 'components/InviteMembersDialog/InviteMembersDialog'
+import SetupChecklist from 'components/SetupChecklist'
 import MenuLink from './MenuLink'
 import { AxlAvatar } from 'routes/GroupAssistant'
 import ContextMenuResizer from './ContextMenuResizer'
@@ -1135,6 +1136,9 @@ export default function ContextMenu (props) {
             <Route path='settings/*' element={<GroupSettingsMenu group={group} groupSlug={groupSlug} />} />
           </Routes>
 
+          {isGroupContext && !showingSpaceMenu && !isEditing && !isSettingsPath && (
+            <SetupChecklist group={group} className='mx-1.5 mt-1.5' />
+          )}
           {showingSpaceMenu
             ? (
               <>

@@ -126,6 +126,8 @@ export default gql`
         postNotifications
         sendEmail
         sendPushNotifications
+        setupChecklistDismissedAt
+        setupChecklistInvitedAt
         showJoinForm
       }
       group {
