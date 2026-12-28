@@ -1,4 +1,4 @@
-import { sortSubmissions } from './FundingRoundSubmissionsView'
+import { sortSubmissions } from './sortSubmissions'
 
 describe('sortSubmissions', () => {
   const posts = Object.freeze([
