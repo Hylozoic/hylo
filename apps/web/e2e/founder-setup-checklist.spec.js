@@ -26,6 +26,17 @@ async function foundGroup (page, name, layout = 'two-column') {
   return group
 }
 
+/** Waits until the element has stopped moving and growing, and returns its box. */
+async function settledBox (locator) {
+  let last
+  await expect.poll(async () => {
+    const previous = last
+    last = JSON.stringify(await locator.boundingBox())
+    return last === previous
+  }, { ...uiTimeout, intervals: [300] }).toBe(true)
+  return JSON.parse(last)
+}
+
 /** The card, with the side menu opened first where it is a drawer. */
 async function showCard (page) {
   const card = page.getByTestId('setup-checklist')
@@ -34,6 +45,9 @@ async function showCard (page) {
     await page.getByTestId('view-header-nav-toggle').click()
   }
   await expect.poll(async () => (await card.boundingBox()).x, uiTimeout).toBeGreaterThanOrEqual(0)
+  // Off the global navigation, whose labels come out over the menu while the mouse is on it
+  await page.mouse.move(page.viewportSize().width - 1, 150)
+  await settledBox(card)
   return card
 }
 
@@ -53,11 +67,10 @@ function controlsUnderCard (page) {
 /** Whether a click in the middle of each of the card's buttons would land on it. */
 async function expectCardClear (page) {
   expect(await controlsUnderCard(page)).toEqual([])
-  const covered = await page.getByTestId('setup-checklist').evaluate(card => [...card.querySelectorAll('button')].filter(button => {
+  await expect.poll(() => page.getByTestId('setup-checklist').evaluate(card => [...card.querySelectorAll('button')].filter(button => {
     const { x, y, width, height } = button.getBoundingClientRect()
     return !button.contains(document.elementFromPoint(x + width / 2, y + height / 2))
-  }).map(button => button.ariaLabel || button.textContent))
-  expect(covered).toEqual([])
+  }).map(button => button.ariaLabel || button.textContent))).toEqual([])
 }
 
 async function post (page, title) {
@@ -158,9 +171,10 @@ test('the founder tour invitation and the card do not overlap', async ({ page })
   const card = await showCard(page)
   const invitation = page.getByRole('dialog', { name: 'Your group is ready — want a quick tour?' })
   await expect(invitation).toBeVisible(uiTimeout)
-  // It grows into place and takes itself away again after 15 seconds
+  // It grows into place, and takes itself away again after 15 seconds
   await expect.poll(async () => (await invitation.boundingBox()).width).toBeGreaterThan(200)
-  const [a, b] = [await card.boundingBox(), await invitation.boundingBox()]
+  const b = await settledBox(invitation)
+  const a = await card.boundingBox()
   await shot(page, 'side-menu-with-tour')
   expect(a.y + a.height).toBeLessThanOrEqual(b.y)
 })
