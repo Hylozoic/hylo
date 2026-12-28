@@ -16,6 +16,7 @@ Object {
                 alreadySeenTour
                 toursSeen
                 hideRsvpCalendarPrompt
+                profileNudge
                 colorScheme
                 dmNotifications
                 commentNotifications

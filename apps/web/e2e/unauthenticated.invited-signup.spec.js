@@ -19,7 +19,7 @@ const HIDDEN = 0
 const PUBLIC = 2
 const CLOSED = 0
 const INVITER_NAME = 'Maya Fields'
-const INVITER_AVATAR = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#2a7f62"/><circle cx="5" cy="4" r="2" fill="#fff"/><circle cx="5" cy="10" r="4" fill="#fff"/></svg>').toString('base64')}`
+const INVITER_AVATAR = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path fill="#2a7f62" d="M0 0h9v9H0z"/><circle cx="4.5" cy="4.5" r="2" fill="#fff"/></svg>').toString('base64')}`
 
 function sql (query) {
   const url = new URL(process.env.E2E_DATABASE_URL || 'postgresql://postgres@127.0.0.1:5432/hylo_e2e_test')
