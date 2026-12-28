@@ -1,8 +1,14 @@
 import React from 'react'
 import { useViewHeader } from 'contexts/ViewHeaderContext'
 import orm from 'store/models'
-import { render, screen, AllTheProviders } from 'util/testing/reactTestingLibraryExtended'
+import { fireEvent, render, screen, AllTheProviders } from 'util/testing/reactTestingLibraryExtended'
 import Members from './Members'
+
+let mockSearch = ''
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useLocation: () => ({ pathname: '', search: mockSearch })
+}))
 
 let mockGroupSlug
 jest.mock('contexts/SpaceGroupContext', () => ({
@@ -97,5 +103,52 @@ describe('Members header Invite pill', () => {
     renderMembers({ myInviteAccess: null })
 
     expect(screen.queryByRole('button', { name: 'Invite Members' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Members sort menu', () => {
+  const oakland = { id: '7', center: { lat: 37.8, lng: -122.27 } }
+
+  function renderMembers ({ location, search = '' }) {
+    mockSearch = search
+    const ormSession = orm.mutableSession(orm.getEmptyState())
+    ormSession.Group.create({ id: '1', slug: 'goteam', name: 'Go Team', memberCount: 3 })
+    if (location) ormSession.Location.create(location)
+    ormSession.Me.create({
+      id: '1',
+      name: 'You',
+      location: 'Oakland',
+      locationObject: location?.id,
+      memberships: [ormSession.Membership.create({ id: '1', group: '1' })]
+    })
+    render(<Members />, null, AllTheProviders({ orm: ormSession.state, pending: {} }))
+  }
+
+  const sortButton = () => screen.getByText('Sort by').closest('span')
+
+  beforeEach(() => { mockGroupSlug = 'goteam' })
+  afterEach(() => {
+    mockGroupSlug = undefined
+    mockSearch = ''
+  })
+
+  it('offers Distance to a viewer with a location', () => {
+    renderMembers({ location: oakland, search: '?s=location' })
+
+    expect(sortButton()).toHaveTextContent('Sort by Distance')
+    fireEvent.click(sortButton())
+    expect(screen.getAllByText('Distance')).toHaveLength(2)
+  })
+
+  it.each([
+    ['only location text', undefined],
+    ['a location without coordinates', { id: '7', center: null }]
+  ])('hides Distance and falls back to Name for a viewer with %s', (_, location) => {
+    renderMembers({ location, search: '?s=location' })
+
+    expect(sortButton()).toHaveTextContent('Sort by Name')
+    fireEvent.click(sortButton())
+    expect(screen.getByText('Join Date')).toBeInTheDocument()
+    expect(screen.queryByText('Distance')).not.toBeInTheDocument()
   })
 })

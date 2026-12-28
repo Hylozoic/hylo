@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The email for refunds made with Hylo's own Refund button is now sent
 - Keep underlined text when posts, comments and pages are shown
 - Administrators now get the email about a cancelled subscription, once per cancellation, and its links go to pages that exist
+- Sorting a group's members by `location` uses the distance from the logged-in user instead of the alphabetical order of the location text. Without a location on their profile, members are sorted by name.
 
 ## [7.2.0] - 2026-12-22 - Tasks
 

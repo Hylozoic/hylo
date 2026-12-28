@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rejecting analytics or support cookies now also stops Mixpanel profiles and Intercom
 - Broken placeholders in the Spanish and Hindi translations, and some untranslated comment actions
 - Old "Manage Subscription" email links open My Transactions
+- The Distance sort in the Member Directory lists the nearest members first instead of sorting their location text alphabetically. It is offered only if you have a location on your profile.
 
 ## [7.2.0] - 2026-12-22 - Tasks
 
