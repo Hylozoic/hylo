@@ -13,6 +13,7 @@ const { computeDueSnapshots } = require('./lib/analytics/snapshots')
 const { computeDailyCounts } = require('./lib/analytics/dailyCounts')
 const { utcDay } = require('./lib/analytics/periods')
 const { sendTaskDueReminders } = require('./api/models/task/notifications')
+const { sendFirstWeekEmails } = require('./api/models/user/firstWeekEmails')
 
 const sendAndLogDigests = type =>
   digest2.sendAllDigests(type)
@@ -61,6 +62,15 @@ const daily = now => {
     sails.log.debug(`Sent ${count} API key expiry reminders`)
     return count
   }).catch(err => sails.log.error('API key expiry reminders failed; continuing daily tasks', err)))
+
+  sails.log.debug('Sending first-week emails')
+  tasks.push(sendFirstWeekEmails().then(sent => {
+    sails.log.debug(`Sent ${sent.findGroup} find a group and ${sent.introduce} introduce yourself emails`)
+    return sent
+  }).catch(err => {
+    sails.log.error('First-week emails failed; continuing daily tasks', err)
+    sentry.error(err)
+  }))
 
   sails.log.debug('Cleaning up expired OIDC payloads')
   tasks.push(OIDCAdapter.cleanupExpired().then(count => {

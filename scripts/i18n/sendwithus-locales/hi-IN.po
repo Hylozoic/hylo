@@ -1370,6 +1370,29 @@ msgstr ". \n\nउनके अनुरोध का प्रबंधन क�
 msgid "New chats in %(group_name)s #%(chat_topic)s"
 msgstr "%(group_name)s #%(chat_topic)s में नई चैट"
 
+# First-week email template strings (Lifecycle Find A Group, Lifecycle Introduce Yourself)
+msgid "You haven't joined a group on Hylo yet. Groups are where people meet, plan and help each other."
+msgstr "आप अभी तक Hylo पर किसी समूह में शामिल नहीं हुए हैं। समूहों में लोग मिलते हैं, योजना बनाते हैं और एक-दूसरे की मदद करते हैं।"
+
+msgid "Explore groups"
+msgstr "समूह खोजें"
+
+msgid "Were you invited to a group? Open the invitation email and follow its link to join."
+msgstr "क्या आपको किसी समूह में आमंत्रित किया गया था? आमंत्रण ईमेल खोलें और शामिल होने के लिए उसमें दिए गए लिंक पर जाएँ।"
+
+#, python-format
+msgid "Welcome to %(group_name_var)s! Say hello so the group can get to know you: what brought you here, and what you'd like to share or learn."
+msgstr "%(group_name_var)s में आपका स्वागत है! नमस्ते कहें ताकि समूह आपको जान सके: आप यहाँ क्यों आए, और आप क्या साझा करना या सीखना चाहेंगे।"
+
+msgid "Introduce yourself"
+msgstr "अपना परिचय दें"
+
+msgid "You're getting this email because you recently signed up for Hylo."
+msgstr "आपको यह ईमेल इसलिए मिला है क्योंकि आपने हाल ही में Hylo पर साइन अप किया है।"
+
+msgid "Unsubscribe or change your email settings"
+msgstr "सदस्यता रद्द करें या ईमेल सेटिंग बदलें"
+
 # Task Notification template strings
 msgid "View the task"
 msgstr "कार्य देखें"

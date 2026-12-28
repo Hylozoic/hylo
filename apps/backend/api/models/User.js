@@ -14,6 +14,7 @@ import { generateHyloJWT } from '../../lib/HyloJWT'
 import ical from 'ical-generator'
 import { withStandardConference } from './event/mixin'
 import Frontend from '../services/Frontend'
+import { recordSignupCompleted } from './user/firstWeekEmails'
 
 // Join table for groupRoles(). The view has no id column; Bookshelf joins it on
 // user_id and group_role_id, which this view does have.
@@ -546,6 +547,7 @@ module.exports = bookshelf.Model.extend(merge({
       // condition between two updates on the same user that depend upon
       // existing data, e.g. when updating settings
       await this.refresh({ transacting })
+      const finishesSignup = this.getSetting('signup_in_progress') === true && changes.settings?.signup_in_progress === false
 
       this.setSanely(omit(whitelist, 'password'))
 
@@ -562,6 +564,11 @@ module.exports = bookshelf.Model.extend(merge({
         ])
 
         await this.save(Object.assign({ updated_at: new Date() }, this.changed), { patch: true, transacting })
+
+        if (finishesSignup) {
+          await recordSignupCompleted(this.id, { transacting })
+          await this.refresh({ transacting })
+        }
 
         if (!isEmpty(changedForTrigger)) {
           Queue.classMethod('User', 'afterUpdate', { userId: this.id, changes: changedForTrigger })

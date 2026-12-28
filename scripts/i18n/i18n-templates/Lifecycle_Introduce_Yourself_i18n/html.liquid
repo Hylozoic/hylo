@@ -1,0 +1,24 @@
+{% snippet 'header_redesign' %}
+
+<style type='text/css'>
+  p {
+    font-size: 16px;
+    line-height: 1.6;
+  }
+</style>
+
+<p>
+  {% set user_name = first_name %}
+  {% trans %}Hi {{user_name}},{% endtrans %}
+</p>
+
+{% set group_name_var = group_name %}
+<p>{% trans %}Welcome to {{group_name_var}}! Say hello so the group can get to know you: what brought you here, and what you'd like to share or learn.{% endtrans %}</p>
+
+<a class='btn btn-blue' href="{{introduce_url}}">{% trans %}Introduce yourself{% endtrans %}</a>
+
+<p>{% trans %}The Hylo Team{% endtrans %}</p>
+
+<p style='text-align: center; margin-top: 20px; font-size: 12px;'>{% trans %}You're getting this email because you recently signed up for Hylo.{% endtrans %} <a href="{{email_settings_url}}" clicktracking="off">{% trans %}Unsubscribe or change your email settings{% endtrans %}</a></p>
+
+{% snippet 'footer_redesign' %}

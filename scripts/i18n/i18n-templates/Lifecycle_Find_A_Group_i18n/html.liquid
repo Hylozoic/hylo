@@ -1,0 +1,25 @@
+{% snippet 'header_redesign' %}
+
+<style type='text/css'>
+  p {
+    font-size: 16px;
+    line-height: 1.6;
+  }
+</style>
+
+<p>
+  {% set user_name = first_name %}
+  {% trans %}Hi {{user_name}},{% endtrans %}
+</p>
+
+<p>{% trans %}You haven't joined a group on Hylo yet. Groups are where people meet, plan and help each other.{% endtrans %}</p>
+
+<a class='btn btn-blue' href="{{explore_url}}">{% trans %}Explore groups{% endtrans %}</a>
+
+<p>{% trans %}Were you invited to a group? Open the invitation email and follow its link to join.{% endtrans %}</p>
+
+<p>{% trans %}The Hylo Team{% endtrans %}</p>
+
+<p style='text-align: center; margin-top: 20px; font-size: 12px;'>{% trans %}You're getting this email because you recently signed up for Hylo.{% endtrans %} <a href="{{email_settings_url}}" clicktracking="off">{% trans %}Unsubscribe or change your email settings{% endtrans %}</a></p>
+
+{% snippet 'footer_redesign' %}

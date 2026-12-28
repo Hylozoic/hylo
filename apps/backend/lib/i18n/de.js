@@ -127,6 +127,8 @@ exports.de = {
     }
     return `${reminderMessages[reminderType] || 'Frist naht'}`
   },
+  findGroupEmailSubject: () => 'Finde eine Gruppe auf Hylo',
+  introduceYourselfEmailSubject: (groupName) => `Stell dich in ${groupName} vor`,
   publicListingApprovedSubject: (name) => `Deine Gruppe ${name} wurde zu den Commons hinzugefügt`,
   publicListingDeniedSubject: (name) => `Neuigkeiten zu deiner Anfrage, ${name} zu den Commons hinzuzufügen`,
   publicListingApprovedBody: (name) => `Gute Nachrichten! ${name} wurde zu den Commons hinzugefügt. Deine Gruppe erscheint jetzt im öffentlichen Gruppen-Explorer und auf der öffentlichen Karte, und Mitglieder können Beiträge im öffentlichen Stream teilen.`,

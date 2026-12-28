@@ -127,6 +127,8 @@ exports.en = {
     }
     return `${reminderMessages[reminderType] || 'Deadline approaching'}`
   },
+  findGroupEmailSubject: () => 'Find a group to join on Hylo',
+  introduceYourselfEmailSubject: (groupName) => `Introduce yourself in ${groupName}`,
   publicListingApprovedSubject: (name) => `Your group ${name} has been added to the commons`,
   publicListingDeniedSubject: (name) => `Update on your request to add ${name} to the commons`,
   publicListingApprovedBody: (name) => `Good news! ${name} has been added to the commons. Your group now appears in the public Group Explorer and on the public map, and members can share posts to the public stream.`,

@@ -1370,6 +1370,29 @@ msgstr ". \n\nIhre Anfrage verwalten [ %(settings_url)s ] "
 msgid "New chats in %(group_name)s #%(chat_topic)s"
 msgstr "Neue Chats in %(group_name)s #%(chat_topic)s"
 
+# First-week email template strings (Lifecycle Find A Group, Lifecycle Introduce Yourself)
+msgid "You haven't joined a group on Hylo yet. Groups are where people meet, plan and help each other."
+msgstr "Du bist auf Hylo noch keiner Gruppe beigetreten. In Gruppen treffen sich Menschen, planen gemeinsam und helfen einander."
+
+msgid "Explore groups"
+msgstr "Gruppen entdecken"
+
+msgid "Were you invited to a group? Open the invitation email and follow its link to join."
+msgstr "Wurdest du in eine Gruppe eingeladen? Öffne die Einladungs-E-Mail und folge dem Link darin, um beizutreten."
+
+#, python-format
+msgid "Welcome to %(group_name_var)s! Say hello so the group can get to know you: what brought you here, and what you'd like to share or learn."
+msgstr "Willkommen bei %(group_name_var)s! Sag Hallo, damit die Gruppe dich kennenlernen kann: Was hat dich hierher geführt, und was möchtest du teilen oder lernen?"
+
+msgid "Introduce yourself"
+msgstr "Stell dich vor"
+
+msgid "You're getting this email because you recently signed up for Hylo."
+msgstr "Du bekommst diese E-Mail, weil du dich vor Kurzem bei Hylo registriert hast."
+
+msgid "Unsubscribe or change your email settings"
+msgstr "Abmelden oder E-Mail-Einstellungen ändern"
+
 # Task Notification template strings
 msgid "View the task"
 msgstr "Aufgabe ansehen"
