@@ -13,6 +13,7 @@ import { validateOfferingDurationForAccessGrants } from '../../../lib/offeringAc
 import StripeService from '../../services/StripeService'
 import { extractOfferingPresentationFields, getSlidingScaleFromOffering, parseJsonObject, plainTextOfferingDescription } from '../../../lib/stripeOfferingMetadata'
 import { grantCheckoutSessionAccess } from '../../../lib/grantCheckoutSessionAccess'
+import { afterCheckoutGrant } from '../../../lib/paidContent/afterCheckoutGrant'
 
 function assertValidOfferingDurationForAccessGrants (accessGrants, duration) {
   const error = validateOfferingDurationForAccessGrants(accessGrants, duration)
@@ -854,6 +855,9 @@ module.exports = {
       if (!grant.granted) {
         throw new GraphQLError(`Could not grant access: ${grant.reason || 'unknown'}`)
       }
+
+      // Not awaited, so the buyer never waits for it. It handles its own errors.
+      afterCheckoutGrant({ grant, session })
 
       return {
         success: true,

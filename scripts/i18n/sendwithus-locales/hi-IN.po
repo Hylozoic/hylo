@@ -1379,3 +1379,33 @@ msgstr "आपको ये ईमेल उन कार्यों के ब
 
 msgid "Change your email settings"
 msgstr "अपनी ईमेल सेटिंग्स बदलें"
+
+# New Subscriber (admin) template strings
+#, python-format
+msgid "Someone new has subscribed in %(group_name_var)s."
+msgstr "%(group_name_var)s में किसी नए व्यक्ति ने सदस्यता ली है।"
+
+msgid "Subscriber:"
+msgstr "सदस्यता लेने वाला व्यक्ति:"
+
+msgid "Subscribed:"
+msgstr "सदस्यता की तारीख:"
+
+msgid "daily"
+msgstr "दैनिक"
+
+msgid "monthly"
+msgstr "मासिक"
+
+msgid "quarterly"
+msgstr "त्रैमासिक"
+
+msgid "annual"
+msgstr "वार्षिक"
+
+msgid "Message subscriber"
+msgstr "सदस्य को संदेश भेजें"
+
+#, python-format
+msgid "New subscriber: %(offering_name)s in %(group_name)s"
+msgstr "नई सदस्यता: %(group_name)s में %(offering_name)s"

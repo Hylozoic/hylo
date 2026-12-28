@@ -1,0 +1,15 @@
+{
+  "admin_name": "Admin User",
+  "contact_user_url": "https://www.hylo.com/messages/new?participants=123",
+  "email_settings_url": "https://www.hylo.com/notifications?expand=account",
+  "group_avatar_url": "http://hylo-dev.s3.amazonaws.com/community/1933/avatar/1475424224039_TigerFace.png",
+  "group_name": "Garden Club",
+  "group_url": "https://www.hylo.com/groups/garden-club",
+  "offering_name": "Monthly Membership",
+  "subscribed_at": "October 1, 2026",
+  "subscription_amount": "$10.00",
+  "subscription_period": "monthly",
+  "user_name": "Jamie Rivers",
+  "user_profile_url": "https://www.hylo.com/members/123",
+  "view_content_access_url": "https://www.hylo.com/groups/garden-club/settings/paid-content/content-access"
+}

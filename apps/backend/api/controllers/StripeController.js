@@ -12,6 +12,9 @@ const StripeService = require('../services/StripeService')
 const Stripe = require('stripe')
 const { parseJsonObject: parseAccessGrants } = require('../../lib/stripeOfferingMetadata')
 const { grantCheckoutSessionAccess } = require('../../lib/grantCheckoutSessionAccess')
+const { adminNoticeLinks, subscriptionPeriodFor } = require('../../lib/paidContent/adminNotices')
+const { afterCheckoutGrant } = require('../../lib/paidContent/afterCheckoutGrant')
+const { STRIPE_LOG_TYPES, claimStripeLog } = require('../../lib/paidContent/stripeLogs')
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
   apiVersion: '2025-10-29.clover'
 })
@@ -26,11 +29,6 @@ const DISPUTE_RATE_CRITICAL_THRESHOLD = 0.01 // 1.0% — Stripe serious risk
 const DISPUTE_SPIKE_WINDOW_DAYS = 7
 const DISPUTE_SPIKE_COUNT = 20
 const ALERT_COOLDOWN_HOURS = 24
-const STRIPE_LOG_TYPES = {
-  REFUND: 'refund',
-  DISPUTE: 'dispute',
-  ALERT: 'alert'
-}
 
 function shouldBypassStripeWebhookSignatureCheck () {
   return process.env.STRIPE_WEBHOOK_BYPASS_SIGNATURE === 'true'
@@ -645,6 +643,10 @@ module.exports = {
           await handlers.handleCheckoutSessionCompleted(event)
           break
 
+        case 'checkout.session.expired':
+          await handlers.handleCheckoutSessionExpired(event)
+          break
+
         case 'product.updated':
           await handlers.handleProductUpdated(event)
           break
@@ -1104,9 +1106,39 @@ module.exports = {
         console.error('Error queueing purchase confirmation email:', emailError)
       }
 
-      // TODO STRIPE: Send notification to group admins
+      await afterCheckoutGrant({ grant, session })
     } catch (error) {
       console.error('Error handling checkout.session.completed:', error)
+      throw error
+    }
+  },
+
+  /**
+   * Handle checkout.session.expired webhook events
+   * Records an abandoned checkout. Must not store anything about the customer.
+   */
+  handleCheckoutSessionExpired: async function (event) {
+    try {
+      const session = event.data.object
+      const connectedResult = await findGroupForConnectedAccount(event.account)
+      if (!connectedResult) return
+
+      const { stripeAccountRow, group } = connectedResult
+      await insertStripeLog({
+        group_id: group.id,
+        stripe_account_id: stripeAccountRow.id,
+        log_type: STRIPE_LOG_TYPES.CHECKOUT_EXPIRED,
+        external_id: session.id,
+        amount: session.amount_total ?? null,
+        currency: session.currency || null,
+        status: session.status || null,
+        metadata: {
+          offering_id: session.metadata?.offeringId || null,
+          mode: session.mode || null
+        }
+      })
+    } catch (error) {
+      console.error('Error handling checkout.session.expired:', error)
       throw error
     }
   },
@@ -1591,7 +1623,14 @@ module.exports = {
             // Get all admins with RESP_ADMINISTRATION (ID = 1)
             const admins = await group.membersWithResponsibilities([Responsibility.constants.RESP_ADMINISTRATION]).fetch()
 
-            if (admins && admins.models && admins.models.length > 0) {
+            // Stripe can deliver an event more than once, so only the first delivery tells the Administrators
+            if (admins.length > 0 && await claimStripeLog({
+              group_id: group.id,
+              content_access_id: firstAccess.id,
+              log_type: STRIPE_LOG_TYPES.SUBSCRIPTION_CANCELLED,
+              external_id: subscription.id,
+              metadata: { offering_id: String(offering.id) }
+            })) {
               // Determine cancellation type
               const cancellationType = accessEndsAt > cancelledAt ? 'at_period_end' : 'immediate'
 
@@ -1600,25 +1639,10 @@ module.exports = {
               const currency = offering.get('currency') || 'usd'
               const subscriptionAmount = StripeService.formatPrice(priceInCents, currency)
 
-              const duration = offering.get('duration')
-              let subscriptionPeriod = null
-              if (duration === 'day') {
-                subscriptionPeriod = 'daily'
-              } else if (duration === 'month') {
-                subscriptionPeriod = 'monthly'
-              } else if (duration === 'season') {
-                subscriptionPeriod = 'quarterly'
-              } else if (duration === 'annual') {
-                subscriptionPeriod = 'annual'
-              } else if (duration) {
-                subscriptionPeriod = duration
-              }
+              const subscriptionPeriod = subscriptionPeriodFor(offering.get('duration'))
 
               // Send email to each admin individually
-              await Promise.all(admins.models.map(async (adminMembership) => {
-                const admin = adminMembership.relations.user || await User.find(adminMembership.get('user_id'))
-                if (!admin) return
-
+              await Promise.all(admins.models.map(async (admin) => {
                 const adminLocale = admin.getLocale()
 
                 const cancelledAtFormattedForAdmin = cancelledAt.toLocaleDateString(
@@ -1640,10 +1664,10 @@ module.exports = {
                 )
 
                 const adminEmailData = {
+                  ...adminNoticeLinks({ admin, group, subscriber: user, emailType: 'subscription_cancelled_admin_email' }),
                   admin_name: admin.get('name'),
                   user_name: user.get('name'),
                   user_email: user.get('email'),
-                  user_profile_url: Frontend.Route.profile(user),
                   offering_name: offering.get('name'),
                   group_name: group.get('name'),
                   group_url: Frontend.Route.group(group),
@@ -1653,8 +1677,6 @@ module.exports = {
                   subscription_amount: subscriptionAmount,
                   subscription_period: subscriptionPeriod,
                   revenue_lost: subscriptionAmount,
-                  view_content_access_url: `${process.env.FRONTEND_URL || 'https://hylo.com'}/groups/${group.get('slug') || group.id}/settings/paid-content/access`,
-                  contact_user_url: `${Frontend.Route.profile(user)}/message`,
                   group_avatar_url: group.get('avatar_url')
                 }
 
