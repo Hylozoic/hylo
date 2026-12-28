@@ -290,6 +290,14 @@ test.describe('cookie banner (#1798)', () => {
     await expect(analytics).toHaveAttribute('aria-checked', 'false')
     await expect(support).toHaveAttribute('aria-checked', 'false')
     await expect(page.getByTestId('cookie-consent-save')).toHaveText('Accept analytics')
+    await expect(page.getByText('The use of the session cookie is essential to Hylo knowing that you are logged in.', { exact: false })).toBeVisible()
+    // Neither button is favored: both render with the same colors and weight
+    const look = el => {
+      const s = getComputedStyle(el)
+      return [s.backgroundColor, s.color, s.borderColor, s.borderWidth, s.fontWeight].join('|')
+    }
+    expect(await page.getByTestId('cookie-consent-save').evaluate(look))
+      .toBe(await page.getByTestId('cookie-consent-reject').evaluate(look))
     await shot(page, testInfo, 'default')
 
     await page.getByTestId('cookie-consent-analytics-info').click()

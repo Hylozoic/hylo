@@ -97,9 +97,10 @@ test('touch: action menu Edit opens the post editor route, and saving returns to
   await editButton.click()
   await expect(page).toHaveURL(editUrl, uiTimeout)
   await expect(modal.getByText('Editing Chat')).toBeVisible(uiTimeout)
-  await expect(modal.getByText(/(Option|Alt)-Enter to save/)).toBeVisible()
   const saveButton = modal.getByTestId('post-editor-submit')
   await expect(saveButton).toBeVisible()
+  // The keyboard-shortcut hint beside the button is hidden on touch devices
+  await expect(modal.getByText(/(Option|Alt)-Enter to (save|post)/)).toHaveCount(0)
 
   const editor = modal.locator('.ProseMirror').filter({ hasText: original })
   await editor.click()
