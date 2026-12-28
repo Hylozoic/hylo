@@ -27,7 +27,7 @@ export default function ConversationEndedNotice () {
       data-testid='conversation-ended-notice'
     >
       <span>{t('No one in this conversation can receive your messages anymore.')}</span>
-      <Link to={newMessageUrl()} className='font-medium text-foreground underline'>
+      <Link to={newMessageUrl()} className='font-medium text-foreground !underline'>
         {t('Start a new message')}
       </Link>
     </div>

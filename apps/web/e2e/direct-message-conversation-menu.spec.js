@@ -128,6 +128,8 @@ test('leaving a conversation opens the next one, and the same person can be mess
   expect(dialog.message).toContain('Leave this conversation?')
 
   await expect(page.locator('#thread-header')).toContainText('Bo Jansen', uiTimeout)
+  // The composer takes the focus just after a conversation opens, which closes an open menu
+  await expect(page.locator('#center-column textarea')).toBeFocused(uiTimeout)
   await openMenu(page)
   acceptNextDialog(page)
   await page.getByRole('menuitem', { name: 'Leave conversation' }).click()
