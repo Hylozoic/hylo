@@ -136,6 +136,10 @@ test('shows a banner for an address that bounces, until it is dismissed', async 
 
   await page.reload()
   await waitPastRootSessionLoading(page)
-  await expect(page.locator('#center-column')).toBeVisible(uiTimeout)
+  // The banner's parent. The loading skeleton doesn't have it, though it does have #center-column
+  await expect(page.locator('#center-column-container')).toBeVisible(uiTimeout)
   await expect(banner).toHaveCount(0)
+
+  // The page can load the current user a second time, and that request may still be open when the test ends
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
