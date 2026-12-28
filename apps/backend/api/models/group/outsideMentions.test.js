@@ -306,7 +306,7 @@ describe('mentions of parent-group members who are not in the space', function (
       mockify(Email, 'sendPostMentionNotification', args => { sent.push(args); return true })
       mockify(Email, 'sendCommentDigest', args => { sent.push(args); return true })
       originalPush = User.prototype.sendPushNotification
-      User.prototype.sendPushNotification = async function (alert, path) { pushes.push({ alert, path }); return true }
+      User.prototype.sendPushNotification = async function (alert, path, { heading } = {}) { pushes.push({ alert, path, heading }); return true }
     })
 
     afterEach(function () {
@@ -328,7 +328,7 @@ describe('mentions of parent-group members who are not in the space', function (
         `${spacePath()}/all/post/${post.id}?commentId=${created.id}`
       ]
       expect(pushes.map(p => p.path)).to.deep.equal(paths)
-      expect(pushes[0].alert).to.contain('The Space')
+      expect(pushes.map(p => p.heading)).to.deep.equal(['The Space', 'The Space', 'The Space'])
 
       expect(sent.length).to.equal(1)
       expect(sent[0].email).to.equal(user.get('email'))
