@@ -1417,6 +1417,7 @@ Implemented in `apps/backend/lib/group/digest2/`. **Shipped.**
 - **Personalization:** `personalizeData.js` drops posts and chats from spaces the recipient isn't an active member of.
 - **Active Conversations:** `chat_rooms` (each group and space chat room, with counts and deep links) replaces the old `topics_with_chats`, which was built on `#topic` chat rooms.
 - **Chat read state:** unread chat is computed per source group/space from that room's `GroupViewUser.last_read_post_id`, not from a single parent-group marker.
+- **Send time:** the hourly cron job sends daily and weekly digests at 08:00 in each member's time zone (`users.settings.timezone`, saved by the web app), weekly on their local Wednesday. Members with no time zone get them at 12:00 Pacific. `localMorning.js` finds who is due and records each send in the membership settings `dailyDigestSentFor` / `weeklyDigestSentFor`, so nobody gets the same digest twice and each one starts where the last ended.
 
 ---
 
@@ -1589,7 +1590,7 @@ The old Phase 1–7 framing has been retired — the phases interleaved in pract
 - Hourly chat digest (`GroupViewUser.sendDigests`)
 - Chat activity notice posts (`upsertChatActivityNotice`)
 - Group digest space support: space posts roll into the parent digest, spaces get no digest of their own, inline `in {{space}}` labels, `chat_rooms` replacing `topics_with_chats` (§8)
-- Weekly digest cron fires on `weekday === 3`
+- Weekly digests go out on the member's local Wednesday
 - `num_open_join_requests` maintenance and socket broadcast
 - Group and moderation search include child spaces via `parent_id`
 - Explore / public `Search.forGroups` excludes spaces by default (`Group.excludeSpaces`); `Person.memberships` and related-group relations do the same (§3.8)

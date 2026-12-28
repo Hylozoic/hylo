@@ -31,6 +31,8 @@ export default function updateUserSettings (changes) {
               dmNotifications
               commentNotifications
               unifiedEmailDigest
+              locale
+              mapBaseLayer
               globalNavStyle
               groupNavStyle
               rsvpCalendarSub
@@ -41,6 +43,7 @@ export default function updateUserSettings (changes) {
               streamSortBy
               streamPostType
               theme
+              timezone
             }
           }
         }

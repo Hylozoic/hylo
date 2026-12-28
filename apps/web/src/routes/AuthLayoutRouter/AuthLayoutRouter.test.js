@@ -56,7 +56,8 @@ const testWrapper = (providedState, initialEntries = [], seed) => ({ children })
   return <AllTheProvidersComponent>{children}</AllTheProvidersComponent>
 }
 
-it('shows group if the group exists', async () => {
+it('shows group if the group exists, and saves the browser time zone', async () => {
+  const savedTimezones = []
   const group = {
     id: '1',
     slug: 'test-group',
@@ -90,6 +91,10 @@ it('shows group if the group exists', async () => {
     graphql.query('MeQuery', () => HttpResponse.json({ data: { me } })),
     graphql.query('FetchForGroup', () => HttpResponse.json({ data: { group } })),
     graphql.query('GroupDetailsQuery', () => HttpResponse.json({ data: { group } })),
+    // Returning nothing passes the request on to the default handlers
+    graphql.operation(({ variables }) => {
+      if (variables?.changes?.settings?.timezone) savedTimezones.push(variables.changes.settings.timezone)
+    }),
     ...defaultGraphqlHandlers()
   )
 
@@ -102,6 +107,9 @@ it('shows group if the group exists', async () => {
 
   await waitFor(() => {
     expect(screen.getByText('Test Group')).toBeInTheDocument()
+  })
+  await waitFor(() => {
+    expect(savedTimezones).toEqual([Intl.DateTimeFormat().resolvedOptions().timeZone])
   })
 })
 

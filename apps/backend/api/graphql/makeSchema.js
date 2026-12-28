@@ -1184,7 +1184,7 @@ export function makeMutations ({ fetchOne }) {
 
     updateLiveRoomSettings: (root, { groupId, settings }, context) => updateLiveRoomSettings({ userId: context.currentUserId, groupId, settings }),
 
-    updateMe: (root, { changes }, context) => updateMe(context.req.sessionID, context.currentUserId, changes, { ip: context.req?.ip }),
+    updateMe: (root, { changes }, context) => updateMe(context.req.sessionID, context.currentUserId, changes, { ip: context.req?.ip, isAdminLogin: context.req?.session?.isAdminLogin }),
 
     updateMembership: (root, args, context) => updateMembership(context.currentUserId, args),
 

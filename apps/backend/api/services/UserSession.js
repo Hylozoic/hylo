@@ -37,6 +37,9 @@ module.exports = {
 
     req.session.userId = user.id
     req.session.userEmail = user.get('email')
+    // Set when an admin logs in as this person (AdminController.loginAsUser)
+    if (providerKey === 'admin') req.session.isAdminLogin = true
+    else delete req.session.isAdminLogin
 
     sentry.setUser(user.pick('id', 'name', 'email'))
 
