@@ -12,6 +12,10 @@ describe('shouldInheritUserStreamFilters', () => {
     expect(shouldInheritUserStreamFilters({ view: 'discussions', streamViewConfig: { type: 'collection' } })).toBe(false)
   })
 
+  it('does not inherit leftover filters on Mentions', () => {
+    expect(shouldInheritUserStreamFilters({ view: 'mentions' })).toBe(false)
+  })
+
   it('inherits user stream filters on typed system views', () => {
     expect(shouldInheritUserStreamFilters({ view: 'discussions' })).toBe(true)
     expect(shouldInheritUserStreamFilters({ view: 'events' })).toBe(true)

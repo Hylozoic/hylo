@@ -86,9 +86,19 @@ export default function forPosts (opts) {
     }
 
     if (opts.mentionsOf) {
-      qb.join('activities', 'activities.post_id', '=', 'posts.id')
-      qb.whereRaw('activities.meta->>\'reasons\' like \'%mention%\'')
-      qb.whereIn('activities.reader_id', opts.mentionsOf)
+      // Mentioned in the post itself or in one of its comments. A post can have several of these
+      // activities (one per comment), so test for existence rather than joining, which would
+      // repeat the post and inflate the total.
+      qb.whereExists(function () {
+        this.select(bookshelf.knex.raw('1'))
+          .from('activities')
+          .leftJoin('comments as mention_comments', 'mention_comments.id', 'activities.comment_id')
+          .whereRaw('activities.post_id = posts.id')
+          .whereIn('activities.reader_id', opts.mentionsOf)
+          .whereRaw("activities.meta->'reasons' \\?| array['mention', 'commentMention']")
+          // A deleted comment no longer mentions anyone
+          .whereRaw('(activities.comment_id is null or mention_comments.active = true)')
+      })
     }
 
     // Filter by RSVP response for events
