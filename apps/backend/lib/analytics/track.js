@@ -23,6 +23,18 @@ export function track (event) {
   }
 }
 
+/** Records a finished sign-up, with where the person first came from when it is known. */
+export function trackSignupCompleted (user) {
+  const acquisitionSource = user.getSetting('acquisition_source')
+  track({
+    type: EVENT_TYPES.SIGNUP_COMPLETED,
+    userId: user.id,
+    object: { type: 'user', id: user.id },
+    properties: acquisitionSource ? { acquisitionSource } : null,
+    occurredAt: user.get('created_at') || new Date()
+  })
+}
+
 /** Group ids a post was published into. */
 export async function groupIdsForPost (postId) {
   const rows = await bookshelf.knex('groups_posts').where('post_id', postId).select('group_id')

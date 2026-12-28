@@ -8,6 +8,7 @@ import './css/global/index.scss'
 import './i18n.mjs'
 import { isSandboxMode } from 'sandbox/isSandbox'
 import { handleVitePreloadError } from 'client/chunkReload'
+import { captureAcquisitionSource } from 'util/acquisitionSource'
 
 // The boot loading screen's second milestone: the module graph has loaded
 window.HyloBootLoader?.milestone?.('modules')
@@ -17,6 +18,9 @@ window.HyloBootLoader?.milestone?.('modules')
 window.addEventListener('vite:preloadError', handleVitePreloadError)
 
 async function boot () {
+  // Before React mounts, because routes redirect and drop the query string
+  captureAcquisitionSource()
+
   // Install before React mounts so escape-hatch fetches never hit the real API.
   if (isSandboxMode()) {
     const { installSandboxFetchGuard } = await import('sandbox/guard')

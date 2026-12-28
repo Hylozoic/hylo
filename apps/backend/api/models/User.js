@@ -5,7 +5,7 @@ import { safeFetch } from '../../lib/safeFetch'
 import { v4 as uuidv4 } from 'uuid'
 import validator from 'validator'
 import { GraphQLError } from 'graphql'
-import { Validators } from '@hylo/shared'
+import { Validators, cleanAcquisitionSource } from '@hylo/shared'
 import { normalizeLocaleToFull } from '../../lib/localeHelpers'
 import RedisClient from '../services/RedisClient'
 import HasSettings from './mixins/HasSettings'
@@ -766,8 +766,10 @@ module.exports = bookshelf.Model.extend(merge({
     } while (cursor !== 0)
   },
 
+  // acquisitionSource (untrusted, optional) is where the person first came from. It is saved
+  // only here, when the account is created.
   create: function (attributes) {
-    const { account, group, assignAdministrator } = attributes
+    const { account, group, assignAdministrator, acquisitionSource } = attributes
 
     attributes = merge({
       avatar_url: User.gravatar(attributes.email),
@@ -779,7 +781,10 @@ module.exports = bookshelf.Model.extend(merge({
         comment_notifications: 'both'
       },
       active: true
-    }, omit(attributes, 'account', 'group', 'assignAdministrator', 'role'))
+    }, omit(attributes, 'account', 'group', 'assignAdministrator', 'role', 'acquisitionSource'))
+
+    const source = cleanAcquisitionSource(acquisitionSource)
+    if (source) attributes.settings = { ...attributes.settings, acquisition_source: source }
 
     if (account) {
       merge(

@@ -28,11 +28,19 @@ describe('sendEmailVerification', () => {
   it('sends the return path so the emailed link can carry it', () => {
     const action = sendEmailVerification('test@hylo.com', '/post/91?action=unfollow')
     expect(action.graphql.query).toMatch(/returnToUrl: \$returnToUrl/)
-    expect(action.graphql.variables).toEqual({ email: 'test@hylo.com', returnToUrl: '/post/91?action=unfollow' })
+    expect(action.graphql.variables).toEqual({ email: 'test@hylo.com', returnToUrl: '/post/91?action=unfollow', acquisitionSource: null })
   })
 
   it('sends no return path when there is none', () => {
-    expect(sendEmailVerification('test@hylo.com').graphql.variables).toEqual({ email: 'test@hylo.com', returnToUrl: null })
+    expect(sendEmailVerification('test@hylo.com').graphql.variables).toEqual({ email: 'test@hylo.com', returnToUrl: null, acquisitionSource: null })
+  })
+
+  it('sends where the person first came from', () => {
+    window.localStorage.setItem('hylo_acquisition_source', '{"utm_source":"newsletter"}')
+    const { graphql } = sendEmailVerification('test@hylo.com')
+    window.localStorage.removeItem('hylo_acquisition_source')
+    expect(graphql.query).toMatch(/acquisitionSource: \$acquisitionSource/)
+    expect(graphql.variables.acquisitionSource).toEqual({ utm_source: 'newsletter' })
   })
 })
 
