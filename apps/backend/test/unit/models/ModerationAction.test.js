@@ -262,7 +262,7 @@ describe('ModerationAction.alertStaff', () => {
     const report = await profileReport()
     failSend = true
     await expect(ModerationAction.alertStaff({ moderationActionId: report.id })).to.be.rejectedWith(/send failed/)
-    expect(await ModerationAction.where({ id: report.id }).fetch()).to.exist
+    expect(!!(await ModerationAction.where({ id: report.id }).fetch())).to.equal(true)
     failSend = false
     await ModerationAction.alertStaff({ moderationActionId: report.id })
     expect(messages).to.have.length(1)
