@@ -111,6 +111,19 @@ describe('errorReporterMiddleware', () => {
     expect(next).toHaveBeenCalledWith(action)
   })
 
+  it('does not report a role-gated space join rejection', () => {
+    const next = jest.fn(action => action)
+    const payload = Object.assign(new Error('You do not have the required role to join this space'), {
+      path: ['joinGroup']
+    })
+    const action = { error: true, type: 'GroupDetail/JOIN_GROUP', payload }
+
+    errorReporterMiddleware({})(next)(action)
+
+    expect(errorReporter.error).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledWith(action)
+  })
+
   it('still reports fetch errors that include an HTTP response', () => {
     const next = jest.fn(action => action)
     const payload = new TypeError('Failed to fetch')

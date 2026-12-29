@@ -198,6 +198,38 @@ describe('mutations/group', () => {
       expect(invitation.get('used_by_id')).to.equal(user.id)
     })
 
+    it('joins the parent even when the invited space requires a role the user lacks', async () => {
+      const inviter = await factories.user().save()
+      const user = await factories.user().save()
+      const parent = await factories.group().save({ accessibility: Group.Accessibility.RESTRICTED })
+      await inviter.joinGroup(parent, { assignAdministrator: true })
+      const gatedRole = await GroupRole.forge({
+        group_id: parent.id,
+        name: 'Gated',
+        emoji: '🔑',
+        type: GroupRole.TYPE_CUSTOM
+      }).save()
+      const space = await factories.group({
+        type: 'space',
+        parent_id: parent.id,
+        required_roles: [gatedRole.id]
+      }).save()
+
+      const invitation = await Invitation.create({
+        userId: inviter.id,
+        groupId: space.id,
+        email: user.get('email')
+      })
+
+      const membership = await joinGroup(parent.id, user.id, [], null, invitation.get('token'), false, {})
+      expect(membership.get('group_id')).to.equal(parent.id)
+      expect(await GroupMembership.forPair(user, parent).fetch()).to.exist
+      expect(await GroupMembership.forPair(user, space).fetch()).to.not.exist
+
+      await invitation.refresh()
+      expect(invitation.get('used_by_id')).to.be.null
+    })
+
     describe('with an email invitation', () => {
       let sponsor
 
