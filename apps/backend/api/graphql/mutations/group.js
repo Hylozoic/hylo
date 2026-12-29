@@ -155,7 +155,13 @@ export async function joinGroup (groupId, userId, questionAnswers, accessCode, i
   // A member invitation is only used here for the group just joined: using it
   // joins its own group, which may need approval.
   if (inviteIsForChildSpace && inviteCheck.groupId) {
-    await joinSpace(userId, inviteCheck.groupId, accessCode, invitationToken)
+    try {
+      await joinSpace(userId, inviteCheck.groupId, accessCode, invitationToken)
+    } catch (err) {
+      // Invite links do not bypass role gating. The parent join still succeeds;
+      // the space page tells the person they need the required role.
+      if (err?.message !== 'You do not have the required role to join this space') throw err
+    }
   } else if (invitationToken && hasValidInvitation) {
     const invitation = checkedInvitation || await Invitation.find(invitationToken)
     if (invitation && String(invitation.get('group_id')) === String(group.id)) {

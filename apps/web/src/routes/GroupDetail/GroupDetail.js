@@ -195,13 +195,18 @@ function GroupDetail ({ forCurrentGroup = false }) {
 
   const joinGroupHandler = useCallback(async (groupId, questionAnswers) => {
     // Pass acceptAgreements: true since user can only reach this point after accepting all barriers
-    await dispatch(joinGroup(
-      groupId,
-      questionAnswers.map(q => ({ questionId: q.questionId, answer: q.answer })),
-      accessCode,
-      invitationToken,
-      true // acceptAgreements - user accepted during join flow
-    ))
+    try {
+      await dispatch(joinGroup(
+        groupId,
+        questionAnswers.map(q => ({ questionId: q.questionId, answer: q.answer })),
+        accessCode,
+        invitationToken,
+        true // acceptAgreements - user accepted during join flow
+      ))
+    } catch (error) {
+      toast.error(error?.message || t('Something went wrong. Please try again.'))
+      return
+    }
     if (isWebView()) {
       sendMessageToWebView(WebViewMessageTypes.JOINED_GROUP, { groupSlug: group.slug })
     } else if (linkedSpaceSlug) {
@@ -212,7 +217,7 @@ function GroupDetail ({ forCurrentGroup = false }) {
     } else {
       navigate(groupUrl(group.slug))
     }
-  }, [dispatch, group, accessCode, invitationToken, linkedSpaceSlug, linkedSpaceId])
+  }, [dispatch, group, accessCode, invitationToken, linkedSpaceSlug, linkedSpaceId, t])
 
   const requestToJoinGroup = useCallback((groupId, questionAnswers) => {
     dispatch(createJoinRequest(

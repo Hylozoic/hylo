@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/react'
 import continueNativeTrace from 'client/continueNativeTrace'
 import isBrowserNetworkError, { browserNetworkErrorIgnorePatterns } from 'client/isBrowserNetworkError'
+import isRequiredRoleJoinSpaceError, { requiredRoleJoinSpaceIgnorePatterns } from 'client/isRequiredRoleJoinSpaceError'
 import { isSandboxMode } from 'sandbox/isSandbox'
 
 /*
@@ -38,7 +39,11 @@ if (enabled) {
     tracesSampleRate: 0,
     maxBreadcrumbs: SENTRY_DEBUG ? 200 : 50,
     // Drop fetch transport failures (offline, aborted, blocked). No HTTP status, nothing to fix.
-    ignoreErrors: browserNetworkErrorIgnorePatterns()
+    // Also drop role-gated space join rejections: the person lacks the required role.
+    ignoreErrors: [
+      ...browserNetworkErrorIgnorePatterns(),
+      ...requiredRoleJoinSpaceIgnorePatterns()
+    ]
   })
 
   window.__hyloSentryTest = () => {
@@ -76,7 +81,7 @@ const errorReporter = {
 
   /** Reports an error or message string to Sentry, with optional extra context */
   error (errorOrMessage, context) {
-    if (isBrowserNetworkError(errorOrMessage)) return
+    if (isBrowserNetworkError(errorOrMessage) || isRequiredRoleJoinSpaceError(errorOrMessage)) return
     if (!enabled) {
       console.error(errorOrMessage, context)
       return

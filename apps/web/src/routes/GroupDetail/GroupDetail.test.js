@@ -83,6 +83,28 @@ describe('GroupDetail with an email invitation', () => {
 
     await waitFor(() => expect(joinVariables).toMatchObject({ groupId: group.id, invitationToken: 'member-token' }))
   })
+
+  it('shows the join error when the group rejects the join', async () => {
+    const user = userEvent.setup()
+    mockGraphqlServer.use(
+      mockInvitation(),
+      graphql.operation(({ query }) => {
+        if (!query.includes('joinGroup(')) return
+        return HttpResponse.json({
+          data: { joinGroup: null },
+          errors: [{ message: 'You do not have the required role to join this space', path: ['joinGroup'] }]
+        })
+      })
+    )
+
+    render(<GroupDetail />, null, providers())
+
+    await user.click(await screen.findByRole('button', { name: 'Join {{group.name}}' }))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('You do not have the required role to join this space')
+    })
+  })
 })
 
 describe('GroupDetail after an invalid invitation redirect', () => {

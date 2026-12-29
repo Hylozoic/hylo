@@ -1,5 +1,6 @@
 import errorReporter, { addBreadcrumb, SENTRY_DEBUG } from 'client/errorReporter'
 import isBrowserNetworkError from 'client/isBrowserNetworkError'
+import isRequiredRoleJoinSpaceError from 'client/isRequiredRoleJoinSpaceError'
 import { isRemoteDownloadFailure } from 'util/uploadErrorMessage'
 
 /*
@@ -13,8 +14,9 @@ export default function errorReporterMiddleware (store) {
     if (SENTRY_DEBUG) {
       addBreadcrumb({ category: 'redux', message: type, level: error ? 'error' : 'info' })
     }
-    // A remote site refusing an upload-by-URL is shown to the user, not a bug to report
-    if (error && !isBrowserNetworkError(payload) && !isRemoteDownloadFailure(payload)) {
+    // A remote site refusing an upload-by-URL is shown to the user, not a bug to report.
+    // A role-gated space join rejection is an access rule, not a bug to report.
+    if (error && !isBrowserNetworkError(payload) && !isRemoteDownloadFailure(payload) && !isRequiredRoleJoinSpaceError(payload)) {
       errorReporter.error(describeActionError(type, payload), {
         action: JSON.parse(safeStringify(action))
       })
