@@ -1,4 +1,4 @@
-/* global GroupToGroupJoinQuestion, Location, Slack, FundingRound */
+/* global GroupToGroupJoinQuestion, Location, Slack, FundingRound, HyloProSubscription */
 /* eslint-disable camelcase */
 import { GraphQLError } from 'graphql'
 import { clone, defaults, difference, escape, flatten, intersection, isEmpty, mapValues, merge, sortBy, pick, omit, omitBy, isUndefined, trim, xor } from 'lodash'
@@ -227,6 +227,21 @@ module.exports = bookshelf.Model.extend(merge({
       formatted.required_roles = JSON.stringify(formatted.required_roles)
     }
     return formatted
+  },
+
+  /**
+   * Whether this group currently has Hylo Pro (a paid subscription or a manual grant): its Pro
+   * state is 'active', 'cancelled' or 'grace' (see proState)
+   */
+  hasPro () {
+    return HyloProSubscription.groupHasPro(this.id)
+  },
+
+  /**
+   * This group's Hylo Pro state: 'active', 'cancelled', 'grace', 'refunded', 'lapsed' or 'none' (see HyloProSubscription.PRO_STATES)
+   */
+  proState () {
+    return HyloProSubscription.groupProState(this.id)
   },
 
   /**
