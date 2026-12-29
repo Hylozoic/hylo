@@ -13,7 +13,7 @@ test.use({ storageState: 'e2e/.auth/session.json' })
 test.describe.configure({ timeout: 240000 })
 
 const uiTimeout = { timeout: 60000 }
-const DISMISS_STORAGE_KEY = 'hylo:appInstallPrompt:dismissedAt'
+const HIDDEN_UNTIL_STORAGE_KEY = 'hylo:appInstallPrompt:hiddenUntil'
 const screenshotDir = process.env.E2E_SCREENSHOT_DIR || path.resolve(import.meta.dirname, 'screenshots')
 
 const card = page => page.getByTestId('app-install-prompt')
@@ -23,13 +23,13 @@ async function shot (page, name) {
   await page.screenshot({ path: path.resolve(screenshotDir, `issue-1882-${name}.png`) })
 }
 
-/** The saved session has the prompt dismissed: bring it back, once, for this page */
+/** The saved session has the prompt closed: bring it back, once, for this page */
 async function bringPromptBack (page) {
   await page.addInitScript(key => {
     if (window.sessionStorage.getItem('e2e-prompt-reset')) return
     window.sessionStorage.setItem('e2e-prompt-reset', '1')
     window.localStorage.removeItem(key)
-  }, DISMISS_STORAGE_KEY)
+  }, HIDDEN_UNTIL_STORAGE_KEY)
 }
 
 /** Counts this test server as a host the app handles, so "Open in app" shows as on www.hylo.com */
@@ -92,7 +92,7 @@ test.describe('on an Android phone', () => {
     await bringPromptBack(page)
   })
 
-  test('offers this page in the app, and closes for good', async ({ page }) => {
+  test('offers this page in the app, and stays closed after a reload', async ({ page }) => {
     const group = await createGroup(page)
     await createPost(page, group)
     const url = `/groups/${group.slug}/all`
