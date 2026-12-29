@@ -1,5 +1,7 @@
 # SendWithUs i18n Workflow Guide
 
+> The backend can also render these templates itself and send them without SendWithUs. See [EMAIL_RENDERING.md](EMAIL_RENDERING.md). Until every template has moved, a change to a template or snippet here still has to be uploaded to SendWithUs.
+
 This guide documents the standard workflows for maintaining internationalized email templates in SendWithUs.
 
 ## Prerequisites

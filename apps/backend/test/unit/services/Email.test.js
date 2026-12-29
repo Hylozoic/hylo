@@ -1,3 +1,5 @@
+import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { mockify, unspyify } from '../../setup/helpers'
 
@@ -224,6 +226,158 @@ describe('Email', function () {
       } finally {
         unspyify(EmailEvents, 'findSuppression')
       }
+    })
+  })
+
+  // #1789: templates named in NATIVE_EMAIL_TEMPLATES are rendered here and sent through SendGrid
+  describe('rendered in the repo', () => {
+    const ENV_KEYS = [
+      'DISABLE_EMAIL_SENDING', 'EMAIL_FILE_DIR', 'EMAIL_PROVIDER', 'EMAIL_TRANSPORT',
+      'NATIVE_EMAIL_TEMPLATES', 'NODE_ENV', 'SENDGRID_API_KEY', 'SENDWITHUS_KEY'
+    ]
+    let previousEnv, dir, RealEmail
+
+    const interceptSendwithus = () =>
+      nock('https://api.sendwithus.com').post(/.*/).reply(200, { success: true })
+
+    const writtenEmail = () => {
+      const file = fs.readdirSync(dir).find(f => f.endsWith('.json'))
+      return file && JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))
+    }
+
+    beforeEach(() => {
+      previousEnv = {}
+      ENV_KEYS.forEach(key => { previousEnv[key] = process.env[key] })
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hylo-email-test-'))
+      RealEmail = loadEmailWithRealClient('test_dummy')
+      mockify(RealEmail.__sentry, 'error', () => {})
+      // the send guard refuses NODE_ENV=test
+      process.env.NODE_ENV = 'development'
+      delete process.env.DISABLE_EMAIL_SENDING
+      delete process.env.EMAIL_PROVIDER
+      process.env.EMAIL_FILE_DIR = dir
+      process.env.EMAIL_TRANSPORT = 'file'
+      process.env.NATIVE_EMAIL_TEMPLATES = 'Password_Reset,Dumb_Template'
+      nock.disableNetConnect()
+    })
+
+    afterEach(() => {
+      ENV_KEYS.forEach(key => {
+        if (previousEnv[key] === undefined) delete process.env[key]
+        else process.env[key] = previousEnv[key]
+      })
+      unspyify(RealEmail.__sentry, 'error')
+      fs.rmSync(dir, { force: true, recursive: true })
+      nock.cleanAll()
+      nock.enableNetConnect()
+    })
+
+    it('sends a listed template without SendWithUs', async () => {
+      const scope = interceptSendwithus()
+
+      const result = await RealEmail.sendPasswordReset({
+        email: 'someone@example.com',
+        locale: 'es',
+        templateData: { login_url: 'https://hylo.com/reset' }
+      })
+
+      expect(result).to.equal(true)
+      expect(scope.isDone()).to.equal(false)
+      const email = writtenEmail()
+      expect(email.to).to.equal('someone@example.com')
+      expect(email.subject).to.equal('Restablece tu contraseña de Hylo')
+      expect(email.from).to.deep.equal({ address: process.env.EMAIL_SENDER, name: 'The Team at Hylo' })
+      // an account email: no `Precedence: bulk`
+      expect(email.headers).to.deep.equal({ 'X-Auto-Response-Suppress': 'All' })
+    })
+
+    it('keeps sending other templates through SendWithUs', async () => {
+      const scope = interceptSendwithus()
+
+      const result = await RealEmail.sendPostNotification({ email: 'someone@example.com', data: {} })
+
+      expect(result).to.deep.equal({ success: true })
+      expect(scope.isDone()).to.equal(true)
+      expect(writtenEmail()).to.equal(undefined)
+    })
+
+    it('passes the sender, reply address and bulk header through', async () => {
+      const result = await RealEmail.sendRawEmail({
+        email: 'someone@example.com',
+        data: { body: '<p>Hello</p>', subject: 'A notice' },
+        extraOptions: { sender: { address: 'dev+bot@hylo.com', name: 'Hylo Platform Alerts', reply_to: 'reply@hylo.com' } }
+      })
+
+      expect(result).to.equal(true)
+      const email = writtenEmail()
+      expect(email.subject).to.equal('A notice')
+      expect(email.from).to.deep.equal({ address: 'dev+bot@hylo.com', name: 'Hylo Platform Alerts' })
+      expect(email.replyTo).to.equal('reply@hylo.com')
+      expect(email.headers.Precedence).to.equal('bulk')
+    })
+
+    it('falls back to SendWithUs when the email cannot be rendered', async () => {
+      const scope = interceptSendwithus()
+
+      // the raw email template needs a subject
+      const result = await RealEmail.sendRawEmail({ email: 'someone@example.com', data: { body: 'hi' } })
+
+      expect(result).to.deep.equal({ success: true })
+      expect(scope.isDone()).to.equal(true)
+      expect(writtenEmail()).to.equal(undefined)
+      const [, , extra] = RealEmail.__sentry.error.__spy.calls[0]
+      expect(extra).to.include({ provider: 'native', stage: 'render' })
+    })
+
+    it('sends through SendGrid, tagged with the template name', async () => {
+      process.env.EMAIL_TRANSPORT = 'sendgrid'
+      process.env.SENDGRID_API_KEY = 'SG.test'
+      let body
+      const sendgrid = nock('https://api.sendgrid.com')
+        .post('/v3/mail/send', b => { body = b; return true })
+        .reply(202, '', { 'x-message-id': 'abc123' })
+
+      const result = await RealEmail.sendPasswordReset({
+        email: 'someone@example.com',
+        templateData: { login_url: 'https://hylo.com/reset' }
+      })
+
+      expect(result).to.equal(true)
+      expect(sendgrid.isDone()).to.equal(true)
+      expect(body.personalizations[0].to).to.deep.equal([{ email: 'someone@example.com' }])
+      expect(body.subject).to.equal('Reset your Hylo password')
+      expect(body.categories).to.deep.equal(['Password_Reset'])
+      expect(body.custom_args).to.deep.equal({ hylo_template: 'Password_Reset' })
+      expect(body.headers).to.deep.equal({ 'X-Auto-Response-Suppress': 'All' })
+      expect(body.content.map(c => c.type)).to.deep.equal(['text/plain', 'text/html'])
+    })
+
+    it('resolves false when SendGrid refuses, without falling back or naming the recipient', async () => {
+      process.env.EMAIL_TRANSPORT = 'sendgrid'
+      process.env.SENDGRID_API_KEY = 'SG.test'
+      const sendgrid = nock('https://api.sendgrid.com').post('/v3/mail/send').reply(500, { errors: [{ message: 'nope' }] })
+      const sendwithus = interceptSendwithus()
+
+      const result = await RealEmail.sendPasswordReset({
+        email: 'failing-recipient@example.com',
+        templateData: { login_url: 'https://hylo.com/reset' }
+      })
+
+      expect(result).to.equal(false)
+      expect(sendgrid.isDone()).to.equal(true)
+      expect(sendwithus.isDone()).to.equal(false)
+      const [error, , extra] = RealEmail.__sentry.error.__spy.calls[0]
+      expect(extra).to.include({ provider: 'native', stage: 'transport' })
+      expect(JSON.stringify([error.message, extra])).to.not.contain('failing-recipient')
+    })
+
+    it('still sends nothing under NODE_ENV=test', async () => {
+      process.env.NODE_ENV = 'test'
+
+      const result = await RealEmail.sendPasswordReset({ email: 'someone@example.com', templateData: {} })
+
+      expect(result).to.equal(false)
+      expect(writtenEmail()).to.equal(undefined)
     })
   })
 

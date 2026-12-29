@@ -1,0 +1,3 @@
+{% macro actor_pill(name, avatar, url) -%}
+  <a class='actor-pill' href='{{url}}'>{% if avatar %}<img src='{{avatar}}' />{% endif %}{{name}}</a>
+{%- endmacro %}

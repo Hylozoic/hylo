@@ -1,0 +1,14 @@
+{% macro avatar_box(class, avatar_url) -%}
+  <table class='{{class}}'>
+    <tbody>
+      <tr>
+        <td class='avatar-cell'>
+          <img class='avatar' src='{{avatar_url}}' />
+        </td>
+        <td class='content-cell'>
+          {{ caller() }}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+{%- endmacro %}
