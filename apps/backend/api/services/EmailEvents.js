@@ -31,7 +31,8 @@ const toRow = event => {
   const { email, event: type, sg_event_id: eventId, timestamp } = event
   const seconds = Number(timestamp)
   if (!isNonEmptyString(email) || !isNonEmptyString(type) || !isNonEmptyString(eventId)) return null
-  if (!timestamp || !Number.isFinite(seconds) || seconds <= 0) return null
+  // Unix seconds. Anything past the year 5000 is not a time Postgres or we can use.
+  if (!timestamp || !Number.isFinite(seconds) || seconds <= 0 || seconds >= 1e11) return null
   const occurredAt = new Date(seconds * 1000)
   if (isNaN(occurredAt.getTime())) return null
   if (email.length > 255 || type.length > 32 || eventId.length > 255) return null

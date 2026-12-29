@@ -136,11 +136,12 @@ describe('EmailEvents', () => {
         event({ sg_event_id: undefined }),
         event({ event: 42 }),
         event({ timestamp: 'yesterday' }),
+        event({ timestamp: 1767000000 * 1e9 }),
         event({ sg_event_id: 'evt-\0' }),
         event({ event: 'dropped', reason: 'Bounced\0 Address', type: 'bounce' })
       ])
 
-      expect(result).to.deep.equal({ received: 8, skipped: 7, stored: 1, suppressed: 0 })
+      expect(result).to.deep.equal({ received: 9, skipped: 8, stored: 1, suppressed: 0 })
       const rows = await stored()
       expect(rows.length).to.equal(1)
       expect(rows[0].reason).to.equal('Bounced Address')
