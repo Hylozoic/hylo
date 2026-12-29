@@ -5,6 +5,7 @@ import { useLocation } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { useCookieConsent } from 'contexts/CookieConsentContext'
 import { isSandboxMode } from 'sandbox/isSandbox'
+import getMe from 'store/selectors/getMe'
 import getMyMemberships from 'store/selectors/getMyMemberships'
 import { getSignupComplete } from 'store/selectors/getSignupState'
 import { GOOGLE_PLAY_APP_URL, androidIntentUrl, isAndroidBrowser } from 'util/appLinks'
@@ -13,7 +14,12 @@ import { isInviteReturnPath } from 'util/returnToPath'
 import isWebView from 'util/webView'
 
 // The e2e auth setups save sessions with this key set (dismissAppInstallPrompt in e2e/helpers/sessionAuth.js)
-export const DISMISS_STORAGE_KEY = 'hylo:appInstallPrompt:dismissedAt'
+export const HIDDEN_UNTIL_STORAGE_KEY = 'hylo:appInstallPrompt:hiddenUntil'
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const NEW_ACCOUNT_DAYS = 30
+const FIRST_BREAK_DAYS = 7
+const BREAK_DAYS = 90
 
 const EXCLUDED_PATHS = [
   // Signup, join, welcome and invitation pages: don't pull people away before they finish
@@ -27,24 +33,29 @@ export function isExcludedPage ({ pathname, search }) {
   return EXCLUDED_PATHS.some(path => path.test(pathname)) || isInviteReturnPath(search)
 }
 
-function readDismissed () {
+function readHidden () {
   try {
-    return !!window.localStorage.getItem(DISMISS_STORAGE_KEY)
+    return Date.parse(window.localStorage.getItem(HIDDEN_UNTIL_STORAGE_KEY)) > Date.now()
   } catch {
     return false
   }
 }
 
-function saveDismissed () {
+/** A new account sees the prompt again after a week, the first time. After that, and for everyone else, it's 90 days. */
+function saveHidden (accountCreatedAt) {
   try {
-    window.localStorage.setItem(DISMISS_STORAGE_KEY, new Date().toISOString())
+    const now = Date.now()
+    const isNewAccount = now - Date.parse(accountCreatedAt) < NEW_ACCOUNT_DAYS * DAY_MS
+    const closedBefore = !!window.localStorage.getItem(HIDDEN_UNTIL_STORAGE_KEY)
+    const days = isNewAccount && !closedBefore ? FIRST_BREAK_DAYS : BREAK_DAYS
+    window.localStorage.setItem(HIDDEN_UNTIL_STORAGE_KEY, new Date(now + days * DAY_MS).toISOString())
   } catch {
     // Storage refused: the prompt only stays closed for this visit
   }
 }
 
 /**
- * Offers the Hylo app to people using Hylo in an Android browser, until they answer once.
+ * Offers the Hylo app to people using Hylo in an Android browser. Any answer closes it for a while.
  * (iPhones get Safari's own banner, from a tag added in src/server/groupMetaTags.js.)
  *
  * The card takes its own row under the page instead of floating over it, so it never hides a
@@ -55,11 +66,12 @@ export default function AppInstallPrompt ({ pageUrl = window.location.href }) {
   const { t } = useTranslation()
   const location = useLocation()
   const signupComplete = useSelector(getSignupComplete)
+  const accountCreatedAt = useSelector(state => getMe(state)?.createdAt)
   const isMember = useSelector(state => getMyMemberships(state).length > 0)
   const { showPreferencesPanel } = useCookieConsent()
-  const [dismissed, setDismissed] = useState(readDismissed)
+  const [hidden, setHidden] = useState(readHidden)
 
-  const visible = !dismissed &&
+  const visible = !hidden &&
     isAndroidBrowser(navigator.userAgent) &&
     !isWebView() &&
     !isSandboxMode() &&
@@ -70,8 +82,8 @@ export default function AppInstallPrompt ({ pageUrl = window.location.href }) {
   if (!visible) return null
 
   const close = () => {
-    saveDismissed()
-    setDismissed(true)
+    saveHidden(accountCreatedAt)
+    setHidden(true)
   }
   const openUrl = androidIntentUrl(pageUrl)
   const linkClass = 'inline-flex items-center min-h-10 px-3 py-1 rounded-md border-2 text-sm font-bold text-foreground'

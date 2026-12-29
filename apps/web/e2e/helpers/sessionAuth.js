@@ -40,14 +40,14 @@ export async function ensureHyloCookieConsent (page) {
 }
 
 /**
- * Marks the Android app prompt (components/AppInstallPrompt) as dismissed. The phone projects
+ * Keeps the Android app prompt (components/AppInstallPrompt) closed. The phone projects
  * use an Android user agent, so without this the card takes up the bottom of every page.
  * Call on an app page, before saving storageState.
  * @param {import('@playwright/test').Page} page
  */
 export async function dismissAppInstallPrompt (page) {
   await page.evaluate(() => {
-    window.localStorage.setItem('hylo:appInstallPrompt:dismissedAt', '2026-01-01T00:00:00.000Z')
+    window.localStorage.setItem('hylo:appInstallPrompt:hiddenUntil', '2100-01-01T00:00:00.000Z')
   })
 }
 
