@@ -1,6 +1,7 @@
 import { curry, merge } from 'lodash'
 import { format } from 'util'
 import { normalizeLocaleToFull } from '../../lib/localeHelpers'
+import { sendNativeEmail, usesNativeEmail } from '../../lib/email/send'
 import { senderNameViaHylo } from '../../lib/email/senderNameViaHylo'
 import sentry from '../../lib/sentry'
 
@@ -25,6 +26,41 @@ const TASK_NOTIFICATION_TEMPLATE = 'tem_kbQqxKxXh6pJwCFTMjHfym46'
 const emailSendingDisabled = () =>
   process.env.NODE_ENV === 'test' || process.env.DISABLE_EMAIL_SENDING === '1'
 
+const reportSendFailure = (opts, err, extra = {}) => {
+  const error = err instanceof Error ? err : new Error(String(err))
+  console.error(`Error sending email ${opts.email_id}: ${error.message}`)
+  sentry.error(error, null, {
+    templateId: opts.email_id,
+    versionName: opts.version_name,
+    locale: opts.locale,
+    statusCode: error.statusCode || error.code,
+    ...extra
+  })
+}
+
+const sendWithSendWithUs = opts =>
+  new Promise((resolve, reject) =>
+    api.send(opts, (err, resp) => err ? reject(err) : resolve(resp)))
+    .then((resp) => {
+      return resp || true
+    })
+    .catch(err => {
+      reportSendFailure(opts, err)
+      return false
+    })
+
+// Renders and sends the email ourselves (see lib/email/send.js for which templates do).
+// If rendering fails the email still goes out through SendWithUs, so a template problem
+// found during the move does not cost anyone an email. A delivery failure does not fall
+// back: SendGrid may already have accepted the message.
+const sendNatively = opts =>
+  sendNativeEmail(opts)
+    .then(() => true)
+    .catch(err => {
+      reportSendFailure(opts, err, { provider: 'native', stage: err.stage })
+      return err.stage === 'render' ? sendWithSendWithUs(opts) : false
+    })
+
 // Resolves false on failure rather than rejecting: callers treat `false` as "not sent".
 // Failures are reported without the recipient address or email data.
 const sendEmail = opts => {
@@ -34,22 +70,7 @@ const sendEmail = opts => {
     }
     return Promise.resolve(false)
   }
-  return new Promise((resolve, reject) =>
-    api.send(opts, (err, resp) => err ? reject(err) : resolve(resp)))
-    .then((resp) => {
-      return resp || true
-    })
-    .catch(err => {
-      const error = err instanceof Error ? err : new Error(String(err))
-      console.error(`Error sending email ${opts.email_id}: ${error.message}`)
-      sentry.error(error, null, {
-        templateId: opts.email_id,
-        versionName: opts.version_name,
-        locale: opts.locale,
-        statusCode: error.statusCode
-      })
-      return false
-    })
+  return usesNativeEmail(opts.email_id) ? sendNatively(opts) : sendWithSendWithUs(opts)
 }
 
 // Every sender below goes through this: no mail to an address that hard bounced or reported us as spam

@@ -1,0 +1,34 @@
+<table style='margin-top: 40px; width: 100%;'><tbody>
+  <tr>
+    <td style='width: 30px;'>
+      <a href='https://hylo.com'><img src='https://d1ergv6ync1qqr.cloudfront.net/UIH4I5HdSPB6yFWddMH5_Hylo%20logo.png' alt='Hylo logo.png' /></a>
+    </td>
+    <td style='text-align: left; font-size: 14px;'>
+      <div>{% if group_name %}<strong>{{ group_name }}</strong> {% trans %}is hosted on{% endtrans %}{% else %}{% trans %}This email sent from{% endtrans %}{% endif %} <a href='https://hylo.com'>hylo.com</a></div>
+    </td>
+    <td style='text-align:right;'>
+      {% if email_settings_url %}
+      <a class='btn btn-gray' href='{{ email_settings_url }}'>
+        <img src='https://d1ergv6ync1qqr.cloudfront.net/RpgfowJSPa2bOSvGIyeg_settings.png' alt='settings.png' />
+        {% trans %}Email settings{% endtrans %}
+      </a>
+      {% endif %}
+    </td>
+  </tr>
+</tbody>
+</table>
+{% if swu.webview_url %}
+<div style='text-align: center; margin-top: 60px; margin-bottom: 20px;'>
+  <a class='small' href="{{ swu.webview_url }}">{% trans %}View this email in a browser{% endtrans %}</a>
+</div>
+{% endif %}
+</td>
+</tr>
+</tbody></table>
+</div>
+</td>
+<td></td>
+</tr>
+</tbody></table>
+{% if tracking_pixel_url %}<img src="{{ tracking_pixel_url }}" width="1" height="1"/>{% endif %}
+</body></html>
