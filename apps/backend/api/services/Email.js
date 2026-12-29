@@ -6,6 +6,7 @@ import sentry from '../../lib/sentry'
 
 const api = require('sendwithus')(process.env.SENDWITHUS_KEY)
 const { isDemoAddress } = require('../../lib/demo/addresses')
+const EmailEvents = require('./EmailEvents')
 
 // Sent to the current address when someone asks to change the account email. Data: name, masked_new_email, account_settings_url
 // Source: scripts/i18n/i18n-templates/Email_Change_Requested_i18n/ (translations in scripts/i18n/sendwithus-locales/*.po)
@@ -51,6 +52,29 @@ const sendEmail = opts => {
     })
 }
 
+// Every sender below goes through this: no mail to an address that hard bounced or reported us as spam
+// (users.email_suppressed_at, set from SendGrid's events in EmailEvents). Resolves false like other unsent mail.
+const sendIfNotSuppressed = async opts => {
+  // Nothing is sent when sending is disabled, so there is nothing to look up
+  if (emailSendingDisabled()) return sendEmail(opts)
+
+  let suppression = null
+  try {
+    suppression = await EmailEvents.findSuppression(opts.recipient && opts.recipient.address)
+  } catch (err) {
+    // A failed lookup must not stop mail going out
+    console.error(`Could not check email suppression for ${opts.email_id}: ${err.message}`)
+  }
+  if (suppression) {
+    console.log(`Not sending ${opts.email_id}: address of user ${suppression.userId} is suppressed (${suppression.reason})`)
+    return false
+  }
+  return sendEmail(opts)
+}
+
+// Promise is Bluebird here (config/bootstrap.js), as sendEmail's result always was. An async function's is not.
+const sendUnlessSuppressed = opts => Promise.resolve(sendIfNotSuppressed(opts))
+
 const sender = {
   address: process.env.EMAIL_SENDER,
   name: 'The Team at Hylo'
@@ -87,7 +111,7 @@ const simpleEmailSender = baseOptions => (address, templateId, data, extraOption
     emailOpts.version_name = emailOpts.version
     delete emailOpts.version
   }
-  return sendEmail(emailOpts)
+  return sendUnlessSuppressed(emailOpts)
 }
 
 const sendSimpleEmail = simpleEmailSender(bulkOptions)
@@ -109,7 +133,7 @@ const emailWithOptionsSender = baseOptions => curry((templateId, opts) => {
     emailOpts.version_name = opts.version
   }
 
-  return sendEmail(emailOpts)
+  return sendUnlessSuppressed(emailOpts)
 })
 
 const sendEmailWithOptions = emailWithOptionsSender(bulkOptions)

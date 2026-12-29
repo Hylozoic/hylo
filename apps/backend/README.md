@@ -26,6 +26,7 @@ Create a `.env` file by copying `.env.example` if you are not using `yarn setup`
 * `EMAIL_SENDER`: set to your email address
 * `MAPBOX_TOKEN`: get a token from [Mapbox](https://www.mapbox.com/) or email dev@hylo.com for one
 * `OIDC_KEYS`: set to a base64 string of a RSA key, you can generate one with `openssl genrsa 3072 | base64`
+* `SENDGRID_EVENT_WEBHOOK_PUBLIC_KEY`: verification key for SendGrid's delivery events, optional for dev installation. In SendGrid go to Settings → Mail Settings → Event Webhook, point a webhook at `https://<api host>/noo/hook/sendgrid-events`, turn on Signed Event Webhook and copy its verification key. Enable the Processed, Delivered, Deferred, Bounced, Dropped and Spam Reports events (and Opened, Clicked and Unsubscribed if you want them stored). Without the key the endpoint refuses every request. Events are stored in `email_events`; a hard bounce or spam report sets `users.email_suppressed_at`, and we stop emailing that address until the user changes it.
 * `SENTRY_DSN`: server DSN from the shared Sentry project (Settings → Client Keys). Leave unset locally to disable reporting. See [docs/sentry-setup.md](../../docs/sentry-setup.md).
 * `SENTRY_ENV`: optional environment tag (`production` / `staging` / `reviewApp`); defaults to `NODE_ENV`
 * `SENDWITHUS_KEY`: set up a test key in SendWithUs to send all email only to you (ask someone with admin rights to set this up)

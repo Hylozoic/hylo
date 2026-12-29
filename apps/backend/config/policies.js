@@ -57,6 +57,11 @@ module.exports.policies = {
     createBatchFromEmailForm: ['checkAndDecodeToken']
   },
 
+  EmailEventsController: {
+    // Authenticated by SendGrid's signature, checked in the controller
+    sendgridWebhook: true
+  },
+
   GroupController: {
     subscribe:   ['isSocket', 'sessionAuth', 'checkAndSetMembership'],
     unsubscribe: ['isSocket', 'sessionAuth', 'checkAndSetMembership'],

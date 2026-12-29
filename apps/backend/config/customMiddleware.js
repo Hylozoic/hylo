@@ -18,6 +18,9 @@ export default function (app) {
   // Capture raw body for Stripe webhook before JSON parsing
   app.use('/noo/stripe/webhook', bodyParser.raw({ type: 'application/json' }))
 
+  // SendGrid signs the raw body of its event webhook too. It batches events, so allow more than the 100kb default.
+  app.use('/noo/hook/sendgrid-events', bodyParser.raw({ type: 'application/json', limit: '5mb' }))
+
   app.use(bodyParser.urlencoded({ extended: true }))
   // Pasted group boundaries are GeoJSON. A handful of town polygons already exceeds the 100kb default.
   app.use(bodyParser.json({ limit: '5mb' }))

@@ -27,6 +27,7 @@ module.exports.routes = {
   'POST   /noo/hook/postForm':                            'PostController.createFromEmailForm',
   'GET    /noo/hook/batchCommentForm':                    'CommentController.createBatchFromEmailForm',
   'POST   /noo/hook/batchCommentForm':                    'CommentController.createBatchFromEmailForm',
+  'POST   /noo/hook/sendgrid-events':                     'EmailEventsController.sendgridWebhook',
 
   'POST   /noo/login':                                    'SessionController.create',
   'POST   /noo/login/native':                             'SessionController.nativeLogin',
