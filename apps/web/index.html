@@ -73,7 +73,7 @@
         font: 15px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         color: #090B0A;
       }
-      #hylo-boot-help button {
+      #hylo-boot-help button, #hylo-boot-help a {
         font: inherit;
         font-weight: 600;
         color: inherit;
@@ -290,12 +290,12 @@
       // the app's translations load, so it carries its own copy.
       var HELP_AFTER_MS = 20000
       var HELP_COPY = {
-        en: ['Having trouble?', 'Reload'],
-        es: ['¿Tienes problemas?', 'Recargar'],
-        fr: ['Un problème ?', 'Recharger'],
-        de: ['Probleme?', 'Neu laden'],
-        hi: ['कोई समस्या है?', 'फिर से लोड करें'],
-        pt: ['Está com problemas?', 'Recarregar']
+        en: ['Having trouble?', 'Reload', 'Need help?'],
+        es: ['¿Tienes problemas?', 'Recargar', '¿Necesitas ayuda?'],
+        fr: ['Un problème ?', 'Recharger', 'Besoin d\'aide ?'],
+        de: ['Probleme?', 'Neu laden', 'Brauchst du Hilfe?'],
+        hi: ['कोई समस्या है?', 'फिर से लोड करें', 'मदद चाहिए?'],
+        pt: ['Está com problemas?', 'Recarregar', 'Precisa de ajuda?']
       }
       function helpLanguage () {
         var stored = null
@@ -316,6 +316,12 @@
         reload.textContent = copy[1]
         reload.addEventListener('click', function () { window.location.reload() })
         help.appendChild(reload)
+        // Same path as BUILDING_HYLO_ABOUT_PATH in src/util/support.js
+        var needHelp = document.createElement('a')
+        needHelp.href = '/groups/building-hylo/about'
+        needHelp.textContent = copy[2]
+        help.appendChild(document.createTextNode(' '))
+        help.appendChild(needHelp)
         host.appendChild(help)
       }
       var helpTimer = window.setTimeout(showHelp, HELP_AFTER_MS)

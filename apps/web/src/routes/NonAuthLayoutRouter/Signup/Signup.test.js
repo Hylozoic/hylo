@@ -1,6 +1,6 @@
 import React from 'react'
 import { useLocation } from 'react-router-dom'
-import { render, screen } from 'util/testing/reactTestingLibraryExtended'
+import { fireEvent, render, screen } from 'util/testing/reactTestingLibraryExtended'
 import Signup from './Signup'
 
 afterEach(() => {
@@ -35,4 +35,13 @@ it('shows the invite error passed in the query string', () => {
   )
 
   expect(screen.getByText('Sorry, your invitation to this group is expired, has already been used, or is invalid. Please contact a group Host for another one.')).toBeInTheDocument()
+})
+
+it('has a plain "Need help?" link to the Building Hylo About page', () => {
+  render(<Signup location={{ search: '' }} />)
+
+  const link = screen.getByRole('link', { name: 'Need help?' })
+  expect(link).toHaveAttribute('href', '/groups/building-hylo/about')
+  // A router Link would cancel the click to navigate without a page load
+  expect(fireEvent.click(link)).toBe(true)
 })

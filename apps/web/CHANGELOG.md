@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In Android browsers, a card offers to open the page in the Hylo app or install it. On iPhones, Safari shows its own banner for the app.
 - Underline button in the editor toolbar. Ctrl/Cmd-U also works.
 - On phones, a dot on the navigation button shows when you have new activity.
+- "Join Building Hylo" in the ? menu and in the "Support Chat Disabled" dialog, and a "Need help?" link on the login, signup, error and stuck loading screens. All go to the Building Hylo group's About page.
 
 ### Changed
 - Profile taglines can be up to 120 characters, and skills and interests up to 60. Both limits are double what they were in the editor.
@@ -19,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - If a reaction can't be saved, a message says so and only that reaction is removed.
 - Analytics and support cookies are off until you turn them on. The cookie banner explains each one separately, and its two buttons now look the same. Choices you already saved are kept.
 - Unread badges refresh when you come back to a tab or the connection returns.
+- The ? menu has the same links in the top bar as in the side rail.
+- Global Navigation, Group Nav Stacking and Group Menu Style are now under "Advanced", closed at first, in Appearance settings and in the settings menu.
 - Better keyboard and screen reader support: the global navigation works from the keyboard, post titles are links, the page declares its language, and animations respect the Reduce motion setting.
 - Line breaks and paragraphs show in the Description and Purpose on group and space About pages
 
