@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you remove a member from a group, you can also block them from rejoining. Blocked people are listed on the Members page, where you can unblock them.
 - All My Groups marks where the posts from before your last visit begin, if you are in 3 or more groups.
 - "Join Building Hylo" in the ? menu and in the "Support Chat Disabled" dialog, and a "Need help?" link on the login, signup, error and stuck loading screens. All go to the Building Hylo group's About page.
+- Sign-up sends where you first came from: the linking site's host, the link's campaign tags, and whether you started from an invitation or the demo. Nothing is kept or sent if you reject analytics.
 
 ### Changed
 - Hylo opens on All My Groups if you are in 3 or more groups, and on the Group Explorer if you are in none. With 1 or 2 groups it still opens the group you viewed last.

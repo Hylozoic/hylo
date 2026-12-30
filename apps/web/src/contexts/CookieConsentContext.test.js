@@ -132,4 +132,13 @@ describe('CookieConsentProvider', () => {
     expect(await screen.findByText('banner-hidden')).toBeInTheDocument()
     expect(updateCookieFromDatabase).not.toHaveBeenCalled()
   })
+
+  it.each([[false, null], [true, '{"utm_source":"a"}']])('with analytics %s, the stored acquisition source is %s', (analytics, expected) => {
+    window.localStorage.setItem('hylo_acquisition_source', '{"utm_source":"a"}')
+    getCookieConsent.mockReturnValue({ id: 'x', analytics, support: true })
+    validateCookieConsent.mockReturnValue(true)
+    renderConsent(authState(AuthSessionStatus.Anonymous))
+    expect(window.localStorage.getItem('hylo_acquisition_source')).toBe(expected)
+    window.localStorage.removeItem('hylo_acquisition_source')
+  })
 })

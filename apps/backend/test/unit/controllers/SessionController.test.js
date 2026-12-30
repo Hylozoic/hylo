@@ -365,3 +365,88 @@ describe('SessionController.fromToken', () => {
     expect(res.ok).to.have.been.called()
   })
 })
+
+describe('SessionController Google sign-in: acquisition source', () => {
+  const source = { referrer: 'news.example.org', utm_source: 'newsletter', channel: 'invite' }
+  let originalAuthenticate, startOptions, profile
+
+  beforeEach(() => {
+    originalAuthenticate = passport.authenticate
+    // Stands in for Google: starting records the options, finishing hands back `profile`
+    passport.authenticate = (strategy, options) => () => {
+      if (typeof options === 'function') return options(null, profile)
+      startOptions = { strategy, options }
+    }
+    profile = { id: `google-${Date.now()}-${Math.random()}`, name: 'Goo Gle', email: `google-${Date.now()}-${Math.random()}@example.com`, _json: {} }
+  })
+
+  afterEach(() => { passport.authenticate = originalAuthenticate })
+
+  const signIn = async (acquisitionSource, { finish = 'finishGoogleOAuth', headers = {} } = {}) => {
+    const req = factories.mock.request()
+    req.headers = headers
+    req.params = { returnDomain: 'http://localhost:3000', authContext: 'login', acquisitionSource }
+    SessionController.startGoogleOAuth(req, factories.mock.response())
+    const stored = req.session.acquisitionSource
+    const res = factories.mock.response()
+    await SessionController[finish](req, res)
+    expect(res.viewAttrs.error).to.equal(undefined)
+    return { req, res, stored, user: await User.where({ email: profile.email }).fetch() }
+  }
+
+  it('saves the cleaned source on the new account and the sign-up event', async () => {
+    const { req, res, stored, user } = await signIn(JSON.stringify({ ...source, referrer: 'https://news.example.org/a?token=secret', accessCode: 'secret' }))
+    expect(stored).to.deep.equal(source)
+    expect(req.session).to.not.have.property('acquisitionSource')
+    expect(user.getSetting('acquisition_source')).to.deep.equal(source)
+    expect(user.getSetting('signup_in_progress')).to.equal(true)
+    expect(JSON.stringify(res.viewAttrs)).to.not.contain('newsletter')
+
+    // track() isn't awaited by the code under test
+    let event
+    for (let i = 0; i < 100 && !event; i++) {
+      event = await bookshelf.knex('activity_events').where({ user_id: user.id, event_type: 'signup_completed' }).first()
+      if (!event) await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    expect(event.properties).to.deep.equal({ acquisitionSource: source })
+  })
+
+  it('sends nothing extra to Google', async () => {
+    await signIn(JSON.stringify(source))
+    expect(startOptions).to.deep.equal({ strategy: 'google', options: { scope: ['email', 'profile'] } })
+  })
+
+  it('never changes an account that already exists', async () => {
+    await signIn(JSON.stringify(source))
+    const { req, user } = await signIn(JSON.stringify({ utm_source: 'later' }))
+    expect(user.getSetting('acquisition_source')).to.deep.equal(source)
+    expect(req.session).to.not.have.property('acquisitionSource')
+
+    profile = { ...profile, id: 'other-google-id', email: `existing-${Date.now()}@example.com` }
+    await factories.user({ email: profile.email, settings: { locale: 'en' } }).save()
+    const { user: existing } = await signIn(JSON.stringify(source))
+    expect(existing.get('settings')).to.deep.equal({ locale: 'en' })
+  })
+
+  it('signs up without a source when the value is missing or unusable', async () => {
+    for (const value of [undefined, '', 'not json', '[]', 'x'.repeat(50000), { nested: { a: 1 } }, ['a'], '{"__proto__":{"utm_source":"x"}}', '{"utm_source":{"a":1}}']) {
+      profile = { ...profile, id: `bad-${Math.random()}`, email: `bad-${Math.random()}@example.com` }
+      const { stored, user } = await signIn(value)
+      expect(stored).to.equal(undefined)
+      expect(user.id).to.be.ok
+      expect(user.get('settings')).to.not.have.property('acquisition_source')
+    }
+  })
+
+  it('a new start without a source drops the one an abandoned start left', () => {
+    const req = factories.mock.request()
+    req.session.acquisitionSource = source
+    SessionController.startGoogleOAuth(req, factories.mock.response())
+    expect(req.session).to.not.have.property('acquisitionSource')
+  })
+
+  it('leaves the mobile token path alone', async () => {
+    const { user } = await signIn(JSON.stringify(source), { finish: 'finishGoogleTokenOAuth' })
+    expect(user.get('settings')).to.not.have.property('acquisition_source')
+  })
+})

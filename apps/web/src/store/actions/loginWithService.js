@@ -1,6 +1,7 @@
 import { get } from 'lodash/fp'
 import qs from 'query-string'
 import { LOGIN } from 'store/constants'
+import { getAcquisitionSource } from 'util/acquisitionSource'
 
 export default function loginWithService (name) {
   return {
@@ -52,6 +53,8 @@ function openPopup (service) {
     returnDomain: window.location.origin,
     authContext
   }
+  const acquisitionSource = getAcquisitionSource()
+  if (acquisitionSource) params.acquisitionSource = JSON.stringify(acquisitionSource)
 
   return window.open(
     `/noo/login/${service}?${qs.stringify(params)}`,

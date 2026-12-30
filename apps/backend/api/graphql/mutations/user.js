@@ -7,7 +7,7 @@ import { decodeHyloJWT } from '../../../lib/HyloJWT'
 import { RATE_LIMITED_ERROR, authenticateWithRateLimit, isRateLimited, recordAttempt } from '../../../lib/rateLimit'
 import sentry from '../../../lib/sentry'
 import { EVENT_TYPES } from '../../../lib/analytics/trackActivity'
-import { track } from '../../../lib/analytics/track'
+import { track, trackSignupCompleted } from '../../../lib/analytics/track'
 import { linkAnonymousEvents } from '../../../lib/analytics/clientEvents'
 
 // Sign-up Related
@@ -36,7 +36,7 @@ export const sanitizeReturnToUrl = (returnToUrl) => {
   return returnToUrl
 }
 
-export const sendEmailVerification = async (_, { email: providedEmail, returnToUrl }, context) => {
+export const sendEmailVerification = async (_, { email: providedEmail, returnToUrl, acquisitionSource }, context) => {
   try {
     const email = normalizeEmail(providedEmail)
     if (!email) return { success: false, error: 'Invalid email address' }
@@ -48,7 +48,7 @@ export const sendEmailVerification = async (_, { email: providedEmail, returnToU
     let user = await findUserByEmail(email)
 
     if (!user) {
-      user = await User.create({ email, active: false })
+      user = await User.create({ email, active: false, acquisitionSource })
     }
 
     const { code, token } = await UserVerificationCode.create(email)
@@ -129,12 +129,7 @@ export const register = (fetchOne) => async (_, { name, password, anonymousId },
       await UserSession.login(context.req, user, 'password', { transacting }) // XXX: this does another save of the user, ideally we just do one of those
       await LinkedAccount.create(context.currentUserId, { type: 'password', password }, { transacting })
       await Analytics.trackSignup(user.id, context.req)
-      track({
-        type: EVENT_TYPES.SIGNUP_COMPLETED,
-        userId: user.id,
-        object: { type: 'user', id: user.id },
-        occurredAt: user.get('created_at') || new Date()
-      })
+      trackSignupCompleted(user)
     })
     await linkAnonymousEvents(bookshelf.knex, user.id, anonymousId)
 

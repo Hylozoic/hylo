@@ -1,5 +1,6 @@
 import { get } from 'lodash/fp'
 import { AnalyticsEvents } from '@hylo/shared'
+import { getAcquisitionSource } from 'util/acquisitionSource'
 import { getAnonymousId } from 'util/anonymousId'
 
 export const MODULE_NAME = 'Signup'
@@ -14,8 +15,8 @@ export function sendEmailVerification (email, returnToUrl) {
     type: SEND_EMAIL_VERIFICATION,
     graphql: {
       query: `
-        mutation SendEmailVerification ($email: String!, $returnToUrl: String) {
-          sendEmailVerification(email: $email, returnToUrl: $returnToUrl) {
+        mutation SendEmailVerification ($email: String!, $returnToUrl: String, $acquisitionSource: JSON) {
+          sendEmailVerification(email: $email, returnToUrl: $returnToUrl, acquisitionSource: $acquisitionSource) {
             success
             error
           }
@@ -23,7 +24,8 @@ export function sendEmailVerification (email, returnToUrl) {
       `,
       variables: {
         email,
-        returnToUrl: returnToUrl || null
+        returnToUrl: returnToUrl || null,
+        acquisitionSource: getAcquisitionSource()
       }
     },
     meta: {

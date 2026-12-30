@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bulk email has a `List-Unsubscribe` header. Digests, posts, announcements, event invitations and comment and message digests can be stopped with one click.
 - Hylo learns from SendGrid which addresses bounce and skips non-essential email to them. A spam complaint switches off that kind of email.
 - `Group.setupChecklist` tells a group's Administrators what the founder has done to set the group up. Membership settings accept `setupChecklistDismissedAt` and `setupChecklistInvitedAt`.
+- New accounts created by email or with Google on the web keep where the person first came from, in `users.settings.acquisition_source` and on the `signup_completed` event. It is saved once, at creation.
 
 ### Changed
 - Chat emails stop when a group's digest is set to Never.

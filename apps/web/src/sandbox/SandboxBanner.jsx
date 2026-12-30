@@ -2,6 +2,7 @@ import React from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from 'components/Icon'
 import LocaleDropdown from 'routes/AuthLayoutRouter/components/GlobalNav/LocaleDropdown/LocaleDropdown'
+import { markSandboxSignup } from 'util/acquisitionSource'
 import { getLocaleFromLocalStorage, localeToFlagEmoji, localeToWord } from 'util/locale'
 
 /**
@@ -48,6 +49,7 @@ export default function SandboxBanner () {
         </button>
         <a
           href='/signup'
+          onClick={markSandboxSignup}
           className='px-2.5 py-1 rounded-md bg-background text-foreground font-semibold hover:opacity-90 transition-opacity'
         >
           {t('Sign up')}
