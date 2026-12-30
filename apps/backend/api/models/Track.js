@@ -247,45 +247,44 @@ module.exports = bookshelf.Model.extend(Object.assign({
         throw new GraphQLError('Track is not published')
       }
 
-      let membership = await GroupMembership.forPair(userId, space, { includeInactive: true }).fetch({ transacting: trx })
-      if (membership && membership.get('active')) {
+      const membership = await GroupMembership.forPair(userId, space).fetch({ transacting: trx })
+      if (membership) {
         return membership
       }
 
+      // The counter, completion reset and steward notice are settled by Group.addMembers,
+      // so that every other way into the space does the same.
       const created = await space.addMembers([userId], { analyticsSource: GroupMembership.JoinSource.TRACK }, { transacting: trx })
-      membership = created[0] || await GroupMembership.forPair(userId, space).fetch({ transacting: trx })
-      // Fresh enrollment period: clear prior completion and reset created_at (enrolledAt)
-      membership.removeSetting('completedAt')
-      await membership.save({
-        created_at: new Date(),
-        settings: membership.get('settings')
-      }, { patch: true, transacting: trx })
+      return created[0]
+    })
+  },
 
-      await track.save({ num_people_enrolled: track.get('num_people_enrolled') + 1 }, { transacting: trx })
+  /**
+   * Background job: tell the stewards of the parent group (responsibilities live there) that
+   * these people enrolled. Skips anyone no longer in the space, including joins that were rolled back.
+   */
+  notifyStewardsOfEnrollment: async function ({ trackId, userIds }) {
+    const track = await Track.find(trackId)
+    const space = track && await track.group().fetch()
+    if (!space) return
+    const notifyGroup = space.get('parent_id') ? await Group.find(space.get('parent_id')) : space
+    const adminResponsibility = await Responsibility.where({ title: Responsibility.constants.RESP_ADMINISTRATION }).fetch()
+    if (!notifyGroup || !adminResponsibility) return
 
-      // Notify track managers on the parent group (responsibilities live there)
-      const notifyGroupId = space.get('parent_id') || space.id
-      const notifyGroup = space.get('parent_id')
-        ? await Group.find(space.get('parent_id'), { transacting: trx })
-        : space
-      if (!notifyGroup) {
-        return membership
+    const enrolled = await GroupMembership.forIds(userIds, space.id, { multiple: true }).fetch()
+    const stewards = await notifyGroup.membersWithResponsibilities([adminResponsibility.id]).fetch()
+
+    // All or nothing, so a retried job doesn't notify anyone twice
+    await bookshelf.transaction(async trx => {
+      for (const membership of enrolled.models) {
+        await Activity.saveForReasons(stewards.pluck('id').map(stewardId => ({
+          reason: Activity.Reason.TrackEnrollment,
+          actor_id: membership.get('user_id'),
+          group_id: notifyGroup.id,
+          reader_id: stewardId,
+          track_id: track.id
+        })), trx)
       }
-      const adminResponsibility = await Responsibility.where({ title: Responsibility.constants.RESP_ADMINISTRATION }).fetch({ transacting: trx })
-      if (!adminResponsibility) {
-        return membership
-      }
-      const stewards = await notifyGroup.membersWithResponsibilities([adminResponsibility.id]).fetch({ transacting: trx })
-      const stewardsIds = stewards.pluck('id')
-      const activities = stewardsIds.map(stewardId => ({
-        reason: 'trackEnrollment',
-        actor_id: userId,
-        group_id: notifyGroupId,
-        reader_id: stewardId,
-        track_id: track.id
-      }))
-      await Activity.saveForReasons(activities, { transacting: trx })
-      return membership
     })
   },
 

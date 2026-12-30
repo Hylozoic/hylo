@@ -13,6 +13,7 @@ import { writeStringToS3 } from '../../lib/uploader/storage'
 import { safeFetch } from '../../lib/safeFetch'
 
 import mixpanel from '../../lib/mixpanel'
+import sentry from '../../lib/sentry'
 import { EVENT_TYPES } from '../../lib/analytics/trackActivity'
 import { track } from '../../lib/analytics/track'
 import { AnalyticsEvents, LocationHelpers, POST_TYPE_TO_TYPED_VIEW } from '@hylo/shared'
@@ -817,10 +818,11 @@ module.exports = bookshelf.Model.extend(merge({
   // (merge on top of existing settings).
   // analyticsSource (a GroupMembership.JoinSource) and analyticsProperties are
   // written onto the group_joined event for new and reactivated memberships only.
+  // notifyStewards: false joins people to a track space without telling its stewards about each one.
   async addMembers (usersOrIds, attrs = {}, { transacting } = {}) {
     const groupSettings = this.get('settings') || {}
     const defaultDigestFrequency = groupSettings.default_digest_frequency === 'weekly' ? 'weekly' : 'daily'
-    const { assignAdministrator, analyticsSource, analyticsProperties, ...membershipAttrs } = attrs
+    const { assignAdministrator, analyticsSource, analyticsProperties, notifyStewards, ...membershipAttrs } = attrs
 
     const updatedAttribs = Object.assign(
       {},
@@ -844,7 +846,8 @@ module.exports = bookshelf.Model.extend(merge({
     const userIds = usersOrIds.map(x => String(x instanceof User ? x.id : x))
     const existingMemberships = await this.memberships(true)
       .query(q => q.whereIn('user_id', userIds)).fetch({ transacting })
-    const reactivatedUserIds = existingMemberships.filter(m => !m.get('active')).map(m => String(m.get('user_id')))
+    const reactivatedUserIds = await this.claimReactivations(
+      existingMemberships.filter(m => !m.get('active')).map(m => String(m.get('user_id'))), { transacting })
     const existingUserIds = existingMemberships.pluck('user_id').map(id => String(id))
     const newUserIds = difference(userIds, existingUserIds)
     const updatedMemberships = await this.updateMembers(existingUserIds, updatedAttribs, { transacting })
@@ -876,6 +879,8 @@ module.exports = bookshelf.Model.extend(merge({
         await GroupMembership.assignAdministratorRole(id, this.id, { transacting })
       }
     }
+
+    await this.settleJoins(updatedMemberships.concat(newMemberships), { newUserIds, reactivatedUserIds, notifyStewards, transacting })
 
     // Increment num_members
     // XXX: num_members is updated every 10 minutes via cron, we are doing this here too for the case that someone joins a group and moderator looks immediately at member count after that
@@ -979,6 +984,96 @@ module.exports = bookshelf.Model.extend(merge({
     return this.save({ num_members: Math.max(0, (this.get('num_members') || 0) - usersOrIds.length) }, { transacting })
   },
 
+  /** Counters of the track or funding round this space holds: joins raise them, leaves lower them. */
+  participationCounters () {
+    return [
+      this.get('track_id') && { table: 'tracks', column: 'num_people_enrolled', id: this.get('track_id'), setting: 'completedAt' },
+      this.get('funding_round_id') && { table: 'funding_rounds', column: 'num_participants', id: this.get('funding_round_id'), setting: 'tokensRemaining' }
+    ].filter(Boolean)
+  },
+
+  /**
+   * Reactivate these inactive members of a track or funding round space and return the ids this
+   * call reactivated. Two calls can bring the same person back at once (the Stripe webhook and the
+   * checkout success page do), and only one of them may count the return.
+   */
+  async claimReactivations (userIds, { transacting } = {}) {
+    if (userIds.length === 0 || this.participationCounters().length === 0) return userIds
+    const query = bookshelf.knex('group_memberships')
+      .where({ group_id: this.id })
+      .whereIn('user_id', userIds)
+      .whereRaw('active is not true')
+      .update({ active: true })
+      .returning('user_id')
+    if (transacting) query.transacting(transacting)
+    return (await query).map(id => String(id))
+  },
+
+  /**
+   * Settle track enrollment / funding round participation for people who just joined this space,
+   * the counterpart of settleParticipation. Called from addMembers so every way in is covered.
+   * A return is a fresh start: the joined date restarts and an earlier completion is cleared.
+   * Never throws, and uses a savepoint inside a caller's transaction: a failure here must not
+   * undo or block the join, which may have been paid for.
+   */
+  async settleJoins (memberships, { newUserIds, reactivatedUserIds, notifyStewards = true, transacting } = {}) {
+    const counters = this.participationCounters()
+    const joinedUserIds = newUserIds.concat(reactivatedUserIds)
+    if (counters.length === 0 || joinedUserIds.length === 0) return
+
+    const onError = err => {
+      console.error(`Error settling joins to space ${this.id} for users ${joinedUserIds.join(', ')}:`, err)
+      sentry.captureException(err, { extra: { groupId: this.id, joinedUserIds } })
+    }
+
+    try {
+      const joinedAt = new Date()
+      const returning = memberships.filter(m => reactivatedUserIds.includes(String(m.get('user_id'))))
+      await (transacting || bookshelf.knex).transaction(async trx => {
+        if (returning.length > 0) {
+          await trx('group_memberships')
+            .whereIn('id', returning.map(m => m.id))
+            .update({ created_at: joinedAt, settings: trx.raw("settings - 'completedAt'") })
+        }
+        for (const { table, column, id } of counters) {
+          await trx(table).where({ id }).update({ [column]: trx.raw('coalesce(??, 0) + ?', [column, joinedUserIds.length]) })
+        }
+      })
+      // Callers go on to save these models whole, so they must not carry the old values
+      for (const membership of returning) {
+        membership.set({ created_at: joinedAt })
+        membership.removeSetting('completedAt')
+      }
+    } catch (err) {
+      onError(err)
+    }
+
+    if (!this.get('track_id') || !notifyStewards) return
+    try {
+      // Not awaited: an unreachable queue must not hold up the join
+      Promise.resolve(Queue.classMethod('Track', 'notifyStewardsOfEnrollment', {
+        trackId: this.get('track_id'),
+        userIds: joinedUserIds
+      })).catch(onError)
+    } catch (err) {
+      onError(err)
+    }
+  },
+
+  /**
+   * Set the counters from the active memberships. For when a space that already has members
+   * becomes a track or funding round space: those people joined before there was a counter.
+   */
+  async countParticipants ({ transacting } = {}) {
+    for (const { table, column, id } of this.participationCounters()) {
+      const query = bookshelf.knex(table).where({ id }).update({
+        [column]: bookshelf.knex.raw('(select count(*) from group_memberships where group_id = ? and active)', [this.id])
+      })
+      if (transacting) query.transacting(transacting)
+      await query
+    }
+  },
+
   /**
    * Settle track enrollment / funding round participation for members leaving this space.
    * Lives here rather than in Track.leave / FundingRound.leave so every departure path is
@@ -988,10 +1083,7 @@ module.exports = bookshelf.Model.extend(merge({
    * later rejoin cannot keep those votes.
    */
   async settleParticipation (userIds, { transacting } = {}) {
-    const participation = [
-      this.get('track_id') && { table: 'tracks', column: 'num_people_enrolled', id: this.get('track_id'), setting: 'completedAt' },
-      this.get('funding_round_id') && { table: 'funding_rounds', column: 'num_participants', id: this.get('funding_round_id'), setting: 'tokensRemaining' }
-    ].filter(Boolean)
+    const participation = this.participationCounters()
     if (participation.length === 0) return
 
     // Lock the leavers' memberships before touching their votes, the same order allocations lock in,
@@ -1468,6 +1560,8 @@ module.exports = bookshelf.Model.extend(merge({
       await space.addMembers(ids, {
         lastReadAt: joinedAt,
         analyticsSource: GroupMembership.JoinSource.AUTO_ADD,
+        // Nobody chose to enroll, and turning this on can add the whole group at once
+        notifyStewards: false,
         settings: {
           showJoinForm: false,
           agreementsAcceptedAt: joinedAt,

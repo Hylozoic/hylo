@@ -90,6 +90,8 @@ export async function createFundingRound (userId, data) {
   // "Track/Funding Round space creation") so the space recognizes it as a Funding Round space.
   if (group.get('type') === 'space' && !group.get('funding_round_id')) {
     await group.save({ funding_round_id: round.id }, { patch: true })
+    await group.countParticipants()
+    await round.refresh()
   }
 
   await syncSubmissionViewName(group.id, round.get('submission_descriptor_plural'))

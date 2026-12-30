@@ -395,11 +395,10 @@ module.exports = bookshelf.Model.extend({
       return membership
     }
 
+    // The counter and joined date are settled by Group.addMembers, so that every other way
+    // into the space does the same.
     const created = await space.addMembers([userId], { analyticsSource: GroupMembership.JoinSource.FUNDING_ROUND }, { transacting })
     membership = created[0] || await GroupMembership.forPair(userId, space).fetch({ transacting })
-    await membership.save({ created_at: new Date() }, { patch: true, transacting })
-    await round.save({ num_participants: (round.get('num_participants') || 0) + 1 }, { transacting })
-
     await FundingRound.grantLateJoinerTokens(round, userId, membership, { transacting })
 
     return membership
