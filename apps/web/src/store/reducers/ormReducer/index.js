@@ -579,7 +579,8 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
     case CREATE_MODERATION_ACTION_PENDING: {
       if (meta.data) {
         post = Post.withId(meta?.data?.postId)
-        if (post) {
+        // A comment report doesn't flag the post
+        if (post && !meta.data.commentId) {
           const flaggedGroups = post.flaggedGroups
           if (flaggedGroups) post.flaggedGroups.push(meta?.data?.groupId)
           const moderationActions = post.moderationActions
@@ -594,6 +595,8 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
           const reporter = Me.first()
           const actionGroup = Group.withId(meta.data.groupId)
           const creator = post?.creator
+          const reportedComment = meta.data.commentId && Comment.withId(meta.data.commentId)
+          const commentCreator = reportedComment?.creator
           session.ModerationAction.create({
             id: meta.tempId,
             postId: meta.data.postId,
@@ -626,6 +629,16 @@ export default function ormReducer (state = orm.getEmptyState(), action) {
                   flaggedGroups: post.flaggedGroups
                 }
               : { id: meta.data.postId },
+            commentId: meta.data.commentId || null,
+            comment: reportedComment
+              ? {
+                  id: reportedComment.id,
+                  text: reportedComment.text,
+                  creator: commentCreator
+                    ? { id: commentCreator.id, name: commentCreator.name, avatarUrl: commentCreator.avatarUrl }
+                    : null
+                }
+              : null,
             reporter: reporter
               ? { id: reporter.id, name: reporter.name, avatarUrl: reporter.avatarUrl }
               : null,

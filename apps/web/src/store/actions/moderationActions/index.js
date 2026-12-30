@@ -123,6 +123,16 @@ export function fetchModerationActions ({ slug, offset, sortBy, first = 20 }) {
                 id
               }
             }
+            commentId
+            comment {
+              id
+              text
+              creator {
+                id
+                name
+                avatarUrl
+              }
+            }
             text
             reporter {
               id

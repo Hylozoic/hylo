@@ -8,6 +8,11 @@ function isHyloAdmin (userId) {
 }
 
 module.exports = {
+  // User ids of the Hylo staff listed in HYLO_ADMINS
+  staffUserIds: function () {
+    return idsFromEnv('HYLO_ADMINS')
+  },
+
   isSignedIn: function (req) {
     return isHyloAdmin(req.session.userId)
   },

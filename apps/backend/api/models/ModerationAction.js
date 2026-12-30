@@ -1,13 +1,20 @@
 /* eslint-disable camelcase */
-import { sendMessageFromAxolotl } from '../services/MessagingService'
-
-import { pick } from 'lodash/fp'
+import { escape } from 'lodash'
+import { pick, uniq } from 'lodash/fp'
 import { TextHelpers } from '@hylo/shared'
 import { getLocaleStrings } from '../../lib/i18n/locales'
 
 // Where a report goes: the group's moderation queue, or Hylo staff
 const QUEUE_GROUP = 'group'
 const QUEUE_STAFF = 'staff'
+
+// Sending the same report again within this time (a retry after a lost response) is not a new report
+const REPEATED_REPORT_MINUTES = 10
+
+// 'Name https://hylo.com/members/1', for a direct message
+function nameAndProfile (user) {
+  return [escape(user.get('name')), Frontend.Route.profile(user)].filter(Boolean).join(' ')
+}
 
 function commentSummary (comment) {
   return TextHelpers.presentHTMLToText(comment.text(), { truncate: 80 })
@@ -143,6 +150,23 @@ module.exports = bookshelf.Model.extend({
     }).save()
   },
 
+  /** Saves a staff report, or returns the one this person sent with the same content moments ago. */
+  findOrCreateStaffReport: async function (data) {
+    const { reporterId, reportedUserId, messageThreadId, category, text } = data
+    const existing = await ModerationAction.where({
+      reporter_id: reporterId,
+      reported_user_id: reportedUserId || null,
+      message_thread_id: messageThreadId || null,
+      category,
+      text: text || null,
+      status: 'active',
+      queue: QUEUE_STAFF
+    })
+      .query(q => q.where('created_at', '>', new Date(Date.now() - REPEATED_REPORT_MINUTES * 60000)))
+      .fetch()
+    return existing || ModerationAction.createStaffReport(data)
+  },
+
   resolveStaffReport: async function ({ id, userId }) {
     const report = await ModerationAction.where({ id, queue: QUEUE_STAFF }).fetch()
     if (!report) throw new Error('Report not found')
@@ -243,20 +267,83 @@ module.exports = bookshelf.Model.extend({
 
     const send = async (group, userIds, anonymous) => {
       const text = await moderationAction.getMessageText({ group, groupId, anonymous })
-      return sendMessageFromAxolotl(userIds, text)
+      return MessagingService.sendMessageFromAxolotl(userIds, text)
     }
     for (const group of groups) {
       const moderators = await group.moderators().fetch()
       await send(group, moderators.map(moderator => moderator.id), anonymous)
     }
-    const shouldSendToAdmins = (post.isPublic() && process.env.HYLO_ADMINS &&
-      moderationAction.relationships.platformAgreements &&
-      moderationAction.relationships.platformAgreements.length > 0)
+    // Staff who wrote what was reported must not learn from the message who reported them
+    const comment = moderationAction.isCommentReport() ? await moderationAction.comment().fetch() : null
+    const authorId = (comment || post).get('user_id')
+    const adminIds = Admin.staffUserIds().filter(id => String(id) !== String(authorId))
+    const shouldSendToAdmins = post.isPublic() && adminIds.length > 0 &&
+      moderationAction.relations.platformAgreements.length > 0
 
     if (shouldSendToAdmins) {
-      const adminIds = process.env.HYLO_ADMINS.split(',').map(id => Number(id))
-      const group = groups.filter(g => g.id === groupId)
-      await send(group, adminIds, anonymous = false)
+      // A comment in a space can be reported to the parent group, which the post itself is not in
+      const group = groups.find(g => String(g.id) === String(groupId)) || await Group.find(groupId)
+      await send(group, adminIds, false)
     }
+  },
+
+  /**
+   * Tells Hylo staff (HYLO_ADMINS) about a staff report in one Axolotl direct message.
+   * It says who was involved and what the reporter wrote, never what was said in the conversation.
+   * Safe to run again: each alert starts with its report's id, and a report that has one gets no other.
+   */
+  async alertStaff ({ moderationActionId }) {
+    const staffIds = Admin.staffUserIds()
+    if (staffIds.length === 0) {
+      sails.log.warn(`ModerationAction.alertStaff: HYLO_ADMINS is not set, no message sent for report ${moderationActionId}`)
+      return false
+    }
+    const report = await ModerationAction.where({ id: moderationActionId, queue: QUEUE_STAFF })
+      .fetch({ withRelated: ['reporter', 'reportedUser'] })
+    if (!report) {
+      sails.log.warn(`ModerationAction.alertStaff: report ${moderationActionId} not found`)
+      return false
+    }
+    const { reporter, reportedUser } = report.relations
+    const participants = await report.threadParticipants()
+
+    // Staff who are the subject of a report must not learn from it who reported them
+    const involvedIds = [report.get('reported_user_id'), ...participants.map(p => p.id)]
+      .filter(id => id && String(id) !== String(reporter.id))
+      .map(String)
+    const recipients = await User.query(q => {
+      q.whereIn('id', staffIds)
+      if (involvedIds.length > 0) q.whereNotIn('id', involvedIds)
+      q.orderBy('id')
+    }).fetchAll()
+    if (recipients.length === 0) {
+      sails.log.warn(`ModerationAction.alertStaff: nobody in HYLO_ADMINS can be told about report ${moderationActionId}`)
+      return false
+    }
+
+    // Everyone reads the same message, so it is only translated when they share a language
+    const staffLocales = uniq(recipients.map(user => user.getLocale()))
+    const L = getLocaleStrings(staffLocales.length === 1 ? staffLocales[0] : 'en')
+    const prefix = `[${report.id}] `
+    const text = prefix + [
+      L.staffReportTitle(),
+      `${L.staffReportReporter()} ${nameAndProfile(reporter)}`,
+      reportedUser?.id && `${L.staffReportReportedPerson()} ${nameAndProfile(reportedUser)}`,
+      `${L.staffReportReason()} ${L.staffReportCategories[report.get('category')]}`,
+      report.get('text') && `${L.staffReportExplanation()} ${escape(report.get('text'))}`,
+      report.get('message_thread_id') && `${L.staffReportParticipants()}\n${participants.map(nameAndProfile).join('\n')}`
+    ].filter(Boolean).join('\n')
+
+    return bookshelf.transaction(async transacting => {
+      await bookshelf.knex.raw('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`staff-report-alert:${report.id}`])
+        .transacting(transacting)
+      const alreadySent = await Comment.query(q => {
+        q.where('user_id', User.AXOLOTL_ID)
+        q.where('created_at', '>=', report.get('created_at'))
+        q.whereRaw('starts_with(text, ?)', [prefix])
+      }).fetch()
+      if (alreadySent) return false
+      return MessagingService.sendMessageFromAxolotl(recipients.map(user => user.id), text)
+    })
   }
 })

@@ -14,6 +14,8 @@ ModerationAction.fields = {
   id: attr(),
   groupId: attr(),
   postId: attr(),
+  commentId: attr(),
+  comment: attr(),
   status: attr(),
   text: attr()
 }

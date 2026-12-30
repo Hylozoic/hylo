@@ -1,5 +1,5 @@
 import { cn } from 'util/index'
-import { Check, Pencil, Trash2, X } from 'lucide-react'
+import { Check, Flag, Pencil, Trash2, X } from 'lucide-react'
 import React, { useCallback } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { filter, isFunction, isEmpty } from 'lodash/fp'
@@ -13,6 +13,7 @@ import CardFileAttachments from 'components/CardFileAttachments'
 import CardImageAttachments from 'components/CardImageAttachments'
 import CommentForm from '../CommentForm'
 import EmojiRow from 'components/EmojiRow'
+import FlagGroupContent from 'components/FlagGroupContent'
 import HyloEditor from 'components/HyloEditor'
 import HyloHTML from 'components/HyloHTML/HyloHTML'
 import Icon from 'components/Icon'
@@ -20,6 +21,7 @@ import ShowMore from '../ShowMore'
 import Tooltip from 'components/Tooltip'
 import styles from './Comment.module.scss'
 import { useDispatch, useSelector } from 'react-redux'
+import { useEffectiveGroupSlug } from 'contexts/SpaceGroupContext'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import createComment from 'store/actions/createComment'
 import updateComment from 'store/actions/updateComment'
@@ -31,6 +33,13 @@ import getResponsibilitiesForGroup from 'store/selectors/getResponsibilitiesForG
 import { RESP_MANAGE_CONTENT } from 'store/constants'
 import { INITIAL_SUBCOMMENTS_DISPLAYED } from 'util/constants'
 import { getLocaleFromLocalStorage } from 'util/locale'
+
+// A comment report goes to the group being viewed if the post is in it (or in one of its spaces),
+// else to the post's first group. Null when the post is in no group.
+export function getReportGroup (viewedGroup, postGroups = []) {
+  const isViewedGroup = g => [g.id, g.parentId].some(id => id && String(id) === String(viewedGroup?.id))
+  return postGroups.some(isViewedGroup) ? viewedGroup : postGroups[0] || null
+}
 
 // Enter and Space activate the comment actions like a button
 function activateOnKey (event) {
@@ -59,9 +68,13 @@ function Comment ({
   const [editing, setEditing] = React.useState(false)
   const [showActions, setShowActions] = React.useState(false)
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = React.useState(false)
+  const [reporting, setReporting] = React.useState(false)
 
   const currentUser = useSelector(state => getMe(state))
   const group = useSelector(state => getGroupForSlug(state, routeParams.groupSlug))
+  const viewedGroupSlug = useEffectiveGroupSlug()
+  const viewedGroup = useSelector(state => getGroupForSlug(state, viewedGroupSlug))
+  const reportGroup = getReportGroup(viewedGroup, post?.groups)
   const groupIds = React.useMemo(() => post?.groups?.map(g => g.id).filter(Boolean), [post?.groups])
   const responsibilities = useSelector(state =>
     getResponsibilitiesForGroup(state, { person: currentUser, groupId: group?.id })
@@ -151,6 +164,7 @@ function Comment ({
   const profileUrl = personUrl(creator.id, slug)
   const dropdownItems = filter(item => isFunction(item.onClick), [
     {},
+    { icon: <Flag className='w-5 h-5 text-foreground' />, id: 'Report', label: t('Report comment'), onClick: !isCreator && reportGroup ? () => setReporting(true) : null },
     { icon: <Pencil className='w-5 h-5 text-foreground' />, id: 'Edit', label: t('Edit'), onClick: isCreator && handleEditComment },
     { icon: <Trash2 className='w-5 h-5 text-destructive' />, id: 'Delete', label: t('Delete'), onClick: isCreator ? () => deleteCommentWithConfirm(comment.id, t('Are you sure you want to delete this comment')) : null, red: true },
     { icon: <Trash2 className='w-5 h-5 text-destructive' />, id: 'Remove', label: t('Remove'), onClick: !isCreator && canModerate ? () => deleteCommentWithConfirm(comment.id, t('Are you sure you want to remove this comment?')) : null, red: true }
@@ -205,6 +219,14 @@ function Comment ({
           )}
         </div>
       </div>
+      {reporting && (
+        <FlagGroupContent
+          type='comment'
+          linkData={{ id: post.id, commentId: id, slug: reportGroup.slug, type: 'comment' }}
+          groupNames={post.groups.map(g => g.name)}
+          onClose={() => setReporting(false)}
+        />
+      )}
       {attachments &&
         <div>
           <CardImageAttachments attachments={attachments} linked className={styles.images} />
