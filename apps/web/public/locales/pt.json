@@ -3741,5 +3741,19 @@
   "About analytics cookies": "Sobre os cookies de análise",
   "About support cookies": "Sobre os cookies de suporte",
   "Accept analytics": "Aceitar análise",
-  "cookieConsentAnalyticsInfo": "Ajude-nos a melhorar os serviços que oferecemos a você aceitando nossas análises. <1>Clique aqui</1> para ver quais dados são coletados e como são usados."
+  "cookieConsentAnalyticsInfo": "Ajude-nos a melhorar os serviços que oferecemos a você aceitando nossas análises. <1>Clique aqui</1> para ver quais dados são coletados e como são usados.",
+  "Conversation options": "Opções da conversa",
+  "Block {{name}}": "Bloquear {{name}}",
+  "Report to Hylo": "Denunciar ao Hylo",
+  "Leave conversation": "Sair da conversa",
+  "Leave this conversation? It will be removed from your messages, you won't see anything new in it, and you can't rejoin it.": "Sair desta conversa? Ela será removida das suas mensagens, você não verá nada de novo nela e não poderá voltar a participar.",
+  "No one in this conversation can receive your messages anymore.": "Ninguém nesta conversa pode mais receber suas mensagens.",
+  "Start a new message": "Iniciar uma nova mensagem",
+  "Thanks. Your report went to the Hylo team.": "Obrigado. Sua denúncia foi enviada à equipe do Hylo.",
+  "Your report could not be sent. Please try again.": "Não foi possível enviar sua denúncia. Tente novamente.",
+  "Safety concern": "Preocupação com segurança",
+  "This report goes to the Hylo team, not to group moderators. It isn't anonymous: they will see your name, the reason you pick and what you write here.": "Esta denúncia vai para a equipe do Hylo, não para os moderadores do grupo. Ela não é anônima: a equipe verá seu nome, o motivo escolhido e o que você escrever aqui.",
+  "They will also see who is or was in this conversation, but never the messages.": "Ela também verá quem participa ou participou desta conversa, mas nunca as mensagens.",
+  "What happened?": "O que aconteceu?",
+  "Please explain what happened": "Explique o que aconteceu"
 }

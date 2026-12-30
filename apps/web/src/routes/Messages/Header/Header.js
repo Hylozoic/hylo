@@ -4,6 +4,7 @@ import Icon from 'components/Icon'
 import ProfileCardDialog from 'components/ProfileCardDialog/ProfileCardDialog'
 import { others } from 'store/models/MessageThread'
 import { cn } from 'util/index'
+import ConversationOptionsMenu from '../ConversationOptionsMenu'
 import MuteThreadButton from '../MuteThreadButton'
 
 const MEASURE_GAP = 8 // gap-2 = 0.5rem = 8px
@@ -72,6 +73,7 @@ export default function Header ({ currentUser, messageThread, pending, threadId 
   if (pending) return null
 
   const noOthers = otherParticipants.length === 0
+  const isParticipant = participants.some(p => p.id === currentUser?.id)
   const displayParticipants = showAll || maxVisible === null
     ? otherParticipants
     : otherParticipants.slice(0, maxVisible)
@@ -80,7 +82,7 @@ export default function Header ({ currentUser, messageThread, pending, threadId 
   const toggleShowAll = () => setShowAll(prev => !prev)
 
   return (
-    <div className='flex w-full text-foreground min-w-0 relative overflow-hidden' id='thread-header' ref={containerRef}>
+    <div className='flex w-full text-foreground min-w-0 relative overflow-hidden' id='thread-header'>
       {/* Hidden measuring container — renders all pills to get their widths */}
       {!showAll && (
         <div
@@ -94,9 +96,11 @@ export default function Header ({ currentUser, messageThread, pending, threadId 
         </div>
       )}
 
-      <div className={cn(
-        'text-foreground flex gap-2 min-w-0 flex-1 items-center',
-        showAll ? 'flex-wrap' : 'flex-nowrap overflow-hidden')}
+      <div
+        ref={containerRef}
+        className={cn(
+          'text-foreground flex gap-2 min-w-0 flex-1 items-center',
+          showAll ? 'flex-wrap' : 'flex-nowrap overflow-hidden')}
       >
         {noOthers
           ? (
@@ -140,6 +144,14 @@ export default function Header ({ currentUser, messageThread, pending, threadId 
         <MuteThreadButton
           threadId={threadId}
           isMuted={!!messageThread?.isMuted}
+          className='flex-shrink-0 ml-2'
+        />
+      )}
+      {threadId && threadId !== 'new' && isParticipant && (
+        <ConversationOptionsMenu
+          key={threadId}
+          threadId={threadId}
+          otherParticipants={otherParticipants}
           className='flex-shrink-0 ml-2'
         />
       )}
