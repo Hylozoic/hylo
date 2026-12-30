@@ -10,6 +10,7 @@ import {
 } from 'client/filestack'
 import { ID_FOR_NEW, uploadTargetId } from 'components/AttachmentManager/AttachmentManager.store'
 import Icon from 'components/Icon'
+import useUploadLimit from 'hooks/useUploadLimit'
 import uploadAttachment from 'store/actions/uploadAttachment'
 import { cn } from 'util/index'
 import { uploadErrorMessage } from 'util/uploadErrorMessage'
@@ -19,6 +20,7 @@ import classes from './UploadAttachmentButton.module.scss'
 export default function UploadAttachmentButton ({
   type,
   id = ID_FOR_NEW,
+  groupIds, // the groups the attachment is for: sets the size limit (Hylo Pro) and is sent with the upload
   attachmentType,
   onInitialUpload, // If set then we won't upload the file to the server, we'll call this instead
   onSuccess,
@@ -34,6 +36,7 @@ export default function UploadAttachmentButton ({
   const [loading, setLoading] = useState(false)
   const { t } = useTranslation()
   const dispatch = useDispatch()
+  const maxSize = useUploadLimit(groupIds)
 
   const uploadFailed = error => {
     toast.error(uploadErrorMessage(error, t))
@@ -58,7 +61,7 @@ export default function UploadAttachmentButton ({
     } else {
       let uploadedAttachment
       try {
-        uploadedAttachment = await dispatch(uploadAttachment(type, id, attachment, uploadTargetId(id)))
+        uploadedAttachment = await dispatch(uploadAttachment(type, id, attachment, uploadTargetId(id), { groupIds }))
       } catch (error) {
         // The upload action rejects when /noo/upload responds with an error
         return uploadFailed(error)
@@ -90,6 +93,7 @@ export default function UploadAttachmentButton ({
     filestackPicker({
       attachmentType,
       maxFiles: allowMultiple ? 10 : 1,
+      maxSize,
       onFileSelected: () => {
         onLoadingChange?.(true)
       },
@@ -116,6 +120,7 @@ export default function UploadAttachmentButton ({
 UploadAttachmentButton.propTypes = {
   type: PropTypes.string.isRequired,
   id: PropTypes.string,
+  groupIds: PropTypes.array,
   attachmentType: PropTypes.string, // for useFilestackLibrary
   onInitialUpload: PropTypes.func,
   onSuccess: PropTypes.func,

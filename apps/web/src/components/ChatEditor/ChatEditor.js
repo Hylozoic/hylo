@@ -554,6 +554,7 @@ function ChatEditorInner ({
       <AttachmentDropZone
         type='post'
         id={CHAT_ID_FOR_NEW}
+        groupIds={groupIds}
         onAttachment={handleDroppedAttachment}
         onLoadingChange={handleAttachmentLoadingChange}
         className='w-full'
@@ -576,6 +577,7 @@ function ChatEditorInner ({
                 <UploadAttachmentButton
                   type='post'
                   id={CHAT_ID_FOR_NEW}
+                  groupIds={groupIds}
                   attachmentType='image'
                   onSuccess={(attachment) => {
                     dispatch(addAttachment('post', CHAT_ID_FOR_NEW, attachment))
@@ -594,6 +596,7 @@ function ChatEditorInner ({
                 <UploadAttachmentButton
                   type='post'
                   id={CHAT_ID_FOR_NEW}
+                  groupIds={groupIds}
                   attachmentType='file'
                   onSuccess={(attachment) => {
                     dispatch(addAttachment('post', CHAT_ID_FOR_NEW, attachment))
@@ -680,6 +683,7 @@ function ChatEditorInner ({
           <AttachmentManager
             type='post'
             id={CHAT_ID_FOR_NEW}
+            groupIds={groupIds}
             attachmentType='image'
             showAddButton
             showLabel
@@ -690,6 +694,7 @@ function ChatEditorInner ({
           <AttachmentManager
             type='post'
             id={CHAT_ID_FOR_NEW}
+            groupIds={groupIds}
             attachmentType='file'
             showAddButton
             showLabel
