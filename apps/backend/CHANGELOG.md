@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Full refunds made in the Stripe dashboard for one-time purchases now update the purchase in Hylo and email the buyer
 - The email for refunds made with Hylo's own Refund button is now sent
 - Keep underlined text when posts, comments and pages are shown
+- Sorting a group's members by `location` uses the distance from the logged-in user instead of the alphabetical order of the location text. Without a location on their profile, members are sorted by name.
 
 ## [7.2.0] - 2026-12-22 - Tasks
 

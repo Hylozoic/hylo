@@ -1209,7 +1209,8 @@ type Group {
     order: String,
     # Search for members by name, bio or skills
     search: String,
-    # Sort members by 'name', 'location', 'join' (when joined the group), or 'last_active_at'
+    # Sort members by 'name', 'location' (distance from the logged-in user, or by name if they have no location),
+    # 'join' (when joined the group), or 'last_active_at'
     sortBy: String
   ): PersonQuerySet
 

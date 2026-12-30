@@ -252,7 +252,37 @@ function applyFundingRoundCapabilityFilter (q, groupId, capability) {
   `, [groupId])
 }
 
-export const filterAndSortUsers = curry(({ autocomplete, boundingBox, groupId, groupRoleId, groupRoleIds, order, search, sortBy, trackCompleted, fundingRoundCapability }, q) => {
+/**
+ * Orders by name. Users with no name (null, empty or whitespace only) always go last,
+ * whichever direction the names are sorted in.
+ */
+function orderByUserName (q, order) {
+  q.orderByRaw('(coalesce("users"."name", \'\') !~ \'\\S\') asc')
+  q.orderByRaw(`lower(trim("users"."name")) ${order || 'asc'}`)
+}
+
+/**
+ * Orders by distance from the viewer's saved location. Members without a geocoded location
+ * (no locations row, even if they typed a location) go last in either direction. Ties sort by
+ * name, then id so pages are stable. With no viewer, or a viewer without a location, every
+ * distance is null, which leaves the default name order.
+ */
+function orderByDistanceFrom (q, viewerId, order) {
+  // Subqueries, not joins: the bounding box filter already joins locations, and forUsers groups by users.id
+  q.orderByRaw(`ST_Distance(
+    (select member_location.center::geography from locations member_location where member_location.id = users.location_id),
+    (select viewer_location.center::geography from users viewer
+      join locations viewer_location on viewer_location.id = viewer.location_id where viewer.id = ?)
+  ) ${order || 'asc'} nulls last`, [viewerId || null])
+  orderByUserName(q)
+  q.orderBy('users.id', 'asc')
+}
+
+/**
+ * viewerId is only used to sort by distance. It must be the logged-in user, never a client
+ * argument, so nobody can sort by distance from another person.
+ */
+export const filterAndSortUsers = curry(({ autocomplete, boundingBox, groupId, groupRoleId, groupRoleIds, order, search, sortBy, trackCompleted, fundingRoundCapability, viewerId }, q) => {
   if (autocomplete) {
     // Special characters split words, so "o'brien" matches "O'Brien" (indexed as "o" and "brien")
     const query = prefixTsQuery(autocomplete, { splitWords: true })
@@ -317,10 +347,9 @@ export const filterAndSortUsers = curry(({ autocomplete, boundingBox, groupId, g
   if (sortBy === 'join') {
     q.orderBy('group_memberships.created_at', order || 'desc')
   } else if (!sortBy || sortBy === 'name') {
-    // Users with no name (null, empty or whitespace only) always go last,
-    // whichever direction the names are sorted in
-    q.orderByRaw('(coalesce("users"."name", \'\') !~ \'\\S\') asc')
-    q.orderByRaw(`lower(trim("users"."name")) ${order || 'asc'}`)
+    orderByUserName(q, order)
+  } else if (sortBy === 'location') {
+    orderByDistanceFrom(q, viewerId, order)
   } else {
     q.orderByRaw(`${sortBy} ${order || 'asc'} NULLS LAST`)
   }

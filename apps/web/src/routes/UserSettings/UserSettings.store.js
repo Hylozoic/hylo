@@ -63,6 +63,13 @@ export function updateUserSettings (changes) {
         updateMe(changes: $changes) {
           id
           isProfilePublic
+          locationObject {
+            id
+            center {
+              lat
+              lng
+            }
+          }
           rsvpCalendarUrl
         }
       }`,
