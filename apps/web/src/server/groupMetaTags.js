@@ -7,6 +7,8 @@ import {
   injectPostMetaTagsIntoHtml,
   requestOrigin
 } from './postMetaTags.js'
+import { APP_STORE_APP_ID, DEFAULT_APP_LINK_HOST, appPageUrl } from '../util/appLinks.js'
+import { isInviteReturnPath } from '../util/returnToPath.js'
 
 const MAX_DESCRIPTION_LENGTH = 144
 const PUBLIC_VISIBILITY = 2
@@ -175,4 +177,23 @@ export function withDefaultMetaTags (html, req) {
     '<meta name="twitter:card" content="summary" />'
   ]
   return injectPostMetaTagsIntoHtml(html, tags.join('\n    '))
+}
+
+/**
+ * Adds the iOS Smart App Banner tag: Safari offers the Hylo app, opened at this page.
+ * The Host header is only used when it names a Hylo site the app handles.
+ */
+export function withAppBannerMetaTag (html, req) {
+  if (!html || /name="apple-itunes-app"/.test(html)) return html
+  const path = req.originalUrl || req.url
+  let content = `app-id=${APP_STORE_APP_ID}`
+  // An invitation page is no use without the credentials in its query, which must not be
+  // copied into the tag. There the banner opens the app without a page.
+  if (!isInviteReturnPath(path)) {
+    const url = appPageUrl(req.get?.('host') || req.headers?.host, path) || appPageUrl(DEFAULT_APP_LINK_HOST, path)
+    // A comma would end the app-argument value
+    content += `, app-argument=${url.href.replace(/,/g, '%2C')}`
+  }
+  // A function, because "$" has a special meaning in a replacement string
+  return html.replace('</head>', () => `    <meta name="apple-itunes-app" content="${escapeHtmlAttr(content)}" />\n  </head>`)
 }

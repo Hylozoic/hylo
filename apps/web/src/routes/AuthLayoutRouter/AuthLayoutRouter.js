@@ -101,6 +101,7 @@ import WelcomeWizardRouter from 'routes/WelcomeWizardRouter'
 import { VIEW_DRAFTS } from 'store/constants'
 import { isAtReturnToPath } from 'util/returnToPath'
 import Management from 'routes/Management'
+import AppInstallPrompt from 'components/AppInstallPrompt'
 import SiteBanners from 'components/SiteBanners/SiteBanners'
 import { getLocaleFromLocalStorage } from 'util/locale'
 import { isCompactLayoutDevice, isDrawerNavLayout, isPhoneDevice } from 'util/mobile'
@@ -1214,6 +1215,8 @@ export default function AuthLayoutRouter (props) {
                 <Route path='*' element={<Navigate to={lastViewedGroupPath} replace />} />
               </Routes>
             </div>
+
+            <AppInstallPrompt />
 
             <div className={cn('DetailColumn bg-midground shadow-lg', classes.detail, { [classes.hidden]: !hasDetail })} id={DETAIL_COLUMN_ID}>
               <Routes>
