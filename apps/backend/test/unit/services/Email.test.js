@@ -159,6 +159,74 @@ describe('Email', function () {
     })
   })
 
+  describe('suppressed recipients', () => {
+    const factories = require(root('test/setup/factories'))
+    let previousEnv
+
+    beforeEach(async () => {
+      previousEnv = {
+        NODE_ENV: process.env.NODE_ENV,
+        SENDWITHUS_KEY: process.env.SENDWITHUS_KEY,
+        DISABLE_EMAIL_SENDING: process.env.DISABLE_EMAIL_SENDING
+      }
+      await factories.user({
+        email: 'Bounced@Example.com',
+        email_suppressed_at: new Date(),
+        email_suppressed_reason: 'bounce'
+      }).save()
+      await factories.user({ email: 'reachable@example.com' }).save()
+      // The send guard refuses NODE_ENV=test, so leave that mode to see what would reach SendWithUs
+      process.env.NODE_ENV = 'development'
+      delete process.env.DISABLE_EMAIL_SENDING
+      nock.disableNetConnect()
+    })
+
+    afterEach(async () => {
+      Object.entries(previousEnv).forEach(([key, value]) => {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      })
+      nock.cleanAll()
+      nock.enableNetConnect()
+      await bookshelf.knex('users').whereIn('email', ['Bounced@Example.com', 'reachable@example.com']).del()
+    })
+
+    it('sends nothing to a user whose address is suppressed, through every sender', async () => {
+      const scope = nock('https://api.sendwithus.com').post(/.*/).reply(200, { success: true })
+      const RealEmail = loadEmailWithRealClient('test_dummy')
+
+      // bulk and transactional, simple and with options, in a different case than the stored address
+      expect(await RealEmail.sendSimpleEmail('bounced@example.com', 'tem_x', {})).to.equal(false)
+      expect(await RealEmail.sendPasswordReset({ email: 'bounced@example.com', templateData: {} })).to.equal(false)
+      expect(await RealEmail.sendCommentDigest({ email: 'BOUNCED@example.com', data: {} })).to.equal(false)
+      expect(await RealEmail.sendExportMembersList({ email: 'bounced@example.com', data: {} })).to.equal(false)
+      expect(scope.isDone()).to.equal(false)
+    })
+
+    it('still sends to other users and to addresses with no account', async () => {
+      const scope = nock('https://api.sendwithus.com').post(/.*/).times(2).reply(200, { success: true })
+      const RealEmail = loadEmailWithRealClient('test_dummy')
+
+      expect(await RealEmail.sendSimpleEmail('reachable@example.com', 'tem_x', {})).to.deep.equal({ success: true })
+      expect(await RealEmail.sendSimpleEmail('no-account@example.com', 'tem_x', {})).to.deep.equal({ success: true })
+      expect(scope.isDone()).to.equal(true)
+    })
+
+    it('sends when the suppression lookup fails', async () => {
+      const scope = nock('https://api.sendwithus.com').post(/.*/).reply(200, { success: true })
+      const RealEmail = loadEmailWithRealClient('test_dummy')
+      const EmailEvents = require(root('api/services/EmailEvents'))
+      mockify(EmailEvents, 'findSuppression', () => Promise.reject(new Error('database is away')))
+
+      try {
+        expect(await RealEmail.sendSimpleEmail('bounced@example.com', 'tem_x', {})).to.deep.equal({ success: true })
+        expect(scope.isDone()).to.equal(true)
+      } finally {
+        unspyify(EmailEvents, 'findSuppression')
+      }
+    })
+  })
+
   describe('delivery failures', () => {
     const recipient = 'failing-recipient@example.com'
     let previousEnv

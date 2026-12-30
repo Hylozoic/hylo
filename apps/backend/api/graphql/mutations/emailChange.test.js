@@ -138,6 +138,28 @@ describe('email change', () => {
       expect(await verifyEmailChange(user.id, { code })).to.deep.equal({ error: 'invalid-code' })
     })
 
+    it('clears a bounce or spam suppression, which was about the old address', async () => {
+      await user.save({ email_suppressed_at: new Date(), email_suppressed_reason: 'bounce' }, { patch: true })
+
+      const { code } = lastVerification()
+      expect(await verifyEmailChange(user.id, { code })).to.have.property('me')
+
+      const fresh = await reload()
+      expect(fresh.get('email')).to.equal(newEmail)
+      expect(fresh.get('email_suppressed_at')).to.equal(null)
+      expect(fresh.get('email_suppressed_reason')).to.equal(null)
+    })
+
+    it('keeps a suppression while the change is only pending', async () => {
+      await user.save({ email_suppressed_at: new Date(), email_suppressed_reason: 'spamreport' }, { patch: true })
+
+      expect(await verifyEmailChange(user.id, { code: 'nope' })).to.deep.equal({ error: 'invalid-code' })
+
+      const fresh = await reload()
+      expect(fresh.get('email')).to.equal(oldEmail)
+      expect(fresh.get('email_suppressed_reason')).to.equal('spamreport')
+    })
+
     it('changes the email with the link token', async () => {
       const { token } = lastVerification()
       expect(await verifyEmailChange(user.id, { token })).to.have.property('me')

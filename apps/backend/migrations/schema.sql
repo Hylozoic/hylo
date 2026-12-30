@@ -2660,7 +2660,9 @@ CREATE TABLE public.users (
     contact_phone character varying(255),
     last_active_at timestamp with time zone,
     calendar_token character varying(255),
-    is_profile_public boolean DEFAULT false
+    is_profile_public boolean DEFAULT false,
+    email_suppressed_at timestamp with time zone,
+    email_suppressed_reason character varying(32)
 );
 
 
@@ -7944,6 +7946,35 @@ CREATE TABLE public.retention_cache (
 
 ALTER TABLE ONLY public.retention_cache
     ADD CONSTRAINT retention_cache_pkey PRIMARY KEY (cache_key);
+
+CREATE TABLE public.email_events (
+    id bigserial PRIMARY KEY,
+    user_id bigint,
+    email character varying(255) NOT NULL,
+    event character varying(32) NOT NULL,
+    sg_event_id character varying(255) NOT NULL,
+    sg_message_id character varying(255),
+    template character varying(255),
+    reason text,
+    bounce_type character varying(32),
+    url text,
+    occurred_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE ONLY public.email_events
+    ADD CONSTRAINT email_events_sg_event_id_unique UNIQUE (sg_event_id);
+
+ALTER TABLE ONLY public.email_events
+    ADD CONSTRAINT email_events_user_id_foreign FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+CREATE INDEX email_events_email_index ON public.email_events USING btree (email);
+
+CREATE INDEX email_events_occurred_at_index ON public.email_events USING btree (occurred_at);
+
+CREATE INDEX email_events_user_id_index ON public.email_events USING btree (user_id);
+
+CREATE INDEX users_lower_email_index ON public.users USING btree (lower((email)::text));
 
 --
 -- PostgreSQL database dump complete

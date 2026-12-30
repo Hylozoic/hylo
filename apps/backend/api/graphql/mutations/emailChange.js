@@ -195,6 +195,9 @@ export const verifyEmailChange = (fetchOne) => async (userId, { code: providedCo
 
       await fresh.save({
         email: pending.email,
+        // A bounce or spam report was about the old address
+        email_suppressed_at: null,
+        email_suppressed_reason: null,
         email_validated: true,
         settings: omit(fresh.get('settings'), PENDING_EMAIL_SETTING),
         updated_at: new Date()
