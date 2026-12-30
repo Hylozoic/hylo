@@ -36,6 +36,8 @@ export const NON_HOME_VIEW_TYPES = new Set([
 export function viewAcceptedByPostTypes (viewType, acceptedPostTypes) {
   const types = normalizeAcceptedPostTypes(acceptedPostTypes)
   if (types == null) return true
+  // Live rooms are their own group setting, not one of the accepted post types
+  if (viewType === 'live-rooms') return true
   const requiredPostTypes = VIEW_TYPE_TO_POST_TYPES[viewType]
   if (!requiredPostTypes) return true
   return requiredPostTypes.some(postType => types.includes(postType))

@@ -6,6 +6,7 @@ import underlyingDeleteComment from '../../models/comment/deleteComment'
 import underlyingCreateComment, { pushMessageUpdatedToSockets } from '../../models/comment/createComment'
 import underlyingUpdateComment from '../../models/comment/updateComment'
 import { deleteDraftAfterCreate, deleteDraftForContext } from './draft'
+import { assertCanChatInLiveRoom } from './live_rooms'
 
 export async function canDeleteComment (userId, comment) {
   if (comment.get('user_id') === userId) return true
@@ -44,6 +45,8 @@ export async function createComment (userId, data, context) {
 
   const { postId, parentCommentId } = data
   const post = await Post.find(postId)
+  // A live room's chat is its post's comments, and the room may close it, or open it only to its hosts
+  await assertCanChatInLiveRoom(userId, post)
   const parentComment = parentCommentId ? await Comment.find(parentCommentId) : null
   const comment = await underlyingCreateComment(userId, merge(data, { post, parentComment }))
 

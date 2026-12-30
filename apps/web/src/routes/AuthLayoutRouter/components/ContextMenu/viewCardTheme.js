@@ -11,6 +11,7 @@ import { getLocaleFromLocalStorage } from 'util/locale'
 const POST_TYPE_VIEW_COLOR = {
   discussions: POST_TYPES.discussion.primaryColor,
   events: POST_TYPES.event.primaryColor,
+  'live-rooms': POST_TYPES.live_room.primaryColor,
   'requests-and-offers': POST_TYPES.request.primaryColor,
   resources: POST_TYPES.resource.primaryColor,
   projects: POST_TYPES.project.primaryColor,

@@ -386,7 +386,7 @@ const MATCH_REFETCH = 'refetch'
 
 // Mirrors the backend's filterAndSortPosts streamTypes. Tasks aren't among them: a stream shows
 // them only in its "Today in Tasks" summary card, unless the view is for tasks (types or filter)
-export const STREAM_POST_TYPES = ['discussion', 'request', 'offer', 'project', 'proposal', 'event', 'resource']
+export const STREAM_POST_TYPES = ['discussion', 'request', 'offer', 'project', 'proposal', 'event', 'live_room', 'resource']
 const NOTICE_POST_TYPES = ['chat_activity']
 // Sorts where a just-created post is first
 const NEWEST_FIRST_SORTS = [undefined, 'created', 'updated', 'id']

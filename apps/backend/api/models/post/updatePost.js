@@ -13,6 +13,7 @@ import { groupIdsForPost, track } from '../../../lib/analytics/track'
 import { assertCanEditPost } from './postEditPermissions'
 import { changedTaskFields, logTaskEdit, setTaskAssignees } from '../task/assignees'
 import { placeTaskOnBoards } from '../task/placement'
+import { saveLiveRoomForPost } from '../../graphql/mutations/live_rooms'
 
 export default function updatePost (userId, id, params) {
   if (!id) throw new GraphQLError('updatePost called with no ID')
@@ -30,6 +31,7 @@ export default function updatePost (userId, id, params) {
           Post.Type.CHAT,
           Post.Type.DISCUSSION,
           Post.Type.EVENT,
+          Post.Type.LIVE_ROOM,
           Post.Type.OFFER,
           Post.Type.PROJECT,
           Post.Type.PROPOSAL,
@@ -102,6 +104,7 @@ export function afterUpdatingPost (post, opts) {
       updateFollowers(post, transacting)
     ]))
     .then(() => post.isEvent() && Queue.classMethod('Post', 'processEventUpdated', { postId: post.id, eventInviteeIds, userId, eventChanges }))
+    .then(() => saveLiveRoomForPost(post, params, { transacting, userId }))
     .then(() => post.get('type') === 'project' && memberIds && post.setPostMembers(memberIds, { transacting }))
     .then(() => post.isTask() && memberIds && setTaskAssignees({ post, userIds: memberIds, actorId: userId, transacting }))
     // A task that was added to another group needs a column on that group's board

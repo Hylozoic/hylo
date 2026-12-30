@@ -91,6 +91,21 @@ describe('PostHeader', () => {
     expect(screen.getByTestId('post-type-Request')).toBeInTheDocument()
   })
 
+  it('leads a live room with its name, and says who hosts it underneath', () => {
+    render(
+      <PostHeader
+        {...defaultProps}
+        post={buildPost({ type: 'live_room', title: 'Evening Studio' })}
+      />
+    )
+
+    expect(screen.getByTestId('live-room-post-title')).toHaveTextContent('Evening Studio')
+    const hostedBy = screen.getByTestId('live-room-hosted-by')
+    expect(hostedBy).toHaveTextContent('Hosted by')
+    expect(hostedBy).toHaveTextContent('JJ')
+    expect(screen.getByRole('link', { name: 'JJ' })).toBeInTheDocument()
+  })
+
   it('renders post header with action buttons', () => {
     render(
       <PostHeader

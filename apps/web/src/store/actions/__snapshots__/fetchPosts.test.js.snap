@@ -103,6 +103,7 @@ posts: viewPosts(
   isAnonymousVote
   isPublic
   linkPreviewFeatured
+  liveRoom
   location
   meetingLink
   locationObject {
@@ -383,6 +384,7 @@ posts(
   isAnonymousVote
   isPublic
   linkPreviewFeatured
+  liveRoom
   location
   meetingLink
   locationObject {

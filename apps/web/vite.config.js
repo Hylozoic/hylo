@@ -88,7 +88,9 @@ export default defineConfig(({ command }) => ({
       }
     },
     exclude: ['@hylo/shared'],
-    include: ['**/*.scss']
+    // The live rooms media SDK is loaded only when someone comes into a room. Left to be found
+    // then, the dev server re-bundles and reloads the page under the person who just clicked.
+    include: ['**/*.scss', '@cloudflare/realtimekit']
   },
   // `vite preview` serves the built bundle instead of 1400-odd dev modules, which
   // is the difference between seconds and minutes over a relayed Tailscale link.

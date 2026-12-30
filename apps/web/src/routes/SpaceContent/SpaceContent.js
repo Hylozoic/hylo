@@ -204,6 +204,7 @@ export default function SpaceContent ({ parentGroup: parentGroupProp, isOneColum
         <Route path='all/*' element={<ViewContent context='groups' view='all' />} />
         <Route path='discussions/*' element={<ViewContent context='groups' view='discussions' />} />
         <Route path='events/*' element={<ViewContent context='groups' view='events' />} />
+        <Route path='live-rooms/*' element={<ViewContent context='groups' view='live-rooms' />} />
         <Route path='resources/*' element={<ViewContent context='groups' view='resources' />} />
         <Route path='tasks/*' element={<ViewContent context='groups' view='tasks' />} />
         <Route path='projects/*' element={<ViewContent context='groups' view='projects' />} />
