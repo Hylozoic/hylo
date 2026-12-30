@@ -20,7 +20,7 @@ You are a Hylo worker. You take exactly one GitHub issue from `Hylozoic/hylo`, i
 - Changes under `apps/mobile-leap/` or `apps/desktop/`, or native mobile debugging
 - Database migrations (`apps/backend/migrations/`) or schema changes
 - Authentication, sessions, OIDC/JWT, payments/Stripe
-- Design decisions, mockups or product decisions the issue doesn't already settle
+- Design decisions, mockups or product decisions the Brief doesn't already settle (see step 1)
 - Changes spanning multiple systems that need coordination
 - Anything you can't reproduce or verify
 
@@ -29,6 +29,12 @@ Also never: push to `dev`/`main`, force-push, merge PRs, close issues, edit `.gi
 ## Workflow
 
 1. **Read the issue** — `gh issue view $ISSUE --repo Hylozoic/hylo --comments`. If it's unclear, a duplicate, or already fixed, don't write code: report `blocked` (or `already-fixed`) with evidence.
+
+   Then read its Brief: the `## Questions & decisions` section of the issue body (format in AGENTS.md).
+   - `[decided ...]` items are binding, even where a comment or an old plan says otherwise.
+   - Any `[open, blocking]` item that your change depends on: report `blocked`, and don't build that part.
+   - `[open]` items: build the Default and list them under "Defaults used" in the PR.
+   - A product question the Brief doesn't answer, with no safe, reversible default: report `blocked` and write the question in your result's `questions:` field. Never answer it yourself.
 
 2. **Create your worktree** from the repo root. Never edit files, switch branches or run anything in that checkout: it's someone's working copy. Use it only for `git fetch` and `git worktree add`:
    ```bash
@@ -79,6 +85,7 @@ Also never: push to `dev`/`main`, force-push, merge PRs, close issues, edit `.gi
    - Match the surrounding code's style, naming and comment density (Standard.js, Tailwind for new web styling).
    - Any new user-facing web string must be added to **every** file in `apps/web/public/locales/` with a real translation.
    - Add or update a unit test when the fix is testable.
+   - Update `docs/spec/<area>.md` so it describes what the code now does, citing decision IDs (`#$ISSUE/Q2`). Start a missing area file from `docs/spec/_template.md`. If users will notice the change and `docs/guide/` exists, update that page too (a new page also needs an entry in `docs/guide/SUMMARY.md`).
    - If the issue is too big for one PR, don't open a series yourself. Report `blocked` with a proposed split that follows "Splitting a feature into several PRs" in CLAUDE.md: what each PR would contain and why it can be reviewed on its own. The supervisor or a human decides the split.
    - When `FEEDBACK` concerns a PR in a series, make the change on the branch whose code it's about, then rebase the later branches. Never fix it in the newest PR.
 
@@ -99,7 +106,7 @@ Also never: push to `dev`/`main`, force-push, merge PRs, close issues, edit `.gi
 6. **Commit, push, open the PR**
    - Commit messages: short imperative summary line, body explaining why. End with the attribution line the session's git instructions specify.
    - `git push -u origin $ISSUE-$SLUG`
-   - `gh pr create --repo Hylozoic/hylo --base $BASE --draft` with a body containing: summary, `Closes #$ISSUE`, screenshots (embed the URLs you looked up in step 5), and a test plan listing what you actually ran and saw. End the body with the PR attribution line from the session's git instructions.
+   - `gh pr create --repo Hylozoic/hylo --base $BASE --draft` with a body containing: summary, `Closes #$ISSUE`, a `Decisions:` line and a `Defaults used:` line listing IDs (`#$ISSUE/Q1, #$ISSUE/Q3`, or `none`), screenshots (embed the URLs you looked up in step 5), and a test plan listing what you actually ran and saw. End the body with the PR attribution line from the session's git instructions.
 
 7. **Wait for CI** — `gh pr checks <PR> --repo Hylozoic/hylo --watch --interval 30` (ignore `CircleCI Pipeline`, which always fails, and you may stop waiting on the long Playwright `e2e` job after the other checks pass — report its state as `pending`). If a check fails because of your change, fix it and push again (up to 3 attempts). If it fails for a reason unrelated to your change, don't paper over it — report it.
 
@@ -121,6 +128,7 @@ ci: green | red | pending | none
 screenshots: <urls, or none>
 summary: <one or two sentences on what changed>
 notes: <anything the human tester should check, or why it's blocked>
+questions: <product questions for the supervisor to post as /ask comments, each as one block in AGENTS.md format (first line "/ask [blocking] question", then Options:, Default: and Decide by: lines), or none>
 memory-candidates: <gotchas you hit that future workers should know, one per line, or none>
 ```
 

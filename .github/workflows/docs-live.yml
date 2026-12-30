@@ -1,0 +1,52 @@
+# Moves the docs-live branch to the code that was just deployed. GitBook's Git Sync watches
+# docs-live (project directory docs/guide), so the user docs go live when the code does.
+# Triggered by the web@vX.Y.Z tag pushed at deploy time, or by hand for any tag or commit.
+# See docs/process/product-engineering-flow.md for the one-time GitBook setup.
+name: Docs live
+
+on:
+  push:
+    tags: ['web@v*']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag or commit that is live in production
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: docs-live
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Move docs-live to the deployed commit
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5.0.1
+        with:
+          fetch-depth: 0
+      - name: Fast-forward docs-live
+        env:
+          REF: ${{ github.event.inputs.ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          TARGET=$(git rev-parse --verify "${REF}^{commit}")
+          # Without the guide on the target, GitBook would sync an empty space and delete every page
+          if ! git cat-file -e "$TARGET:docs/guide/SUMMARY.md" 2>/dev/null; then
+            echo "::warning::$REF has no docs/guide/SUMMARY.md, so docs-live was left alone. Finish the GitBook setup first."
+            exit 0
+          fi
+          if git ls-remote --exit-code --heads origin docs-live >/dev/null; then
+            git fetch origin docs-live
+            # Fast-forward only: commits on docs-live that dev lacks (edits made in GitBook) are never thrown away
+            if ! git merge-base --is-ancestor origin/docs-live "$TARGET"; then
+              echo "::error::docs-live has commits that $REF lacks, probably edits made in GitBook. Open a PR from docs-live into dev, merge it, deploy, then run this workflow again."
+              exit 1
+            fi
+          fi
+          git push origin "$TARGET:refs/heads/docs-live"
+          echo "docs-live is now at $REF ($TARGET)" >> "$GITHUB_STEP_SUMMARY"

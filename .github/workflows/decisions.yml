@@ -1,0 +1,35 @@
+# Applies /ask and /decide comments to the "Questions & decisions" section of the
+# issue or PR body (the Brief). See docs/process/product-engineering-flow.md.
+# Runs the scripts from the default branch, never from a PR, so comment text is only data.
+name: Decisions
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+# One run per issue at a time. GitHub keeps only the newest pending run, but every run
+# replays all commands on the issue, so a dropped run is caught up by the next one.
+concurrency:
+  group: decisions-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply /ask and /decide
+    if: startsWith(github.event.comment.body, '/ask') || startsWith(github.event.comment.body, '/decide')
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const run = require('./.github/scripts/decisions-run.js')
+            await run({ context, core, github })
