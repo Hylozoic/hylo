@@ -7,6 +7,7 @@ import { senderNameForGroup } from '../../../lib/email/senderNameViaHylo'
 import RedisClient from '../../services/RedisClient'
 import sentry from '../../../lib/sentry'
 import { getLocaleStrings } from '../../../lib/i18n/locales'
+import { findOutsideMembers } from '../group/outsideMentions'
 const MAX_PUSH_NOTIFICATION_LENGTH = 140
 
 export async function notifyAboutMessage ({ commentId }) {
@@ -76,9 +77,12 @@ export const sendDigests = async () => {
       try {
         const followers = await post.followers().fetch()
 
-        const sends = await Promise.map(followers.models, async user => {
+        const recipients = followers.models.map(user => ({ user, comments }))
+          .concat(await outsideMentionRecipients({ post, comments, followers }))
+
+        const sends = await Promise.map(recipients, async ({ user, comments, outsideSpace }) => {
           try {
-            return await sendDigestForUser({ post, comments, user })
+            return await sendDigestForUser({ post, comments, user, outsideSpace })
           } catch (err) {
             sails.log.error(`Comment.sendDigests: error sending digest for post ${post.id} to user ${user.id}: ${err.message}`, err.stack)
             sentry.error(err, null, { postId: post.id, userId: user.id })
@@ -114,12 +118,41 @@ function digestTimeZone (timeZone) {
   }
 }
 
-async function sendDigestForUser ({ post, comments, user }) {
-  if (user.pivot.get('muted_at')) return
+/**
+ * People mentioned in these comments from outside the post's space. They don't follow the post, so
+ * they get only the comments that mention them, if their parent-group emails are on.
+ * @returns {Promise<Array<{user: User, comments: Array<Comment>, outsideSpace: Group}>>}
+ */
+async function outsideMentionRecipients ({ post, comments, followers }) {
+  if (post.get('type') === Post.Type.THREAD) return []
+  const followerIds = followers.map(user => String(user.id))
+  const recipients = new Map()
+  for (const comment of comments.models) {
+    const outsideMembers = await findOutsideMembers({
+      actorId: comment.get('user_id'),
+      groupIds: post.relations.groups.map(group => group.id),
+      userIds: RichText.getUserMentions(comment.text()).filter(id => !followerIds.includes(id))
+    })
+    for (const [userId, { space, blocked }] of outsideMembers) {
+      if (blocked) continue
+      if (!recipients.has(userId)) recipients.set(userId, { comments: [], outsideSpace: space })
+      recipients.get(userId).comments.push(comment)
+    }
+  }
+
+  return compact(await Promise.all([...recipients].map(async ([userId, recipient]) => {
+    const parentMembership = await GroupMembership.forPair(userId, recipient.outsideSpace.get('parent_id')).fetch()
+    if (!parentMembership?.getSetting('sendEmail')) return null
+    return { ...recipient, user: await User.find(userId) }
+  })))
+}
+
+async function sendDigestForUser ({ post, comments, user, outsideSpace }) {
+  if (user.pivot?.get('muted_at')) return
 
   // select comments not written by this user and newer than user's last
   // read time.
-  let lastReadAt = user.pivot.get('last_read_at')
+  let lastReadAt = user.pivot?.get('last_read_at')
   if (lastReadAt) lastReadAt = new Date(lastReadAt)
   const locale = normalizeLocaleToFull(user.get('settings')?.locale || 'en-US')
   const timeZone = digestTimeZone(post.get('timezone'))
@@ -180,7 +213,7 @@ async function sendDigestForUser ({ post, comments, user }) {
   } else {
     if (!(await user.enabledNotification(Notification.TYPE.Comment, Notification.MEDIUM.Email))) return
 
-    const routeGroup = await post.groupForFrontendRouteForUser(user.id)
+    const routeGroup = outsideSpace || await post.groupForFrontendRouteForUser(user.id)
 
     const commentData = filtered.map(presentComment)
     const hasMention = ({ text }) =>
@@ -208,7 +241,8 @@ async function sendDigestForUser ({ post, comments, user }) {
           : getLocaleStrings(locale).commentDigestNewCommentsOn()
       },
       sender: {
-        reply_to: Email.postReplyAddress(post.id, user.id),
+        // Replying by email adds a comment, so someone who isn't in the space gets no reply address
+        ...(!outsideSpace && { reply_to: Email.postReplyAddress(post.id, user.id) }),
         name: routeGroup ? await senderNameForGroup(routeGroup, locale) : getLocaleStrings(locale).theTeamAtHylo
       }
     })

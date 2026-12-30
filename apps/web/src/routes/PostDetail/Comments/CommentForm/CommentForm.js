@@ -296,6 +296,7 @@ const CommentForm = forwardRef(function CommentForm ({
               containerClassName='min-w-0'
               className='w-full min-w-0 max-h-[200px] overflow-y-auto cursor-text [&_.ProseMirror]:w-full'
               groupIds={groupIds}
+              suggestParentMembers
               readOnly={!currentUser}
               blurOnScroll={false}
               onUpdate={handleEditorUpdate}

@@ -773,6 +773,25 @@ module.exports = bookshelf.Model.extend(merge({
     })
   },
 
+  /**
+   * Whether @mentioning a parent-group member who isn't in this space notifies them.
+   * Only spaces any parent-group member could join unaided: not hidden, role-gated, paid,
+   * draft or archived. Joining a track or funding round space is enrolling, so not those either.
+   */
+  mentionsNotifyParentMembers () {
+    const requiredRoles = this.get('required_roles')
+    return this.get('type') === 'space' &&
+      !!this.get('parent_id') &&
+      !!this.get('active') &&
+      this.get('accessibility') === Group.Accessibility.OPEN &&
+      this.get('visibility') !== Group.Visibility.HIDDEN &&
+      !(Array.isArray(requiredRoles) && requiredRoles.length > 0) &&
+      !this.get('paywall') &&
+      ![Group.Status.DRAFT, Group.Status.ARCHIVED].includes(this.get('status')) &&
+      !this.get('track_id') &&
+      !this.get('funding_round_id')
+  },
+
   // ******** Setters ********** //
 
   async addChild (childGroup, { transacting } = {}) {

@@ -17,7 +17,7 @@ export default forwardRef(({ items: initialItems, command, editor, onLoadMore, .
     if (!hasMore || loading || !onLoadMore) return
     setLoading(true)
     try {
-      const result = await onLoadMore(items.length, initialItems.query)
+      const result = await onLoadMore(items.length, initialItems.query, items)
       if (result?.items) {
         setItems(prev => [...prev, ...result.items])
         setHasMore(result.hasMore)
@@ -113,6 +113,9 @@ export default forwardRef(({ items: initialItems, command, editor, onLoadMore, .
               <Avatar avatarUrl={item.avatarUrl} tiny className='suggestion-list-item-avatar' />
             )}
             {item.suggestionLabel}
+            {item.notInSpace && (
+              <span className='ml-2 text-xs opacity-70 whitespace-nowrap'>{t('Not in this space')}</span>
+            )}
           </button>
         ))
         : (

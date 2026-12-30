@@ -1838,6 +1838,7 @@ function PostEditorInner ({
                 onInsertEmoji={handleInsertEmoji}
                 contentHTML={editorInitialContent}
                 groupIds={groupIds}
+                suggestParentMembers
                 showMenu
                 readOnly={loading}
                 ref={editorRef}

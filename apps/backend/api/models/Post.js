@@ -13,6 +13,7 @@ import { incrementNewPostCount } from './post/createPost'
 import rehostAndAttachImages from './post/rehostAndAttachImages'
 import upsertChatActivityNoticeForPost from './post/upsertChatActivityNotice'
 import EnsureLoad from './mixins/EnsureLoad'
+import { findOutsideMembers } from './group/outsideMentions'
 import { countTotal } from '../../lib/util/knex'
 import { refineMany, refineOne } from './util/relations'
 import ProjectMixin from './project/mixin'
@@ -693,13 +694,30 @@ module.exports = bookshelf.Model.extend(Object.assign({
     let activitiesToCreate = []
 
     const mentions = RichText.getUserMentions(this.details())
-    const mentioned = mentions.map(userId => ({
-      reader_id: userId,
-      post_id: this.id,
-      actor_id: this.get('user_id'),
-      reason: 'mention'
-    }))
+    const outsideMembers = await findOutsideMembers({
+      actorId: this.get('user_id'),
+      groupIds: groups.map(group => group.id),
+      userIds: mentions
+    })
+    const mentioned = mentions
+      .filter(userId => !outsideMembers.get(String(userId))?.blocked)
+      .map(userId => {
+        const outside = outsideMembers.get(String(userId))
+        return {
+          reader_id: userId,
+          post_id: this.id,
+          actor_id: this.get('user_id'),
+          reason: 'mention',
+          ...(outside && { group_id: outside.space.id, meta: { outsideSpace: true } })
+        }
+      })
     activitiesToCreate = activitiesToCreate.concat(mentioned)
+
+    // People mentioned from outside a space carry the same reasons as a mentioned member, so the
+    // same rules pick their media (no email for a chat, the postNotifications setting)
+    const outsideIdsFor = group => [...outsideMembers]
+      .filter(([, { space, blocked }]) => !blocked && space.id === group.id)
+      .map(([userId]) => userId)
 
     // Activities get created for every chat or post, and then we decide whether to send notifications for them in Activity.generateNotificationMedia
     if (this.get('type') === Post.Type.CHAT) {
@@ -707,7 +725,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
       // generateNotificationMedia applies postNotifications (all / important / none).
       const members = await Promise.all(groups.map(async group => {
         const userIds = await group.members().fetch().then(u => u.pluck('id'))
-        return userIds.map(userId => ({
+        return userIds.concat(outsideIdsFor(group)).map(userId => ({
           reader_id: userId,
           post_id: this.id,
           actor_id: this.get('user_id'),
@@ -722,7 +740,7 @@ module.exports = bookshelf.Model.extend(Object.assign({
       // XXX: no notifications sent for Actions right now
       const members = await Promise.all(groups.map(async group => {
         const userIds = await group.members().fetch().then(u => u.pluck('id'))
-        const newPosts = userIds.map(userId => ({
+        const newPosts = userIds.concat(outsideIdsFor(group)).map(userId => ({
           reader_id: userId,
           post_id: this.id,
           actor_id: this.get('user_id'),
