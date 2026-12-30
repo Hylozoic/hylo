@@ -32,6 +32,36 @@ describe('Group', function () {
     expect(parsed.required_roles).to.deep.equal([1, 2])
   })
 
+  describe('update with a description', function () {
+    let group, user
+
+    before(async function () {
+      user = await factories.user().save()
+      group = await factories.group({ description: 'Legacy\n\ntext' }).save()
+    })
+
+    it('keeps editor formatting and strips unsafe HTML', async function () {
+      await group.update({
+        description: '<h2>About</h2><p><strong>Us</strong><script>alert(1)</script></p><img src="x" onerror="alert(2)">'
+      }, user.id)
+      await group.refresh()
+      expect(group.get('description')).to.equal('<h2>About</h2><p><strong>Us</strong></p><img src="x"/>')
+    })
+
+    it('stores plain text untouched', async function () {
+      const text = 'We <3 this.\n\nWrite to <hi@example.org>'
+      await group.update({ description: text }, user.id)
+      await group.refresh()
+      expect(group.get('description')).to.equal(text)
+    })
+
+    it('can be cleared', async function () {
+      await group.update({ description: '' }, user.id)
+      await group.refresh()
+      expect(group.get('description')).to.equal('')
+    })
+  })
+
   it('creates with default banner and avatar', async function () {
     const data = {
       name: 'my group',
@@ -821,6 +851,28 @@ describe('Group', function () {
       updatedMemberships.models.forEach(membership => {
         expect(membership.get('project_role_id')).to.equal(project_role_id)
       })
+    })
+  })
+
+  describe('toMurmurationsObject', function () {
+    const publishedDescription = async description => {
+      const group = await factories.group({ description }).save()
+      return (await group.toMurmurationsObject()).description
+    }
+
+    it('publishes an HTML description as plain text', async function () {
+      const sentence = 'We grow food together and share it. '.repeat(4).trim()
+      const html = `<h2>Our Work</h2><p>${sentence}</p><p>Seeds &amp; <strong>soil</strong><br><a href="https://hylo.com">Join us</a></p><img src="https://hylo.com/a.png">`
+      expect(await publishedDescription(html)).to.equal(`Our Work\n\n${sentence}\n\nSeeds & soil\nJoin us`)
+    })
+
+    it('publishes a plain text description as stored', async function () {
+      const text = 'We <3 this.\n\nWrite to <hi@example.org>\nor drop in.'
+      expect(await publishedDescription(text)).to.equal(text)
+    })
+
+    it('publishes an empty string when there is no description', async function () {
+      expect(await publishedDescription(null)).to.equal('')
     })
   })
 

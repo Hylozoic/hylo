@@ -114,6 +114,39 @@ export function textLengthHTML (htmlOrText, options) {
 }
 
 const MARKDOWN_EXTRA_TAGS = ['del', 'table', 'thead', 'tbody', 'tr', 'th', 'td']
+// A real tag, so not an email or link in angle brackets (<a@b.org>, <https://b.org>)
+const HTML_TAG = /<\/?[a-z][a-z0-9]*([\s/][^>]*)?>/i
+// The editor always wraps its content in a block element
+const EDITOR_HTML = /^\s*<(blockquote|div|h[1-6]|hr|iframe|img|ol|p|pre|ul|video)[\s/>]/i
+
+/** True when text contains HTML tags, whether it came from the editor or was typed into plain text. */
+export function hasHTMLTags (text) {
+  return typeof text === 'string' && HTML_TAG.test(text)
+}
+
+/**
+ * Sanitizes editor HTML stored raw (group pages, group descriptions), keeping
+ * embed video tags that HyloHTML turns into YouTube and Vimeo iframes.
+ */
+export function sanitizeHTML (contentHTML) {
+  if (!contentHTML) return contentHTML
+  const options = insaneOptions()
+  return insane(contentHTML, {
+    ...options,
+    allowedTags: [...options.allowedTags, 'video'],
+    allowedAttributes: { ...options.allowedAttributes, video: ['src', 'data-type'] }
+  })
+}
+
+/**
+ * HTML for display and the editor. Saved editor HTML is sanitized as-is.
+ * Legacy plain text and markdown are converted first, including any that has a few HTML tags typed into it.
+ */
+export function richTextToHTML (value) {
+  if (!value) return ''
+  if (EDITOR_HTML.test(value)) return sanitizeHTML(value) || ''
+  return markdown(value)
+}
 
 /**
  * Converts markdown to sanitized HTML. marked passes raw HTML through, so the output is always sanitized.
