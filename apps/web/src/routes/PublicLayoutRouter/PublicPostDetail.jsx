@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import Div100vh from 'react-div-100vh'
 import { useDispatch } from 'react-redux'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
+import { addQuerystringToPath } from '@hylo/navigation'
 import { AnalyticsEvents } from '@hylo/shared'
 import Loading from 'components/Loading'
 import PostDetail from 'routes/PostDetail'
@@ -21,6 +22,14 @@ async function loadTeaser (dispatch, postId) {
   } catch {
     return null
   }
+}
+
+// The private-post page must never sit at an address that says anything about a group. Email links
+// carry the group's name (ctcn) and map links its slug (group), so only these params are kept.
+const TEASER_PARAMS = ['commentId', 'ctt', 'cti']
+
+function teaserPath (postId, location) {
+  return addQuerystringToPath(`/post/${postId}`, getQuerystringParam(TEASER_PARAMS, location))
 }
 
 export default function PublicPostDetail (props) {
@@ -49,6 +58,7 @@ export default function PublicPostDetail (props) {
         const postTeaser = unfollowRequested ? null : await loadTeaser(dispatch, postId)
         if (cancelled) return
         if (postTeaser?.exists) {
+          navigate(teaserPath(postId, location), { replace: true })
           setTeaser(postTeaser)
         } else {
           navigate('/login?returnToUrl=' + encodeURIComponent(postPath), { replace: true })
@@ -65,7 +75,7 @@ export default function PublicPostDetail (props) {
   }
 
   if (teaser) {
-    return <PrivatePostTeaser group={teaser.group} postPath={postPath} />
+    return <PrivatePostTeaser group={teaser.group} postPath={teaserPath(postId, location)} />
   }
 
   return (

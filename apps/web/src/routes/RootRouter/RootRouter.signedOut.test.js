@@ -1,6 +1,8 @@
 import React from 'react'
 import { graphql, HttpResponse } from 'msw'
-import { AllTheProviders, render, screen } from 'util/testing/reactTestingLibraryExtended'
+import { Helmet } from 'react-helmet'
+import { useLocation } from 'react-router-dom'
+import { AllTheProviders, cleanup, render, screen } from 'util/testing/reactTestingLibraryExtended'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
 import RootRouter from './RootRouter'
 
@@ -37,7 +39,64 @@ function mockSignedOutReader ({ publicPost }) {
   )
 }
 
+function CurrentAddress () {
+  const { pathname, search, hash } = useLocation()
+  return <div data-testid='current-address'>{pathname + search + hash}</div>
+}
+
+const HIDDEN_SLUG = 'real-hidden-group'
+const MADE_UP_SLUG = 'made-up-group'
+
+// Everything a signed-out visitor could compare after opening a post in a private group
+async function openPrivatePost (path) {
+  const requests = []
+  mockSignedOutReader({ publicPost: false })
+  mockGraphqlServer.use(graphql.query('FetchPostTeaser', () => HttpResponse.json({
+    data: { postTeaser: { exists: true, group: null } }
+  })))
+  const recordRequest = async ({ request }) => requests.push(await request.clone().text())
+  mockGraphqlServer.events.on('request:start', recordRequest)
+
+  const { container } = render(<><RootRouter /><CurrentAddress /></>, { wrapper: AllTheProviders({}, [path]) })
+  await screen.findByRole('heading', { name: 'This post is in a private group' })
+  const result = {
+    address: screen.getByTestId('current-address').textContent,
+    html: container.innerHTML,
+    head: { title: Helmet.peek().title, meta: Helmet.peek().metaTags },
+    // Events are sent in the background, so the order and the time can differ
+    requests: requests.map(body => body.replace(/"occurredAt":"[^"]*"/g, '')).sort()
+  }
+  mockGraphqlServer.events.removeListener('request:start', recordRequest)
+  cleanup()
+  return result
+}
+
 describe('RootRouter signed out', () => {
+  // Otherwise the page would confirm that the group in the link exists
+  describe('a link to a post in a private group', () => {
+    it.each([
+      ['/groups/SLUG/post/91', '/post/91'],
+      ['/groups/SLUG/all/post/91', '/post/91'],
+      ['/groups/SLUG/map/post/91?hideDrawer=true&group=SLUG', '/post/91'],
+      ['/groups/SLUG/chat/post/91?commentId=7', '/post/91?commentId=7'],
+      ['/groups/SLUG/chat/general/post/91', '/post/91'],
+      ['/groups/SLUG/custom/5/post/91', '/post/91'],
+      ['/groups/SLUG/topics/news/post/91', '/post/91'],
+      ['/groups/SLUG/members/3/post/91', '/post/91'],
+      ['/groups/SLUG/all/post/91?ctt=post_email&cti=3&ctcn=SLUG', '/post/91?ctt=post_email&cti=3'],
+      ['/post/91?ctcn=SLUG#SLUG', '/post/91'],
+      ['/post/91/SLUG', '/post/91']
+    ])('is the same page at the same address whether or not the group exists: %s', async (link, address) => {
+      const hidden = await openPrivatePost(link.replaceAll('SLUG', HIDDEN_SLUG))
+      const madeUp = await openPrivatePost(link.replaceAll('SLUG', MADE_UP_SLUG))
+
+      expect(hidden.address).toBe(address)
+      expect(hidden.requests.length).toBeGreaterThan(0)
+      expect(JSON.stringify(hidden)).not.toContain(HIDDEN_SLUG)
+      expect(madeUp).toEqual(hidden)
+    })
+  })
+
   it('keeps the query string when a group post link sends the reader to log in', async () => {
     mockSignedOutReader({ publicPost: false })
 

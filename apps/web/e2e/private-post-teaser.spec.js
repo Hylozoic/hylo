@@ -53,6 +53,40 @@ async function expectSignupToReturnTo (page, path) {
   expect((await sendRequest).postDataJSON().variables.returnToUrl).toBe(path)
 }
 
+/** Everything a signed-out visitor could compare after following a link, minus the link itself. */
+async function visitSignedOut (browser, path, endsAt) {
+  const context = await browser.newContext({ ...test.info().project.use, storageState: { cookies: [], origins: [] } })
+  const page = await context.newPage()
+  await ensureHyloCookieConsent(page)
+  const api = []
+  page.on('response', response => {
+    if (!response.url().includes('/noo/graphql')) return
+    const { query, variables } = response.request().postDataJSON()
+    // Analytics events carry a random visitor id and the time
+    if (query.includes('RecordEvents')) {
+      api.push(variables.events.map(({ name, properties }) => JSON.stringify({ name, properties })).join())
+    } else {
+      api.push(response.text().then(body => JSON.stringify({ query, variables, status: response.status(), body })))
+    }
+  })
+  await page.goto(path)
+  await expect(page).toHaveURL(endsAt, uiTimeout)
+  await waitPastRootSessionLoading(page)
+  await expect(page.getByTestId('private-post-teaser').or(page.locator('#email'))).toBeVisible(uiTimeout)
+  await expect.poll(() => api.some(entry => typeof entry === 'string' && entry.includes('Login Wall Hit')), uiTimeout).toBe(true)
+  const seen = {
+    address: page.url(),
+    title: await page.title(),
+    meta: await page.locator('meta').evaluateAll(tags => tags.map(tag => tag.outerHTML).sort()),
+    text: await page.locator('body').innerText(),
+    links: await page.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href'))),
+    historyLength: await page.evaluate(() => window.history.length),
+    api: (await Promise.all(api)).sort()
+  }
+  await context.close()
+  return seen
+}
+
 test.afterEach(async ({ request }) => {
   for (const id of createdPostIds) await graphql(request, 'mutation ($id: ID) { deletePost(id: $id) { success } }', { id })
   createdPostIds = []
@@ -109,4 +143,37 @@ test('a post that does not exist still goes to the login page', async ({ browser
   await expect(page).toHaveURL(/\/login$/, uiTimeout)
   await expect(page.locator('#email')).toBeVisible(uiTimeout)
   await context.close()
+})
+
+// If any of these differed, the page would confirm that the group in the link exists
+test('a link to a post looks the same whether or not the group in it exists', async ({ browser, request }) => {
+  const postId = await createMembersOnlyPost(request, PRIVATE_GROUP_SLUG, `E2E teaser link ${Date.now()}`)
+  const madeUpSlug = 'e2e-no-such-group'
+  const otherHiddenSlug = 'e2e-join-hidden-closed'
+
+  const toPostPage = [
+    slug => `/groups/${slug}/post/${postId}`,
+    slug => `/groups/${slug}/all/post/${postId}?ctt=post_email&ctcn=${slug}`
+  ]
+  // Not redirected to the post, so these must stay on the login page
+  const toLogin = [
+    slug => `/groups/${slug}/spaces/garden/post/${postId}`,
+    slug => `/groups/${slug}/chat?postId=${postId}`
+  ]
+  for (const [links, endsAt] of [[toPostPage, new RegExp(`/post/${postId}(\\?ctt=post_email)?$`)], [toLogin, /\/login$/]]) {
+    for (const link of links) {
+      const hidden = await visitSignedOut(browser, link(PRIVATE_GROUP_SLUG), endsAt)
+      if (links === toPostPage) {
+        expect(hidden.title).toBe('This post is in a private group | Hylo')
+        expect(JSON.stringify(hidden)).not.toContain(PRIVATE_GROUP_SLUG)
+      } else {
+        expect(hidden.text).not.toContain('private group')
+      }
+      for (const slug of [madeUpSlug, otherHiddenSlug]) {
+        const other = await visitSignedOut(browser, link(slug), endsAt)
+        const asHidden = JSON.parse(JSON.stringify(other).replaceAll(slug, PRIVATE_GROUP_SLUG))
+        expect(asHidden, link(slug)).toEqual(hidden)
+      }
+    }
+  }
 })

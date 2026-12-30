@@ -58,7 +58,7 @@ describe('a post that is not public', () => {
 
   it('shows the private-group page, which returns to the post either way', async () => {
     mockTeaser({ exists: true, group: null })
-    useLocation.mockReturnValue({ pathname: '/post/1', search: '?ctt=x' })
+    useLocation.mockReturnValue({ pathname: '/post/1', search: '?ctt=x&ctcn=Secret%20Garden' })
 
     renderPublicPostDetail()
 

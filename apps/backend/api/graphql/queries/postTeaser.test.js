@@ -167,6 +167,15 @@ describe('postTeaser', () => {
     expect(data.post).to.equal(null)
   })
 
+  // The web app asks this for group links it doesn't redirect to the post
+  it('answers the same about a Hidden, a Protected and a missing group', async () => {
+    for (const slug of [hiddenGroup.get('slug'), protectedGroup.get('slug'), `missing-${randomUUID()}`]) {
+      const { data, errors } = await run(`{ group(slug: "${slug}") { id visibility } }`)
+      expect(errors).to.equal(undefined)
+      expect(data.group).to.equal(null)
+    }
+  })
+
   it('answers nothing to someone who is signed in', async () => {
     const post = await createPost([publicGroup])
     const { data } = await run(`{ postTeaser(id: "${post.id}") { exists } }`, author.id)
