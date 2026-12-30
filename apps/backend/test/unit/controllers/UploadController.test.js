@@ -56,6 +56,19 @@ describe('UploadController', () => {
       })
     })
 
+    it('answers 422 for a file over the upload limit', () => {
+      nock('https://example.com').get('/big.mp4').reply(200, 'x', { 'Content-Length': String(51 * 1048576) })
+      req.session.userId = '42'
+      req.params.type = 'userAvatar'
+      req.params.id = '42'
+      req.params.url = 'https://example.com/big.mp4'
+      return UploadController.create(req, res)
+      .then(() => {
+        expect(res.statusCode).to.equal(422)
+        expect(res.body.error).to.equal('Validation error: File is larger than the 50 MB upload limit')
+      })
+    })
+
     it('returns a 422 with a code, not a server error, when the remote site refuses the download', () => {
       const remote = nock('https://files.example').get('/report.pdf').reply(403, 'Forbidden')
       Object.assign(req.params, { type: 'post', id: 'new', url: 'https://files.example/report.pdf' })

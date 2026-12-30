@@ -215,6 +215,10 @@ module.exports = bookshelf.Model.extend({
     return getLocaleStrings(locale).textForFundingRoundPhaseTransition({ fundingRoundTitle, phase })
   },
 
+  textForUsageAlmostOut: function (group, meter, percent, locale) {
+    return getLocaleStrings(locale).textForUsageAlmostOut({ groupName: group.get('name'), meter, percent })
+  },
+
   textForFundingRoundReminder: function (fundingRoundTitle, reminderType, locale) {
     return fundingRoundTitle + ': ' + getLocaleStrings(locale).textForFundingRoundReminder({ reminderType })
   }

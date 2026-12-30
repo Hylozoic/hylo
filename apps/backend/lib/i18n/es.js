@@ -1,3 +1,13 @@
+// What a group can run out of (the meters in lib/metering.js), as it reads in a sentence
+const usageMeterNames = {
+  ai_tokens: 'tokens de IA',
+  room_video_seconds: 'minutos de sala de video',
+  room_audio_seconds: 'minutos de sala de audio',
+  recording_seconds: 'minutos de grabación',
+  caption_seconds: 'minutos de subtítulos',
+  storage_bytes: 'almacenamiento'
+}
+
 exports.es = {
   apiInviteMessageContent: (name) => `${name} se complace en invitarlo a unirse a nuestra comunidad en Hylo.`,
   apiInviteMessageSubject: (name) => `Únete a mí ${name} en Hylo!`,
@@ -129,6 +139,10 @@ exports.es = {
     }
     return `${reminderMessages[reminderType] || 'Fecha límite próxima'}`
   },
+  textForUsageAlmostOut: ({ groupName, meter, percent }) => `Casi sin ${usageMeterNames[meter] || 'recursos'}: ${groupName} ha usado el ${percent}% de su cupo`,
+  usageAlmostOutEmailSubject: ({ groupName, meter }) => `${groupName} está casi sin ${usageMeterNames[meter] || 'recursos'}`,
+  usageAlmostOutEmailBody: ({ groupName, meter, percent }) => `${groupName} ha usado el ${percent}% de su cupo de ${usageMeterNames[meter] || 'recursos'}. Cuando se agote, lo que lo usa se detendrá hasta que agregues más o empiece un nuevo cupo. Nunca se te cobrará de más.`,
+  usageAlmostOutEmailLink: () => 'Ver el uso y agregar más',
   publicListingApprovedSubject: (name) => `Tu grupo ${name} ha sido añadido a los comunes`,
   publicListingDeniedSubject: (name) => `Novedades sobre tu solicitud para añadir ${name} a los comunes`,
   publicListingApprovedBody: (name) => `¡Buenas noticias! ${name} ha sido añadido a los comunes. Tu grupo ahora aparece en el Explorador de Grupos público y en el mapa público, y los miembros pueden compartir publicaciones en el flujo público.`,

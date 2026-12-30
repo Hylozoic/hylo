@@ -13,6 +13,7 @@ import AppearanceTab from './AppearanceTab'
 import NotificationSettingsTab from './NotificationSettingsTab'
 import AccountSettingsTab from './AccountSettingsTab/AccountSettingsTab'
 import SavedSearchesTab from './SavedSearchesTab/SavedSearchesTab'
+import SupportHyloTab from './SupportHyloTab/SupportHyloTab'
 import AuthorizedAppsTab from './AuthorizedAppsTab/AuthorizedAppsTab'
 import FullPageModal from 'routes/FullPageModal'
 import deactivateMe from 'store/actions/deactivateMe'
@@ -114,6 +115,11 @@ const UserSettings = () => {
       name: t('Saved Searches'),
       path: 'saved-searches',
       component: <SavedSearchesTab />
+    },
+    {
+      name: t('Support Hylo'),
+      path: 'support',
+      component: <SupportHyloTab />
     },
     {
       name: t('Authorized apps'),

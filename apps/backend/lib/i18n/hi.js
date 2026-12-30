@@ -1,3 +1,13 @@
+// What a group can run out of (the meters in lib/metering.js), as it reads in a sentence
+const usageMeterNames = {
+  ai_tokens: 'AI टोकन',
+  room_video_seconds: 'वीडियो रूम मिनट',
+  room_audio_seconds: 'ऑडियो रूम मिनट',
+  recording_seconds: 'रिकॉर्डिंग मिनट',
+  caption_seconds: 'कैप्शन मिनट',
+  storage_bytes: 'स्टोरेज'
+}
+
 exports.hi = {
   apiInviteMessageContent: (name) => `${name} आपको Hylo पर हमारे समुदाय में शामिल होने के लिए आमंत्रित करते हुए खुश हैं।`,
   apiInviteMessageSubject: (name) => `Hylo पर ${name} में मेरे साथ जुड़ें!`,
@@ -127,6 +137,10 @@ exports.hi = {
     }
     return `${reminderMessages[reminderType] || 'समय सीमा निकट है'}`
   },
+  textForUsageAlmostOut: ({ groupName, meter, percent }) => `${usageMeterNames[meter] || 'उपलब्ध सीमा'} लगभग खत्म: ${groupName} ने अपनी सीमा का ${percent}% इस्तेमाल कर लिया है`,
+  usageAlmostOutEmailSubject: ({ groupName, meter }) => `${groupName}: ${usageMeterNames[meter] || 'उपलब्ध सीमा'} लगभग खत्म`,
+  usageAlmostOutEmailBody: ({ groupName, meter, percent }) => `${groupName} ने अपनी सीमा का ${percent}% इस्तेमाल कर लिया है (${usageMeterNames[meter] || 'उपलब्ध सीमा'})। सीमा खत्म होने पर इसका इस्तेमाल करने वाली सुविधाएँ तब तक रुक जाएँगी जब तक आप और न जोड़ें या नई सीमा शुरू न हो। आपसे कभी अतिरिक्त शुल्क नहीं लिया जाता।`,
+  usageAlmostOutEmailLink: () => 'उपयोग देखें और जोड़ें',
   publicListingApprovedSubject: (name) => `आपका समूह ${name} कॉमन्स में जोड़ दिया गया है`,
   publicListingDeniedSubject: (name) => `${name} को कॉमन्स में जोड़ने के आपके अनुरोध पर अपडेट`,
   publicListingApprovedBody: (name) => `खुशखबरी! ${name} को कॉमन्स में जोड़ दिया गया है। आपका समूह अब सार्वजनिक ग्रुप एक्सप्लोरर और सार्वजनिक मानचित्र पर दिखाई देता है, और सदस्य सार्वजनिक स्ट्रीम में पोस्ट साझा कर सकते हैं।`,

@@ -27,5 +27,6 @@ export const EMAIL_REASONS = new Set([
   'taskStatusChanged',
   'fundingRoundNewSubmission',
   'fundingRoundPhaseTransition',
-  'fundingRoundReminder'
+  'fundingRoundReminder',
+  'usageAlmostOut'
 ])

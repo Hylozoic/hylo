@@ -183,7 +183,8 @@ module.exports = bookshelf.Model.extend({
     TaskDueSoon: 'taskDueSoon', // a task you are on is due tomorrow or today
     FundingRoundNewSubmission: 'fundingRoundNewSubmission', // New submission to a funding round
     FundingRoundPhaseTransition: 'fundingRoundPhaseTransition', // Phase transition in a funding round
-    FundingRoundReminder: 'fundingRoundReminder' // Reminder for funding round deadline
+    FundingRoundReminder: 'fundingRoundReminder', // Reminder for funding round deadline
+    UsageAlmostOut: 'usageAlmostOut' // A group is almost out of something Hylo Pro meters (to its stewards)
   },
 
   find: function (id, options) {
@@ -328,7 +329,8 @@ module.exports = bookshelf.Model.extend({
     const skipPostLoad = [
       this.Reason.ApprovedJoinRequest,
       this.Reason.JoinRequest,
-      this.Reason.GroupInvitation
+      this.Reason.GroupInvitation,
+      this.Reason.UsageAlmostOut
     ].includes(reason)
     if (!skipPostLoad) await activity.load('post.groups')
 

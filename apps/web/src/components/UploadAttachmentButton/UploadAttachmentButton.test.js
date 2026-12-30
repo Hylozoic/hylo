@@ -1,8 +1,10 @@
 import React from 'react'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
-import uploadAttachment from 'store/actions/uploadAttachment'
+import { PRO_PLUS_UPLOAD_LIMIT_BYTES, PRO_UPLOAD_LIMIT_BYTES } from '@hylo/shared'
+import { filestackPicker } from 'client/filestack'
 import { CHAT_ID_FOR_NEW } from 'components/AttachmentManager/AttachmentManager.store'
+import orm from 'store/models'
+import { AllTheProviders, fireEvent, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import UploadAttachmentButton from './UploadAttachmentButton'
 
 const mockDispatch = jest.fn()
@@ -13,20 +15,9 @@ jest.mock('react-redux', () => ({
 
 jest.mock('sonner', () => ({ toast: { error: jest.fn() } }))
 
-jest.mock('store/actions/uploadAttachment', () => {
-  const actual = jest.requireActual('store/actions/uploadAttachment').default
-  return { __esModule: true, default: jest.fn(actual) }
-})
-
-const pickedFile = { url: 'https://cdn.filestackcontent.com/abc123', filename: 'report.pdf', mimetype: 'application/pdf' }
-
-// The picker "finishes" as soon as it opens, by default with one file picked by URL
-let mockPickerResult
 jest.mock('client/filestack', () => ({
   ...jest.requireActual('client/filestack'),
-  filestackPicker: ({ onUploadDone }) => ({
-    open: () => onUploadDone(mockPickerResult)
-  })
+  filestackPicker: jest.fn()
 }))
 
 // What fetchJSON rejects with when /noo/upload doesn't return a 200
@@ -36,8 +27,20 @@ function uploadError (status, body) {
   return error
 }
 
+function stateWithGroups () {
+  const session = orm.mutableSession(orm.getEmptyState())
+  session.Group.create({ id: '1', name: 'Pro', proFeatures: { largerUploads: true } })
+  session.Group.create({ id: '2', name: 'Free', proFeatures: { largerUploads: false } })
+  session.Group.create({ id: '3', name: 'Pro Plus', proFeatures: { largerUploads: true, higherUploadLimits: true } })
+  return { orm: session.state }
+}
+
 function clickUpload (props = {}) {
-  render(<UploadAttachmentButton type='post' id='new' attachmentType='file' onSuccess={jest.fn()} {...props} />)
+  render(
+    <UploadAttachmentButton type='post' id='new' attachmentType='file' onSuccess={jest.fn()} {...props} />,
+    {},
+    AllTheProviders(stateWithGroups())
+  )
   fireEvent.click(screen.getByTestId('upload-attachment-button'))
 }
 
@@ -45,74 +48,121 @@ describe('UploadAttachmentButton', () => {
   beforeEach(() => {
     mockDispatch.mockReset()
     toast.error.mockClear()
-    uploadAttachment.mockClear()
-    mockPickerResult = { filesUploaded: [pickedFile] }
+    filestackPicker.mockReset()
+    filestackPicker.mockImplementation(() => ({ open: jest.fn() }))
   })
 
-  it('tells the user when the remote site refused the download', async () => {
-    const error = uploadError(422, JSON.stringify({ error: 'Download failed (403)', code: 'REMOTE_DOWNLOAD_FAILED' }))
-    mockDispatch.mockRejectedValue(error)
-    const onError = jest.fn()
+  describe('upload size limit', () => {
+    it('opens the picker with the free limit for a group without Hylo Pro', () => {
+      clickUpload({ groupIds: ['2'] })
+      expect(filestackPicker).toHaveBeenCalledWith(expect.objectContaining({ attachmentType: 'file', maxSize: 52428800 }))
+    })
 
-    clickUpload({ onError })
+    it('opens the picker with the Pro limit for a group with largerUploads', () => {
+      clickUpload({ groupIds: ['1'] })
+      expect(filestackPicker).toHaveBeenCalledWith(expect.objectContaining({ maxSize: PRO_UPLOAD_LIMIT_BYTES }))
+    })
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
-      "We couldn't download that file. The site may not allow it. Try downloading it and uploading it directly."
-    ))
-    expect(onError).toHaveBeenCalledWith(error)
+    it('opens the picker with the Pro Plus limit for a group with higherUploadLimits', () => {
+      clickUpload({ groupIds: ['3'] })
+      expect(filestackPicker).toHaveBeenCalledWith(expect.objectContaining({ maxSize: PRO_PLUS_UPLOAD_LIMIT_BYTES }))
+    })
+
+    it('uses the free limit with no groups (a direct message)', () => {
+      clickUpload()
+      expect(filestackPicker).toHaveBeenCalledWith(expect.objectContaining({ maxSize: 52428800 }))
+    })
   })
 
-  it('shows a generic message for other upload failures', async () => {
-    mockDispatch.mockRejectedValue(uploadError(500, ''))
-    const onError = jest.fn()
-    const onSuccess = jest.fn()
+  describe('after the picker finishes', () => {
+    beforeEach(() => {
+      // The picker "finishes" as soon as it opens, with one file picked by URL
+      filestackPicker.mockImplementation(({ onUploadDone }) => ({
+        open: () => onUploadDone({
+          filesUploaded: [{ url: 'https://cdn.filestackcontent.com/abc123', filename: 'report.pdf', mimetype: 'application/pdf' }]
+        })
+      }))
+    })
 
-    clickUpload({ onError, onSuccess })
+    it('sends the groups with the upload, so the server applies their limit', async () => {
+      mockDispatch.mockResolvedValue({ payload: { url: 'https://s3/report.pdf', attachmentType: 'file' } })
+      const onSuccess = jest.fn()
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Upload failed. Please try again.'))
-    expect(onError).toHaveBeenCalled()
-    expect(onSuccess).not.toHaveBeenCalled()
-  })
+      clickUpload({ groupIds: ['1'], onSuccess })
 
-  it('shows a message when the upload action resolves with an error', async () => {
-    const error = uploadError(422, JSON.stringify({ error: 'Download failed (404)', code: 'REMOTE_DOWNLOAD_FAILED' }))
-    mockDispatch.mockResolvedValue({ error: true, payload: error })
+      await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+      expect(mockDispatch.mock.calls[0][0].payload.api.params.groupIds).toEqual(['1'])
+    })
 
-    clickUpload()
+    it('tells the user when the remote site refused the download', async () => {
+      const error = uploadError(422, JSON.stringify({ error: 'Download failed (403)', code: 'REMOTE_DOWNLOAD_FAILED' }))
+      mockDispatch.mockRejectedValue(error)
+      const onError = jest.fn()
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
-      "We couldn't download that file. The site may not allow it. Try downloading it and uploading it directly."
-    ))
-  })
+      clickUpload({ onError })
 
-  it('shows a message and calls onError when the picker reports failed files', async () => {
-    mockPickerResult = { filesUploaded: [], filesFailed: [pickedFile] }
-    const onError = jest.fn()
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't download that file. The site may not allow it. Try downloading it and uploading it directly."
+      ))
+      expect(onError).toHaveBeenCalledWith(error)
+    })
 
-    clickUpload({ onError })
+    it('shows a generic message for other upload failures', async () => {
+      mockDispatch.mockRejectedValue(uploadError(500, ''))
+      const onError = jest.fn()
+      const onSuccess = jest.fn()
 
-    await waitFor(() => expect(onError).toHaveBeenCalled())
-    expect(toast.error).toHaveBeenCalledWith('Upload failed. Please try again.')
-  })
+      clickUpload({ onError, onSuccess })
 
-  it('passes a successful upload to onSuccess without an error message', async () => {
-    mockDispatch.mockResolvedValue({ payload: { url: 'https://s3/report.pdf', attachmentType: 'file' } })
-    const onSuccess = jest.fn()
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Upload failed. Please try again.'))
+      expect(onError).toHaveBeenCalled()
+      expect(onSuccess).not.toHaveBeenCalled()
+    })
 
-    clickUpload({ onSuccess })
+    it('shows a message when the upload action resolves with an error', async () => {
+      const error = uploadError(422, JSON.stringify({ error: 'Download failed (404)', code: 'REMOTE_DOWNLOAD_FAILED' }))
+      mockDispatch.mockResolvedValue({ error: true, payload: error })
 
-    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
-    expect(onSuccess.mock.calls[0][0].url).toEqual('https://s3/report.pdf')
-    expect(toast.error).not.toHaveBeenCalled()
-  })
+      clickUpload()
 
-  it('uploads chat attachments as a new post while keeping the chat bucket id', async () => {
-    mockDispatch.mockResolvedValue({ payload: { url: 'https://s3/report.pdf', attachmentType: 'file' } })
-    const onSuccess = jest.fn()
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't download that file. The site may not allow it. Try downloading it and uploading it directly."
+      ))
+    })
 
-    clickUpload({ id: CHAT_ID_FOR_NEW, onSuccess })
+    it('shows a message and calls onError when the picker reports failed files', async () => {
+      filestackPicker.mockImplementation(({ onUploadDone }) => ({
+        open: () => onUploadDone({ filesUploaded: [], filesFailed: [{ filename: 'report.pdf' }] })
+      }))
+      const onError = jest.fn()
 
-    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
-    expect(uploadAttachment).toHaveBeenCalledWith('post', CHAT_ID_FOR_NEW, expect.objectContaining({ url: pickedFile.url }), 'new')
+      clickUpload({ onError })
+
+      await waitFor(() => expect(onError).toHaveBeenCalled())
+      expect(toast.error).toHaveBeenCalledWith('Upload failed. Please try again.')
+    })
+
+    it('uploads chat attachments as a new post while keeping the chat bucket id', async () => {
+      mockDispatch.mockResolvedValue({ payload: { url: 'https://s3/report.pdf', attachmentType: 'file' } })
+      const onSuccess = jest.fn()
+
+      clickUpload({ id: CHAT_ID_FOR_NEW, groupIds: ['1'], onSuccess })
+
+      await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+      const action = mockDispatch.mock.calls[0][0]
+      expect(action.payload.api.params).toMatchObject({ id: 'new', groupIds: ['1'] })
+      expect(action.meta.id).toEqual(CHAT_ID_FOR_NEW)
+    })
+
+    it('passes a successful upload to onSuccess without an error message', async () => {
+      mockDispatch.mockResolvedValue({ payload: { url: 'https://s3/report.pdf', attachmentType: 'file' } })
+      const onSuccess = jest.fn()
+
+      clickUpload({ onSuccess })
+
+      await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+      expect(onSuccess.mock.calls[0][0].url).toEqual('https://s3/report.pdf')
+      expect(toast.error).not.toHaveBeenCalled()
+    })
   })
 })

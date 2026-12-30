@@ -71,9 +71,23 @@ export const ACTION_FUNDING_ROUND_PHASE_TRANSITION = 'fundingRoundPhaseTransitio
 export const ACTION_FUNDING_ROUND_REMINDER = 'fundingRoundReminder'
 export const ACTION_POST_FULFILLED = 'postFulfilled'
 export const ACTION_POST_UNFULFILLED = 'postUnfulfilled'
+export const ACTION_USAGE_ALMOST_OUT = 'usageAlmostOut'
 export const ACTION_TASK_ASSIGNED = 'taskAssigned'
 export const ACTION_TASK_STATUS_CHANGED = 'taskStatusChanged'
 export const ACTION_TASK_DUE_SOON = 'taskDueSoon'
+
+// What a group can run out of, as it reads in the middle of a sentence ("Almost out of ...")
+export function usageMeterPhrase (meter, t) {
+  switch (meter) {
+    case 'ai_tokens': return t('AI tokens')
+    case 'room_video_seconds': return t('video room minutes')
+    case 'room_audio_seconds': return t('audio room minutes')
+    case 'recording_seconds': return t('recording minutes')
+    case 'caption_seconds': return t('caption minutes')
+    case 'storage_bytes': return t('storage')
+    default: return t('your allowance')
+  }
+}
 
 export default function NotificationPresenter (notification) {
   return {
@@ -84,12 +98,14 @@ export default function NotificationPresenter (notification) {
 }
 
 export function titleForNotification (notification, t) {
-  const { activity: { action, actor, post, group, track, fundingRound, meta: { reasons, statusName, when } } } = notification
+  const { activity: { action, actor, post, group, track, fundingRound, meta: { reasons, statusName, usageMeter, when } } } = notification
 
   const postSummary = post ? (post.title && post.title.length > 0 ? post.title : truncateHTML(post.details)) : null
   const name = actor?.name
 
   switch (action) {
+    case ACTION_USAGE_ALMOST_OUT:
+      return t('Almost out of {{what}}', { what: usageMeterPhrase(usageMeter, t) })
     case ACTION_NEW_COMMENT:
       return t('New comment on "<strong>{{postSummary}}</strong>" in {{groupName}}', { postSummary, groupName: group?.name })
     case ACTION_CHAT: {
@@ -167,12 +183,14 @@ export function titleForNotification (notification, t) {
 }
 
 export function bodyForNotification (notification, t) {
-  const { activity: { action, actor, post, comment, group, otherGroup, contributionAmount, meta: { phase, reminderType } } } = notification
+  const { activity: { action, actor, post, comment, group, otherGroup, contributionAmount, meta: { phase, reminderType, usagePercent } } } = notification
 
   const postSummary = post ? (post.title && post.title.length > 0 ? post.title : truncateHTML(post.details)) : null
   const name = actor?.name
 
   switch (action) {
+    case ACTION_USAGE_ALMOST_OUT:
+      return t('<strong>{{groupName}}</strong> has used {{percent}}% of what it has for this. Add more in Group Settings.', { groupName: group?.name, percent: usagePercent })
     case ACTION_COMMENT_MENTION:
     case ACTION_NEW_COMMENT: {
       const text = truncateHTML(comment.text)
@@ -357,6 +375,8 @@ export function urlForNotification ({ id, activity: { action, actor, post, comme
     case ACTION_TASK_STATUS_CHANGED:
     case ACTION_TASK_DUE_SOON:
       return primaryPostUrl(post, postOpts)
+    case ACTION_USAGE_ALMOST_OUT:
+      return groupUrl(groupSlug, 'settings/usage')
   }
 }
 
@@ -367,7 +387,8 @@ export function imageForNotification (notification) {
     case ACTION_FUNDING_ROUND_NEW_SUBMISSION:
     case ACTION_FUNDING_ROUND_PHASE_TRANSITION:
     case ACTION_FUNDING_ROUND_REMINDER:
-      return group.avatarUrl
+    case ACTION_USAGE_ALMOST_OUT:
+      return group?.avatarUrl
     default:
       return actor.avatarUrl
   }
