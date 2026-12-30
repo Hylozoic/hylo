@@ -26,4 +26,8 @@ describe('profileDirectLoadBackPath', () => {
   it('sends a directly opened all-context profile to All', () => {
     expect(profileDirectLoadBackPath({ context: 'all' })).toBe('/all')
   })
+
+  it('does not send a My profile to /my, which can redirect back to the profile', () => {
+    expect(profileDirectLoadBackPath({ context: 'my' })).toBe('/all/all')
+  })
 })

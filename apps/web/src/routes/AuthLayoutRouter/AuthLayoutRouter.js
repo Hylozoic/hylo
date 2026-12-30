@@ -50,7 +50,7 @@ import getMyMemberships from 'store/selectors/getMyMemberships'
 import getMyGroupMembership from 'store/selectors/getMyGroupMembership'
 import { isRetainedAccessGroup } from 'store/models/Group'
 import { getSignupInProgress } from 'store/selectors/getSignupState'
-import { getLastViewedGroupPath } from 'store/selectors/getLastViewedGroup'
+import { getLandingPath, getMyHomePath } from 'store/selectors/getLandingPath'
 import { isSpaceGroup } from 'store/selectors/getMyGroups'
 import orm from 'store/models'
 import getQuerystringParam from 'store/selectors/getQuerystringParam'
@@ -99,6 +99,7 @@ import UserSettings from 'routes/UserSettings'
 import DeveloperPortal from 'routes/DeveloperPortal'
 import WelcomeWizardRouter from 'routes/WelcomeWizardRouter'
 import { VIEW_DRAFTS } from 'store/constants'
+import { useLastVisitTracker } from 'util/lastVisit'
 import { isAtReturnToPath } from 'util/returnToPath'
 import Management from 'routes/Management'
 import AppInstallPrompt from 'components/AppInstallPrompt'
@@ -272,7 +273,9 @@ export default function AuthLayoutRouter (props) {
   const isPhoneSettings = isPhoneViewport && isOnGroupSettings
   const isDrawerOpen = useSelector(state => get('AuthLayoutRouter.isDrawerOpen', state))
   const isNavOpen = useSelector(state => get('AuthLayoutRouter.isNavOpen', state)) // For mobile nav
-  const lastViewedGroupPath = useSelector(getLastViewedGroupPath)
+  const landingPath = useSelector(getLandingPath)
+  const myHomePath = useSelector(getMyHomePath)
+  useLastVisitTracker(currentUser?.id)
   const memberships = useSelector(getMyMemberships)
   const { cookieData } = useCookieConsent()
   // Before the consent context has loaded, fall back to the stored cookie
@@ -1197,7 +1200,7 @@ export default function AuthLayoutRouter (props) {
                 <Route path='my/funding-rounds/*' element={<MySpaceCollection kind='funding-round' />} />
                 <Route path='my/transactions' element={<MyTransactions />} />
                 <Route path='my/*' element={<UserSettings />} />
-                <Route path='my' element={isCardMenuUser ? <ContextMenuGrid context='my' /> : <Navigate to='/my/posts' replace />} />
+                <Route path='my' element={isCardMenuUser ? <ContextMenuGrid context='my' /> : <Navigate to={myHomePath} replace />} />
                 {/* **** Management Routes (Admin Only) **** */}
                 <Route path='management/*' element={<Management />} />
                 {/* **** Other Routes **** */}
@@ -1212,7 +1215,7 @@ export default function AuthLayoutRouter (props) {
                 <Route path='themes' element={<Themes />} />
                 <Route path='notifications' /> {/* XXX: hack because if i dont have this the default route overrides the redirect to /my/notifications above */}
                 {/* **** Default Route (404) **** */}
-                <Route path='*' element={<Navigate to={lastViewedGroupPath} replace />} />
+                <Route path='*' element={<Navigate to={landingPath} replace />} />
               </Routes>
             </div>
 

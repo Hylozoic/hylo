@@ -68,6 +68,7 @@ import presentPost from 'store/presenters/presentPost'
 import { buildKey, makeDropQueryResults, STREAM_POST_TYPES } from 'store/reducers/queryResults'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import { getGroupViewById } from 'store/selectors/getGroupViews'
+import { getIsInManyGroups } from 'store/selectors/getLandingPath'
 import getMe from 'store/selectors/getMe'
 import hasResponsibilityForGroup from 'store/selectors/hasResponsibilityForGroup'
 import getMyMemberships from 'store/selectors/getMyMemberships'
@@ -81,9 +82,11 @@ import { cn } from 'util/index'
 import useTour from 'tours/useTour'
 import { STREAM_TOUR_ID, streamTourSteps } from 'tours/streamTour'
 import { createGroupModalUrl, createPostUrl, groupUrl, publicGroupsUrl, spaceUrl } from '@hylo/navigation'
+import { getLastVisit } from 'util/lastVisit'
 import { getLocaleFromLocalStorage } from 'util/locale'
 import { STREAM_MAIN_COLUMN_CLASS } from 'util/mainContentColumn'
 import { StreamSkeleton } from 'components/PostCard/PostCardSkeleton'
+import NewSinceDivider, { useNewSinceDividerIndex } from './NewSinceDivider'
 import { shouldInheritUserStreamFilters, taskViewFilters } from './viewStreamFilters'
 
 const viewComponent = {
@@ -406,7 +409,7 @@ export default function ViewContent (props) {
 
   let name = presentedGroupView
     ? displayNameForView(presentedGroupView, t)
-    : (view === 'all' ? t('view-all') : (systemView?.name || t('view-all')))
+    : (view === 'all' ? (context === 'all' ? t('All My Groups') : t('view-all')) : (systemView?.name || t('view-all')))
   let icon = presentedGroupView?.lucideIcon
     ? <GroupViewIcon view={presentedGroupView} className='w-5 h-5' />
     : systemView?.lucideIcon
@@ -474,6 +477,18 @@ export default function ViewContent (props) {
   const [fetchError, setFetchError] = useState(false)
   const postsQueryKey = useMemo(() => buildKey(FETCH_POSTS, fetchPostsParam), [fetchPostsParam])
   const [resolvedPostsQueryKey, setResolvedPostsQueryKey] = useState(null)
+
+  // All My Groups marks where the posts from before the person's last visit begin
+  const isInManyGroups = useSelector(getIsInManyGroups)
+  const lastVisit = useMemo(() => getLastVisit(currentUser?.id), [currentUser?.id])
+  const newSinceIndex = useNewSinceDividerIndex(streamPosts, {
+    enabled: context === 'all' && view === 'all' && isInManyGroups && !topicName && !search && ['cards', 'list'].includes(viewMode),
+    streamKey: postsQueryKey,
+    lastVisit,
+    sortBy,
+    currentUserId: currentUser?.id
+  })
+
   // Set by the queryResults reducer when a new post belongs in this list but its position isn't known
   const postsStale = useSelector(state => Boolean(state.queryResults[postsQueryKey]?.stale))
 
@@ -913,6 +928,7 @@ export default function ViewContent (props) {
                   isGridView={isGridCollectionView}
                   onDragEnd={handleCollectionDragEnd}
                   streamPosts={streamPosts}
+                  newSinceIndex={newSinceIndex}
                   viewMode={viewMode}
                   showEmptyStream={showEmptyStream || showFetchError}
                   noPostsMessage={showFetchError ? t('Couldn\'t load posts') : noPostsMessage}
@@ -980,6 +996,7 @@ function CollectionPostsGrid ({
   isGridView,
   onDragEnd,
   streamPosts,
+  newSinceIndex,
   viewMode,
   showEmptyStream,
   noPostsMessage,
@@ -1004,7 +1021,7 @@ function CollectionPostsGrid ({
     showEmptyStream && 'flex-1 flex flex-col justify-center'
   )
 
-  const postItems = streamPosts.map(post => {
+  const postItems = streamPosts.map((post, index) => {
     const ViewComponent = post.type === 'chat_activity'
       ? ChatActivityCard
       : viewComponent[viewMode]
@@ -1024,7 +1041,12 @@ function CollectionPostsGrid ({
     )
 
     if (!canReorder) {
-      return <React.Fragment key={post.id}>{card}</React.Fragment>
+      return (
+        <React.Fragment key={post.id}>
+          {index === newSinceIndex && <NewSinceDivider />}
+          {card}
+        </React.Fragment>
+      )
     }
 
     return (
