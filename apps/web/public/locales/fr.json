@@ -3744,5 +3744,8 @@
   "About analytics cookies": "À propos des cookies d'analyse",
   "About support cookies": "À propos des cookies d'assistance",
   "Accept analytics": "Accepter l'analyse",
-  "cookieConsentAnalyticsInfo": "Aidez-nous à améliorer les services que nous vous proposons en acceptant nos outils d'analyse. <1>Cliquez ici</1> pour voir quelles données sont collectées et comment elles sont utilisées."
+  "cookieConsentAnalyticsInfo": "Aidez-nous à améliorer les services que nous vous proposons en acceptant nos outils d'analyse. <1>Cliquez ici</1> pour voir quelles données sont collectées et comment elles sont utilisées.",
+  "Delete my account": "Supprimer mon compte",
+  "Deleting your account...": "Suppression de votre compte...",
+  "We couldn't delete your account. Please try again, or contact us if it keeps happening.": "Nous n'avons pas pu supprimer votre compte. Veuillez réessayer, ou contactez-nous si le problème persiste."
 }

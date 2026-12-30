@@ -1,6 +1,12 @@
 import { omitBy, isNil } from 'lodash/fp'
 import { Validators } from '@hylo/shared'
 import sentry from '../../lib/sentry'
+import RedisClient from './RedisClient'
+
+const blockedUserKey = userId => `sessionsBlocked:${userId}`
+
+// Longer than a session lives (60 days, see config/session.js), in seconds
+const BLOCK_TTL = 61 * 86400
 
 /**
  * Replaces the session with a fresh one (new ID) so a session ID planted before login
@@ -24,6 +30,8 @@ function regenerateSession (req, userId) {
 module.exports = {
   // logic for setting up the session when a user logs in
   login: async function (req, user, providerKey, { transacting } = {}) {
+    if (user.isDeleted()) throw new Error('This account has been deleted')
+
     // 'token' authenticates individual API requests, not an interactive login
     if (providerKey !== 'token') await regenerateSession(req, user.id)
 
@@ -62,6 +70,38 @@ module.exports = {
    * For login paths that set up the session themselves instead of calling login.
    */
   regenerate: regenerateSession,
+
+  /** Ends the request's own session. */
+  destroy: function (req) {
+    if (typeof req?.session?.destroy !== 'function') return Promise.resolve()
+    return new Promise(resolve => {
+      req.session.destroy(err => {
+        if (err) sails.log.error(`UserSession.destroy: ${err.message}`)
+        resolve()
+      })
+    })
+  },
+
+  /**
+   * Makes every session of a deleted user worthless, for good. Removing them from Redis isn't enough:
+   * sessions are saved again at the end of each request (resave), so a request or subscription that is
+   * still open on another device would bring its session back.
+   */
+  blockUser: function (userId) {
+    return RedisClient.create().set(blockedUserKey(userId), '1', 'EX', BLOCK_TTL)
+  },
+
+  isUserBlocked: async function (userId) {
+    try {
+      if (!(await RedisClient.create().exists(blockedUserKey(userId)))) return false
+      // Redis can outlive the database (reset or restored locally, in tests, on staging), so the id may be someone else's now
+      const user = await User.find(userId, {}, false)
+      return !user || user.isDeleted()
+    } catch (err) {
+      sails.log.error(`UserSession.isUserBlocked: ${err.message}`)
+      return false
+    }
+  },
 
   isLoggedIn: function (req) {
     return !!req?.session?.userId

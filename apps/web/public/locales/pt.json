@@ -3742,5 +3742,8 @@
   "About analytics cookies": "Sobre os cookies de análise",
   "About support cookies": "Sobre os cookies de suporte",
   "Accept analytics": "Aceitar análise",
-  "cookieConsentAnalyticsInfo": "Ajude-nos a melhorar os serviços que oferecemos a você aceitando nossas análises. <1>Clique aqui</1> para ver quais dados são coletados e como são usados."
+  "cookieConsentAnalyticsInfo": "Ajude-nos a melhorar os serviços que oferecemos a você aceitando nossas análises. <1>Clique aqui</1> para ver quais dados são coletados e como são usados.",
+  "Delete my account": "Excluir minha conta",
+  "Deleting your account...": "Excluindo sua conta...",
+  "We couldn't delete your account. Please try again, or contact us if it keeps happening.": "Não foi possível excluir sua conta. Tente novamente ou entre em contato conosco se o problema continuar."
 }

@@ -878,7 +878,7 @@ export function makeMutations ({ fetchOne }) {
 
     deleteGroupTopic: (root, { id }, context) => deleteGroupTopic(context.currentUserId, id),
 
-    deleteMe: (root, args, context) => deleteUser({ sessionId: context.req.sessionID, userId: context.currentUserId }),
+    deleteMe: (root, args, context) => deleteUser({ req: context.req, userId: context.currentUserId }),
 
     deletePost: (root, { id }, context) => deletePost(context.currentUserId, id),
 

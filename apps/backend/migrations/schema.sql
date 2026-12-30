@@ -6038,6 +6038,13 @@ CREATE INDEX location_center_idx ON public.locations USING gist (center);
 
 
 --
+-- Name: notifications_activity_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notifications_activity_id_index ON public.notifications USING btree (activity_id);
+
+
+--
 -- Name: notifications_pk_medium_0; Type: INDEX; Schema: public; Owner: -
 --
 

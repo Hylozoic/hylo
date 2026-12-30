@@ -1,6 +1,6 @@
 import { trim, pick, keys, omit, find, isEmpty } from 'lodash/fp'
 import PropTypes from 'prop-types'
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -66,6 +66,10 @@ function AccountSettingsTab ({
   // Shown inline rather than as a toast, so a failed link is still explained once the page has loaded
   const [emailChangeError, setEmailChangeError] = useState()
 
+  // null, 'deleting' or 'error'
+  const [deleteStatus, setDeleteStatus] = useState(null)
+  const deletingRef = useRef(false)
+
   const setEditState = () => {
     if (!currentUser) return
 
@@ -106,8 +110,21 @@ function AccountSettingsTab ({
     deactivateMe(currentUser.id).then(logout)
   }
 
-  const deleteMeHandler = () => {
-    deleteMe(currentUser.id).then(logout)
+  const deleteMeHandler = async () => {
+    // The dialog also submits on Enter, which skips the disabled button
+    if (deletingRef.current) return
+    deletingRef.current = true
+    setDeleteStatus('deleting')
+    try {
+      await deleteMe(currentUser.id)
+    } catch (error) {
+      deletingRef.current = false
+      setDeleteStatus('error')
+      // Reopened if they closed it while waiting, so they do see the message
+      setState(prev => ({ ...prev, showDeleteModal: true }))
+      return
+    }
+    logout()
   }
 
   const updateSetting = key => event => {
@@ -358,7 +375,11 @@ function AccountSettingsTab ({
           {t('Deactivate Account')}
         </Button>
         <Button
-          onClick={() => setState(prev => ({ ...prev, showDeleteModal: true }))}
+          onClick={() => {
+            setDeleteStatus(null)
+            setState(prev => ({ ...prev, showDeleteModal: true }))
+          }}
+          disabled={deleteStatus === 'deleting'}
           className='border-2 border-accent/20 hover:border-accent/100 text-accent p-2 rounded-lg transition-all bg-transparent text-center'
         >
           {t('Delete Account')}
@@ -419,8 +440,10 @@ function AccountSettingsTab ({
           key='delete-user-dialog'
           closeModal={() => setState(prev => ({ ...prev, showDeleteModal: false }))}
           showModalTitle={false}
-          submitButtonAction={() => deleteMeHandler()}
-          submitButtonText='Delete my account'
+          closeOnSubmit={false}
+          submitButtonAction={deleteMeHandler}
+          submitButtonIsDisabled={() => deleteStatus === 'deleting'}
+          submitButtonText={deleteStatus === 'deleting' ? t('Deleting your account...') : t('Delete my account')}
           submitButtonClassName='bg-accent hover:bg-destructive transition-all'
         >
           <div className='p-4'>
@@ -440,6 +463,11 @@ function AccountSettingsTab ({
                 <li>{t('You won\'t be able to use Hylo unless you create a brand new account')}</li>
               </ul>
             </div>
+            {deleteStatus === 'error' && (
+              <p role='alert' className='text-destructive mb-0'>
+                {t('We couldn\'t delete your account. Please try again, or contact us if it keeps happening.')}
+              </p>
+            )}
           </div>
         </ModalDialog>
       )}

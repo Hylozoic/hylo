@@ -4,6 +4,7 @@ import kue from 'kue'
 import kueUI from 'kue-ui'
 import isAdmin from '../api/policies/isAdmin'
 import accessTokenAuth from '../api/policies/accessTokenAuth'
+import rejectBlockedSession from '../api/policies/rejectBlockedSession'
 import checkClientCredentials from '../api/policies/checkClientCredentials'
 import cors from 'cors'
 import { graphqlCorsOrigin } from './corsAllowedOrigins'
@@ -14,6 +15,8 @@ export default function (app) {
 
   // XXX: has to come before bodyParser?
   app.use('/noo/oauth', oidc.callback())
+
+  app.use(rejectBlockedSession)
 
   // Capture raw body for Stripe webhook before JSON parsing
   app.use('/noo/stripe/webhook', bodyParser.raw({ type: 'application/json' }))

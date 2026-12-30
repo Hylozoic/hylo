@@ -105,9 +105,7 @@ module.exports = bookshelf.Model.extend({
     })
   },
 
-  deleteMediaByUrl: ({ urls }) => {
-    deleteS3Objects(urls)
-  },
+  deleteMediaByUrl: ({ urls }) => deleteS3Objects(urls),
 
   findMediaUrlsForUser: (userId) => {
     const query = `media.comment_id in (select id from comments where user_id = ${userId}) OR media.post_id in (select id from posts where user_id = ${userId});`

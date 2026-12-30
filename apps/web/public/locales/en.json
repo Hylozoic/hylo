@@ -3742,5 +3742,8 @@
   "About analytics cookies": "About analytics cookies",
   "About support cookies": "About support cookies",
   "Accept analytics": "Accept analytics",
-  "cookieConsentAnalyticsInfo": "Please help us improve the services we provide to you by opting in to our analytics. <1>Click here</1> to see what data is collected and how it's used."
+  "cookieConsentAnalyticsInfo": "Please help us improve the services we provide to you by opting in to our analytics. <1>Click here</1> to see what data is collected and how it's used.",
+  "Delete my account": "Delete my account",
+  "Deleting your account...": "Deleting your account...",
+  "We couldn't delete your account. Please try again, or contact us if it keeps happening.": "We couldn't delete your account. Please try again, or contact us if it keeps happening."
 }
