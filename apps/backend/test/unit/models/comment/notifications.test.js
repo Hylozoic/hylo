@@ -6,9 +6,15 @@ import { mockify, unspyify } from '../../../setup/helpers'
 
 describe('notifyAboutMessage', () => {
   let comment
+  const sent = []
+  const originalPushEnabled = process.env.PUSH_NOTIFICATIONS_ENABLED
 
   before(async () => {
-    mockify(OneSignal, 'notify', () => Promise.resolve({ id: 'onesignal-notification' }))
+    process.env.PUSH_NOTIFICATIONS_ENABLED = 'true'
+    mockify(OneSignal, 'notify', opts => {
+      sent.push(opts)
+      return Promise.resolve({ id: 'onesignal-notification' })
+    })
 
     const u1 = await factories.user().save() // should receive
     const u2 = await factories.user().save() // recently read
@@ -25,11 +31,30 @@ describe('notifyAboutMessage', () => {
     await post.markAsRead(u2.id)
   })
 
-  after(() => unspyify(OneSignal, 'notify'))
+  after(() => {
+    process.env.PUSH_NOTIFICATIONS_ENABLED = originalPushEnabled
+    unspyify(OneSignal, 'notify')
+  })
+
+  beforeEach(() => { sent.length = 0 })
 
   it('sends push notifications', async () => {
     const results = await notifyAboutMessage({ commentId: comment.id })
     const validResults = compact(results)
     expect(validResults.length).to.equal(1)
+  })
+
+  it('has no heading and is never replaced by a later message', async () => {
+    await notifyAboutMessage({ commentId: comment.id })
+    expect(sent.length).to.equal(1)
+    expect(sent[0]).not.to.have.any.keys('heading', 'groupKey', 'collapseKey')
+  })
+
+  it('uses the same key when the job runs again, so nobody gets the message twice', async () => {
+    await notifyAboutMessage({ commentId: comment.id })
+    await notifyAboutMessage({ commentId: comment.id })
+    expect(sent.length).to.equal(2)
+    expect(sent[0].idempotencyKey).to.be.a('string')
+    expect(sent[1].idempotencyKey).to.equal(sent[0].idempotencyKey)
   })
 })

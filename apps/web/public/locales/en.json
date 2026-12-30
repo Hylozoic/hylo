@@ -3022,6 +3022,7 @@
   "{{memberCount}} Total Members": "{{memberCount}} Total Members",
   "{{name}} (already added)": "{{name}} (already added)",
   "{{name}} says: \"{{text}}\"": "{{name}} says: \"{{text}}\"",
+  "{{name}} sent you a message": "{{name}} sent you a message",
   "{{name}}'s Profile": "{{name}}'s Profile",
   "{{name}}'s activity": "{{name}}'s activity",
   "{{name}}'s comments": "{{name}}'s comments",

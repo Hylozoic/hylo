@@ -3000,6 +3000,7 @@
   "{{memberCount}} Total Members": "{{memberCount}} Total de miembros",
   "{{name}} (already added)": "{{name}} (ya agregado)",
   "{{name}} says: \"{{text}}\"": "{{name}} dice: \"{{text}}\"",
+  "{{name}} sent you a message": "{{name}} te envió un mensaje",
   "{{name}}'s Profile": "Perfil de {{name}}",
   "{{name}}'s activity": "Actividad de {{name}}",
   "{{name}}'s comments": "Comentarios de {{name}}",

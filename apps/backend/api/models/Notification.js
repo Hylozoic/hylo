@@ -6,10 +6,18 @@ import { broadcast, userRoom } from '../services/Websockets'
 import RedisPubSub from '../services/RedisPubSub'
 import { getLocaleStrings } from '../../lib/i18n/locales'
 import { ensureGroupParent, groupDisplayNameWithParent, senderNameForGroup, senderNameViaHylo } from '../../lib/email/senderNameViaHylo'
+import { isReplyToReader } from './notification/isReplyToReader'
 import { PRIORITY_REASONS } from './notification/priorityReasons'
+import { pushGroupingFor, pushIdempotencyKey } from './notification/pushGrouping'
 
 // Workers run sendUnsent concurrently; rows claimed longer ago than this are eligible again.
 const STALE_NOTIFICATION_CLAIM_MINUTES = 30
+
+// A push is only useful soon after the event, so failed ones are retried quickly and then dropped
+const PUSH_WINDOW_MINUTES = 15
+const PUSH_RETRY_MINUTES = 2
+// A little over PUSH_RETRY_MINUTES, so the failed push can be claimed again when the job runs
+const PUSH_RETRY_JOB_DELAY_MS = 135 * 1000
 
 // Extracts pathname + search from a full route URL so query params (e.g. commentId, postId)
 // are preserved in push notification deep links. Using .pathname alone silently drops them.
@@ -159,6 +167,13 @@ module.exports = bookshelf.Model.extend({
     return Promise.resolve()
   },
 
+  // Whether this is a push that will still be recent enough to send when the retry job runs
+  canRetryPush: function () {
+    if (this.get('medium') !== MEDIUM.Push) return false
+    const expiresAt = new Date(this.get('created_at')).getTime() + PUSH_WINDOW_MINUTES * 60 * 1000
+    return Date.now() + PUSH_RETRY_JOB_DELAY_MS < expiresAt
+  },
+
   sendPush: async function () {
     switch (Notification.priorityReason(this.relations.activity.get('meta').reasons)) {
       case 'announcement':
@@ -226,6 +241,17 @@ module.exports = bookshelf.Model.extend({
     }
   },
 
+  // Sends this notification's push. `group` is the group or space it is about, whose name becomes the
+  // heading; leave it out for pushes that don't belong to one. The key is the same on every attempt,
+  // so OneSignal doesn't deliver a push again when we retry because its answer was lost.
+  pushToReader: function (alertText, path, group, { collapse } = {}) {
+    const reader = this.reader()
+    return reader.sendPushNotification(alertText, path, {
+      ...pushGroupingFor(group, { collapse }),
+      idempotencyKey: pushIdempotencyKey('notification', this.id, reader.id, new Date(this.get('created_at')).getTime())
+    })
+  },
+
   sendApprovedJoinRequestPush: function () {
     const groupIds = Activity.groupIds(this.relations.activity)
     if (isEmpty(groupIds)) throw new Error('no group ids in activity')
@@ -234,7 +260,7 @@ module.exports = bookshelf.Model.extend({
       .then(group => {
         const path = routeToPath(Frontend.Route.group(group))
         const alertText = PushNotification.textForApprovedJoinRequest(group, this.actor(), locale)
-        return this.reader().sendPushNotification(alertText, path)
+        return this.pushToReader(alertText, path, group)
       })
   },
 
@@ -246,8 +272,8 @@ module.exports = bookshelf.Model.extend({
     const group = await groupForNotificationForUser(post, activity, reader.id)
     if (!group) throw new Error('no member group for reader in activity')
     const path = routeToPath(Frontend.Route.post(post, group))
-    const alertText = PushNotification.textForAnnouncement(post, group, locale)
-    return reader.sendPushNotification(alertText, path)
+    const alertText = PushNotification.textForAnnouncement(post, locale)
+    return this.pushToReader(alertText, path, group)
   },
 
   sendContributionPush: function (version) {
@@ -257,7 +283,7 @@ module.exports = bookshelf.Model.extend({
         const { contribution } = this.relations.activity.relations
         const path = routeToPath(Frontend.Route.post(contribution.relations.post))
         const alertText = PushNotification.textForContribution(contribution, version, locale)
-        return this.reader().sendPushNotification(alertText, path)
+        return this.pushToReader(alertText, path)
       })
   },
 
@@ -267,7 +293,7 @@ module.exports = bookshelf.Model.extend({
     const path = routeToPath(Frontend.Route.track(track))
     const trackName = await track.displayName()
     const alertText = PushNotification.textForTrackCompleted(trackName, this.actor(), locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, await track.group().fetch())
   },
 
   sendTrackEnrollmentPush: async function () {
@@ -276,7 +302,7 @@ module.exports = bookshelf.Model.extend({
     const path = routeToPath(Frontend.Route.track(track))
     const trackName = await track.displayName()
     const alertText = PushNotification.textForTrackEnrollment(trackName, this.actor(), locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, await track.group().fetch())
   },
 
   sendEventInvitationPush: function () {
@@ -289,7 +315,7 @@ module.exports = bookshelf.Model.extend({
       .then(group => {
         const path = routeToPath(Frontend.Route.post(post, group))
         const alertText = PushNotification.textForEventInvitation(post, actor, locale)
-        return this.reader().sendPushNotification(alertText, path)
+        return this.pushToReader(alertText, path, group)
       })
   },
 
@@ -298,13 +324,11 @@ module.exports = bookshelf.Model.extend({
     const activity = this.relations.activity
     const reader = this.reader()
     const locale = this.locale()
-    const tags = post.relations.tags
-    const firstTag = tags && tags.first()?.get('name')
 
     const group = await groupForNotificationForUser(post, activity, reader.id)
     const path = routeToPath(Frontend.Route.post(post, group))
-    const alertText = PushNotification.textForPost(post, group, firstTag, version, locale)
-    return reader.sendPushNotification(alertText, path)
+    const alertText = PushNotification.textForPost(post, group, version, locale)
+    return this.pushToReader(alertText, path, group, { collapse: version === 'chat' })
   },
 
   sendCommentPush: async function (version) {
@@ -321,7 +345,7 @@ module.exports = bookshelf.Model.extend({
     const group = await groupForNotificationForUser(post, activity, reader.id)
     const path = routeToPath(Frontend.Route.comment({ comment, group, post }))
     const alertText = PushNotification.textForComment(comment, version, locale)
-    return reader.sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, group)
   },
 
   sendJoinRequestPush: async function () {
@@ -336,7 +360,7 @@ module.exports = bookshelf.Model.extend({
     if (parentGroup) group.relations.parentGroup = parentGroup
     const path = routeToPath(Frontend.Route.groupJoinRequests(group))
     const alertText = PushNotification.textForJoinRequest(group, this.actor(), locale, parentGroup)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, group)
   },
 
   sendGroupInvitationPush: async function () {
@@ -350,7 +374,7 @@ module.exports = bookshelf.Model.extend({
       : null
     const path = routeToPath(Frontend.Route.myInvitations())
     const alertText = PushNotification.textForGroupInvitation(group, this.actor(), locale, parentGroup)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, group)
   },
 
   sendGroupChildGroupInvitePush: async function () {
@@ -360,7 +384,7 @@ module.exports = bookshelf.Model.extend({
     if (!childGroup || !parentGroup) throw new Error('Missing a group in activity')
     const path = routeToPath(Frontend.Route.groupRelationshipInvites(childGroup))
     const alertText = PushNotification.textForGroupChildGroupInvite(parentGroup, childGroup, this.actor(), locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, childGroup)
   },
 
   sendGroupChildGroupInviteAcceptedPush: async function () {
@@ -385,7 +409,7 @@ module.exports = bookshelf.Model.extend({
       alertPath = routeToPath(Frontend.Route.group(parentGroup))
       alertText = PushNotification.textForGroupChildGroupInviteAcceptedChildMember(parentGroup, childGroup, this.actor(), locale)
     }
-    return this.reader().sendPushNotification(alertText, alertPath)
+    return this.pushToReader(alertText, alertPath, whichGroup === 'parent' ? parentGroup : childGroup)
   },
 
   sendGroupParentGroupJoinRequestPush: async function () {
@@ -395,7 +419,7 @@ module.exports = bookshelf.Model.extend({
     if (!childGroup || !parentGroup) throw new Error('Missing a group in activity')
     const path = routeToPath(Frontend.Route.groupRelationshipJoinRequests(parentGroup))
     const alertText = PushNotification.textForGroupParentGroupJoinRequest(parentGroup, childGroup, this.actor(), locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, parentGroup)
   },
 
   sendGroupParentGroupJoinRequestAcceptedPush: async function () {
@@ -420,7 +444,7 @@ module.exports = bookshelf.Model.extend({
       alertPath = routeToPath(Frontend.Route.group(parentGroup))
       alertText = PushNotification.textForGroupParentGroupJoinRequestAcceptedChildMember(parentGroup, childGroup, locale)
     }
-    return this.reader().sendPushNotification(alertText, alertPath)
+    return this.pushToReader(alertText, alertPath, whichGroup === 'parent' ? parentGroup : childGroup)
   },
 
   sendGroupPeerGroupInvitePush: async function () {
@@ -430,7 +454,7 @@ module.exports = bookshelf.Model.extend({
     if (!fromGroup || !toGroup) throw new Error('Missing a group in activity')
     const path = routeToPath(Frontend.Route.groupRelationshipInvites(toGroup))
     const alertText = PushNotification.textForGroupPeerGroupInvite(fromGroup, toGroup, this.actor(), locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, toGroup)
   },
 
   sendGroupPeerGroupInviteAcceptedPush: async function () {
@@ -442,7 +466,7 @@ module.exports = bookshelf.Model.extend({
     // Only moderators get peer relationship acceptance notifications
     const alertPath = routeToPath(Frontend.Route.group(toGroup))
     const alertText = PushNotification.textForGroupPeerGroupInviteAccepted(fromGroup, toGroup, this.actor(), locale)
-    return this.reader().sendPushNotification(alertText, alertPath)
+    return this.pushToReader(alertText, alertPath, fromGroup)
   },
 
   sendPushDonationTo: async function () {
@@ -451,7 +475,7 @@ module.exports = bookshelf.Model.extend({
     const locale = this.locale()
     const path = routeToPath(Frontend.Route.post(projectContribution.relations.project))
     const alertText = PushNotification.textForDonationTo(projectContribution, locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path)
   },
 
   sendPushDonationFrom: async function () {
@@ -460,7 +484,7 @@ module.exports = bookshelf.Model.extend({
     const locale = this.locale()
     const path = routeToPath(Frontend.Route.post(projectContribution.relations.project))
     const alertText = PushNotification.textForDonationFrom(projectContribution, locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path)
   },
 
   sendPostModeratedFulfillmentPush: async function () {
@@ -472,7 +496,7 @@ module.exports = bookshelf.Model.extend({
     const group = await groupForNotificationForUser(post, activity, reader.id)
     const path = routeToPath(Frontend.Route.post(post, group))
     const alertText = PushNotification.textForPostModeratedFulfillment(post, this.actor(), reason, locale)
-    return reader.sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, group)
   },
 
   sendTaskPush: async function () {
@@ -485,7 +509,7 @@ module.exports = bookshelf.Model.extend({
     const group = await groupForNotificationForUser(post, activity, reader.id)
     const path = routeToPath(Frontend.Route.post(post, group))
     const alertText = PushNotification.textForTask(post, this.actor(), reason, meta, locale)
-    return reader.sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, group)
   },
 
   sendPostModeratedFulfillmentEmail: async function () {
@@ -576,7 +600,7 @@ module.exports = bookshelf.Model.extend({
     const locale = this.locale()
     const path = routeToPath(Frontend.Route.profile(actor, group))
     const alertText = PushNotification.textForMemberJoinedGroup(group, actor, locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, group)
   },
 
   sendEmail: async function () {
@@ -1233,7 +1257,7 @@ module.exports = bookshelf.Model.extend({
     const fundingRoundTitle = group ? group.get('name') : ''
     const path = routeToPath(Frontend.Route.fundingRound(fundingRound, group))
     const alertText = PushNotification.textForFundingRoundNewSubmission(fundingRoundTitle, post, actor, locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, group)
   },
 
   sendFundingRoundNewSubmissionEmail: async function () {
@@ -1273,7 +1297,7 @@ module.exports = bookshelf.Model.extend({
     const meta = this.relations.activity.get('meta')
     const phase = meta.phase
     const alertText = PushNotification.textForFundingRoundPhaseTransition(group.get('name'), phase, locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, group)
   },
 
   sendFundingRoundPhaseTransitionEmail: async function () {
@@ -1346,7 +1370,7 @@ module.exports = bookshelf.Model.extend({
     const meta = this.relations.activity.get('meta')
     const reminderType = meta.reminderType
     const alertText = PushNotification.textForFundingRoundReminder(group.get('name'), reminderType, locale)
-    return this.reader().sendPushNotification(alertText, path)
+    return this.pushToReader(alertText, path, group)
   },
 
   sendFundingRoundReminderEmail: async function () {
@@ -1415,6 +1439,8 @@ module.exports = bookshelf.Model.extend({
     const { activity } = this.relations
     const { actor, comment, group, otherGroup, post, track, fundingRound } = activity.relations
     const action = Notification.priorityReason(activity.get('meta').reasons)
+    // The web app needs a space's parent to build links to it
+    const parentGroup = group?.get('type') === 'space' ? (await ensureGroupParent(group)).relations.parentGroup : null
 
     const payload = {
       id: '' + this.id,
@@ -1422,9 +1448,16 @@ module.exports = bookshelf.Model.extend({
         refineOne(activity, ['created_at', 'id', 'meta', 'unread']),
         {
           action,
+          // The web app shows a toast for replies to the reader, not for every new comment
+          replyToYou: action === 'newComment' && isReplyToReader(activity),
           actor: refineOne(actor, ['avatar_url', 'id', 'name']),
           comment: refineOne(comment, ['id', 'text']),
-          group: refineOne(group, ['id', 'name', 'slug']),
+          group: group
+            ? {
+                ...refineOne(group, ['id', 'name', 'slug', 'home_route', 'type', 'parent_id']),
+                parentGroup: refineOne(parentGroup, ['id', 'name', 'slug'])
+              }
+            : null,
           otherGroup: refineOne(otherGroup, ['id', 'name', 'slug']),
           post: {
             ...refineOne(
@@ -1459,6 +1492,7 @@ module.exports = bookshelf.Model.extend({
   /**
    * Atomically claims up to UNSENT_NOTIFICATION_BATCH_SIZE unsent rows per worker (PostgreSQL
    * FOR UPDATE SKIP LOCKED) so concurrent sendUnsent jobs do not duplicate sends.
+   * Pushes are only claimed within PUSH_WINDOW_MINUTES of creation, even with includeOld.
    */
   claimUnsentIds: function ({ includeOld = false } = {}) {
     const knex = bookshelf.knex
@@ -1469,8 +1503,12 @@ module.exports = bookshelf.Model.extend({
       WITH cte AS (
         SELECT id FROM notifications
         WHERE sent_at IS NULL
-        AND (${createdClause})
-        AND (failed_at IS NULL OR failed_at < now() - interval '1 hour')
+        AND CASE WHEN medium = ${MEDIUM.Push}
+          THEN created_at > now() - interval '${PUSH_WINDOW_MINUTES} minutes'
+            AND (failed_at IS NULL OR failed_at < now() - interval '${PUSH_RETRY_MINUTES} minutes')
+          ELSE (${createdClause})
+            AND (failed_at IS NULL OR failed_at < now() - interval '1 hour')
+        END
         AND (
           processing_started_at IS NULL
           OR processing_started_at < now() - interval '${STALE_NOTIFICATION_CLAIM_MINUTES} minutes'
@@ -1509,6 +1547,7 @@ module.exports = bookshelf.Model.extend({
       'activity.comment.post.user',
       'activity.comment.post.relatedUsers',
       'activity.comment.post.groups',
+      'activity.parentComment',
       'activity.group',
       'activity.otherGroup',
       'activity.reader',
@@ -1523,13 +1562,20 @@ module.exports = bookshelf.Model.extend({
       })
       .then(async ns => {
         if (!ns || ns.length === 0) return
+        let retryPushes = false
         await Promise.each(ns.models, n =>
           n.send().catch(err => {
             console.error('Error sending notification', err, n.attributes)
             sentry.error(err, null, { notification: n.attributes })
+            if (n.canRetryPush()) retryPushes = true
             return n.save({ failed_at: new Date(), processing_started_at: null }, { patch: true })
           })
         )
+        // One job retries every push that failed in this batch, sooner than the 10-minute cron would
+        if (retryPushes) {
+          await Queue.classMethod('Notification', 'sendUnsent', {}, PUSH_RETRY_JOB_DELAY_MS)
+            .catch(err => sentry.error(err))
+        }
         // If we hit the batch limit, there may be more to process.
         if (ns.length >= UNSENT_NOTIFICATION_BATCH_SIZE) {
           // Re-enqueue another pass shortly.

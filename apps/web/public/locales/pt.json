@@ -2922,6 +2922,7 @@
   "{{memberCount}} Total Members": "{{memberCount}} membros no total",
   "{{name}} (already added)": "{{name}} (já adicionado)",
   "{{name}} says: \"{{text}}\"": "{{name}} diz: \"{{text}}\"",
+  "{{name}} sent you a message": "{{name}} enviou uma mensagem para você",
   "{{name}}'s Profile": "Perfil de {{name}}",
   "{{name}}'s activity": "Atividade de {{name}}",
   "{{name}}'s comments": "Comentários de {{name}}",

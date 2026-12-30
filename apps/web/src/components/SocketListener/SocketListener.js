@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { useDispatch, useSelector } from 'react-redux'
+import { useTranslation } from 'react-i18next'
+import { useDispatch, useSelector, useStore } from 'react-redux'
 import { useLocation } from 'react-router-dom'
+import { push } from 'redux-first-history'
 import { getSocket, socketUrl } from 'client/websockets.js'
 import reportSocketSubscribeFailure from 'client/reportSocketSubscribeFailure'
 import useRouteParams from 'hooks/useRouteParams'
@@ -15,6 +17,7 @@ import {
   receiveFundingRoundVotes
 } from './SocketListener.store'
 import fetchGroupViews from 'store/actions/fetchGroupViews'
+import orm from 'store/models'
 import getMe from 'store/selectors/getMe'
 import {
   addUserTyping,
@@ -23,9 +26,13 @@ import {
 import { addMemberPresent, removeMemberPresent, setRoomPresence } from 'routes/ChatRoom/RoomPresence.store'
 import getGroupForSlug from 'store/selectors/getGroupForSlug'
 import { refreshBadgeCounts } from 'util/badgeRefresh'
+import { showMessageToast, showNotificationToast } from './directToasts'
 
 const SocketListener = (props) => {
   const dispatch = useDispatch()
+  const store = useStore()
+  const { t } = useTranslation()
+  const tRef = useRef(t)
   const location = useLocation()
   const locationRef = useRef(location)
   const routeParams = useRouteParams()
@@ -37,6 +44,26 @@ const SocketListener = (props) => {
   useEffect(() => {
     locationRef.current = location
   }, [location])
+
+  // Same for the language: a toast uses the current one, and changing it doesn't reconnect the sockets
+  useEffect(() => {
+    tRef.current = t
+  }, [t])
+
+  const { toastMessage, toastNotification } = useMemo(() => {
+    const open = url => dispatch(push(url))
+
+    return {
+      toastMessage: (message, { isMuted, sender }) => {
+        if (isActiveThread(locationRef.current, message)) return
+        const { MessageThread, Person } = orm.session(store.getState().orm)
+        if (isMuted || MessageThread.withId(message.messageThread)?.isMuted) return
+        showMessageToast(message, { t: tRef.current, sender: sender || Person.withId(message.creator), open })
+      },
+      toastNotification: notification =>
+        showNotificationToast(notification, { t: tRef.current, pathname: locationRef.current.pathname, open })
+    }
+  }, [dispatch, store])
 
   const handlers = useMemo(() => ({
     commentAdded: data => dispatch(receiveComment(data)),
@@ -52,9 +79,13 @@ const SocketListener = (props) => {
         bumpUnreadCount: !isActiveThread(locationRef.current, data),
         isMuted: data.isMuted
       }))
+      toastMessage(message, { isMuted: data.isMuted })
     },
     messageUpdated: data => dispatch(receiveMessageUpdated(convertToMessage(data))),
-    newNotification: data => dispatch(receiveNotification(data)),
+    newNotification: data => {
+      dispatch(receiveNotification(data))
+      toastNotification(data)
+    },
     openJoinRequestCountUpdated: (data) => {
       if (data?.groupId == null || data?.openJoinRequestCount == null) return
       dispatch(receiveOpenJoinRequestCount(data.groupId, data.openJoinRequestCount))
@@ -71,7 +102,14 @@ const SocketListener = (props) => {
       if (!postGroupId) return
       dispatch(receivePost(data, postGroupId))
     },
-    newThread: data => dispatch(receiveThread(convertToThread(data))),
+    newThread: data => {
+      const thread = convertToThread(data)
+      dispatch(receiveThread(thread))
+      const message = thread.messages[thread.messages.length - 1]
+      if (!message) return
+      const sender = thread.participants?.find(({ id }) => String(id) === String(message.creator))
+      toastMessage(message, { isMuted: data.isMuted, sender })
+    },
     userTyping: ({ userId, userName, isTyping, groupId, postId }) => {
       isTyping ? dispatch(addUserTyping(userId, userName, { groupId, postId })) : dispatch(clearUserTyping(userId))
     },
@@ -79,7 +117,7 @@ const SocketListener = (props) => {
     roomPresence: ({ groupId, members }) => dispatch(setRoomPresence(groupId, members)),
     memberPresent: ({ groupId, member }) => dispatch(addMemberPresent(groupId, member)),
     memberAway: ({ groupId, userId }) => dispatch(removeMemberPresent(groupId, userId))
-  }), [currentUser?.id, dispatch, group?.id])
+  }), [currentUser?.id, dispatch, group?.id, toastMessage, toastNotification])
 
   useEffect(() => {
     const socket = getSocket()

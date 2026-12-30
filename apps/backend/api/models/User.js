@@ -483,7 +483,8 @@ module.exports = bookshelf.Model.extend(merge({
     return compare(this.generateTokenContents(), token)
   },
 
-  sendPushNotification: async function (alert, path) {
+  // delivery: how the push looks and stacks on the phone (see PushNotification#send)
+  sendPushNotification: async function (alert, path, delivery) {
     // With the new OneSignal data model (2025), we can send directly to a user by their readerId
     // instead of needing to iterate through individual devices
 
@@ -496,7 +497,7 @@ module.exports = bookshelf.Model.extend(merge({
       user_id: this.id
     }).save()
 
-    return push.send()
+    return push.send(undefined, delivery)
   },
 
   followDefaultTags: function (groupId, trx) {
