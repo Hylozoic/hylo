@@ -221,7 +221,7 @@ describe('getLastViewedGroupPath', () => {
       lastViewedAt: '2024-01-01T00:00:00.000Z'
     })
 
-    expect(getLastViewedGroupPath({ orm: session.state })).toEqual('/groups/parent-group/spaces/alpha/all')
+    expect(getLastViewedGroupPath({ orm: session.state })).toEqual('/groups/parent-group/spaces/alpha')
   })
 
   it('returns top-level group path for non-space groups', () => {

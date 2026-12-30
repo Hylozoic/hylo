@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The ? menu has the same links in the top bar as in the side rail.
 - Global Navigation, Group Nav Stacking and Group Menu Style are now under "Advanced", closed at first, in Appearance settings and in the settings menu.
 - Better keyboard and screen reader support: the global navigation works from the keyboard, post titles are links, the page declares its language, and animations respect the Reduce motion setting.
+- On a phone, or any window too narrow to show the menu and the view together, opening or refreshing Hylo shows the last group's context menu. Once the app is already loaded, navigation stays on the view.
 
 ### Fixed
 - The page after a purchase only says access was granted once it has been. Otherwise it says access is still being set up, and you can try again.

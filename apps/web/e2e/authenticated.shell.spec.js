@@ -23,6 +23,14 @@ test.describe('Batch A: authenticated shell & redirects', () => {
     await expect(page).toHaveTitle(/Hylo/i, uiTimeout)
   })
 
+  test('GET / on a phone opens the last group context menu', async ({ page }) => {
+    test.skip(test.info().project.name !== 'mobile-chrome', 'drawer menu is the phone cold-load surface')
+    await page.goto('/')
+    await waitPastRootSessionLoading(page, { keepContextMenuOpen: true })
+    await expect(page.locator('.ContextMenu')).toBeVisible(uiTimeout)
+    await expect(page.locator('.ContextMenuCloseBg')).toBeVisible(uiTimeout)
+  })
+
   test('GET /notifications redirects to /my/notifications', async ({ page }) => {
     await page.goto('/notifications')
     await waitPastRootSessionLoading(page)
