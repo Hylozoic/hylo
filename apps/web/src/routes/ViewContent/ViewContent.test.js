@@ -4,11 +4,11 @@ import { graphql, HttpResponse } from 'msw'
 import mockGraphqlServer from 'util/testing/mockGraphqlServer'
 import { AllTheProviders, render, screen, waitFor } from 'util/testing/reactTestingLibraryExtended'
 import orm from 'store/models'
-import ViewContent, { CALENDAR_POST_TYPES } from './ViewContent'
+import ViewContent, { CALENDAR_POST_TYPES, MENTION_POST_TYPES } from './ViewContent'
 
-function providers ({ withMembership }) {
+function providers ({ withMembership, settings = {} }) {
   const ormSession = orm.mutableSession(orm.getEmptyState())
-  ormSession.Me.create({ id: '1', name: 'Test User', settings: {} })
+  ormSession.Me.create({ id: '1', name: 'Test User', settings })
   if (withMembership) {
     ormSession.Group.create({ id: '1', name: 'Test Group', slug: 'test-group' })
     ormSession.Membership.create({ id: '1', group: '1', person: '1' })
@@ -69,5 +69,26 @@ describe('ViewContent calendar', () => {
     expect(types).toEqual(expect.arrayContaining(['discussion', 'event', 'project', 'proposal', 'task']))
     expect(afterTime).toBeTruthy()
     expect(beforeTime).toBeTruthy()
+  })
+})
+
+describe('ViewContent mentions', () => {
+  it('asks for every type of post, chats and tasks included, ignoring the saved stream filters', async () => {
+    const requests = []
+    mockGraphqlServer.use(
+      graphql.query('PostsQuery', ({ variables }) => {
+        requests.push(variables)
+        return HttpResponse.json({ data: { posts: { hasMore: false, total: 0, items: [] } } })
+      })
+    )
+    const settings = { streamPostType: 'event', activePostsOnly: true }
+    render(<ViewContent context='my' view='mentions' />, { wrapper: providers({ withMembership: true, settings }) })
+    await waitFor(() => expect(requests.length).toBeGreaterThan(0))
+    const { activePostsOnly, filter, mentionsOf, types } = requests[requests.length - 1]
+    expect(mentionsOf).toEqual(['1'])
+    expect(types).toEqual(MENTION_POST_TYPES)
+    expect(types).toEqual(expect.arrayContaining(['chat', 'discussion', 'event', 'task']))
+    expect(filter).toBeUndefined()
+    expect(activePostsOnly).toBe(false)
   })
 })
