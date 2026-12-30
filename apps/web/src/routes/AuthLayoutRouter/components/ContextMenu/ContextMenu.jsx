@@ -1,7 +1,7 @@
 import { isDrawerNavLayout, isPhoneDevice } from 'util/mobile'
 import { get } from 'lodash/fp'
 import { CircleEllipsis, Info, Pencil, Settings, ShieldCheck, UserPlus, Users } from 'lucide-react'
-import React, { useEffect, useCallback, useState, useMemo } from 'react'
+import React, { useEffect, useCallback, useId, useState, useMemo } from 'react'
 import { Link, useLocation, useNavigate, Routes, Route } from 'react-router-dom'
 import { replace } from 'redux-first-history'
 import { useTranslation } from 'react-i18next'
@@ -46,10 +46,12 @@ import getMe from 'store/selectors/getMe'
 import getMyMemberships from 'store/selectors/getMyMemberships'
 import isPendingFor from 'store/selectors/isPendingFor'
 import { bgImageStyle, cn } from 'util/index'
+import { EMPTY_MENU_ITEM_CLASS, markEmptyMyHomeViews } from 'util/myHomeMenu'
 import { isOneColumnLayout as resolveIsOneColumnLayout } from 'util/navigationLayout'
 import { filterSpaceViewsForMenuVisibility, spaceMenuVisibilityOpts } from 'util/spaceVisibility'
 
 import GroupSettingsMenu from './GroupSettingsMenu'
+import MaybeEmptyItem from './MaybeEmptyItem'
 import MenuRowBackground from './MenuRowBackground'
 import { viewCardColor } from './viewCardTheme'
 import { DEFAULT_BANNER } from 'store/models/Group'
@@ -317,6 +319,7 @@ function GroupViewMenuItem ({
   const dispatch = useDispatch()
   const location = useLocation()
   const { t } = useTranslation()
+  const emptyDescriptionId = useId()
   const presentedView = useMemo(() => GroupViewPresenter(view), [view])
   const myMemberships = useSelector(getMyMemberships)
   const canManageRound = useSelector(state => hasResponsibilityForGroup(state, {
@@ -484,7 +487,10 @@ function GroupViewMenuItem ({
   const isExternal = Boolean(externalHref)
   // The selected row reveals a postType-tinted icon-texture background,
   // mirroring the one-column dashboard cards.
-  const isRowActive = !isDrawerNavLayout() && Boolean(!isExternal && url && (location.pathname === url || location.pathname.startsWith(`${url}/`)))
+  const isCurrentView = Boolean(!isExternal && url && (location.pathname === url || location.pathname.startsWith(`${url}/`)))
+  const isRowActive = !isDrawerNavLayout() && isCurrentView
+  // The view you're on is never faint, also in the drawer, where it has no selected state
+  const isEmpty = Boolean(presentedView.isEmpty && !isCurrentView)
   const rowCol = viewCardColor(presentedView)
   const inviteGroup = spaceGroup || group
 
@@ -520,16 +526,18 @@ function GroupViewMenuItem ({
   }
 
   return (
-    <li className='list-none'>
+    <MaybeEmptyItem as='li' className='list-none' isEmpty={isEmpty} descriptionId={emptyDescriptionId}>
       <MenuLink
         to={isExternal ? null : url}
         externalLink={externalHref}
         isActive={false}
         badgeCount={chatBadgeCount}
+        aria-describedby={isEmpty ? emptyDescriptionId : undefined}
         className={cn(
           GROUP_VIEW_MENU_ITEM_CLASS,
           'group relative overflow-hidden',
-          isRowActive ? 'opacity-100 font-bold' : 'hover:border-[color:var(--row-border-hover)]'
+          isRowActive ? 'opacity-100 font-bold' : 'hover:border-[color:var(--row-border-hover)]',
+          isEmpty && EMPTY_MENU_ITEM_CLASS
         )}
         style={{
           // Hover border: view color at 20%. Selected: full strength.
@@ -551,7 +559,7 @@ function GroupViewMenuItem ({
           {showUnreadDot && <UnreadDot />}
         </span>
       </MenuLink>
-    </li>
+    </MaybeEmptyItem>
   )
 }
 
@@ -721,7 +729,7 @@ export default function ContextMenu (props) {
   const publishedOfferings = usePublishedOfferings(group?.id)
   const menuViews = useMemo(() => {
     const views = staticMenuViews || fetchedGroupViews
-    if (staticMenuViews) return views
+    if (staticMenuViews) return isMyContext || isAllContext ? markEmptyMyHomeViews(views, currentUser) : views
     return filterSpaceViewsForMenuVisibility(views, spaceMenuVisibilityOpts({
       offerings: publishedOfferings,
       canManageSpaces: canAdminister,
@@ -729,7 +737,7 @@ export default function ContextMenu (props) {
       currentUser,
       parentGroupId: group?.id
     }))
-  }, [staticMenuViews, fetchedGroupViews, publishedOfferings, canAdminister, myMemberships, currentUser, group?.id])
+  }, [staticMenuViews, isMyContext, isAllContext, fetchedGroupViews, publishedOfferings, canAdminister, myMemberships, currentUser, group?.id])
 
   const { spaceView: activeSpaceView, spaceGroup: linkedActiveSpaceGroup } = useMemo(
     () => findSpaceForSlug(fetchedGroupViews, group, groupSlug, spaceSlug),
