@@ -455,6 +455,9 @@ type Query {
   # Query for a Post by ID
   post(id: ID): Post
 
+  # Signed-out visitors only (null when signed in): what may be said about a post they can't see
+  postTeaser(id: ID): PostTeaser
+
   # Query for a set of Posts
   posts(
     # Only return posts that have not be fulfilled/completed and that are not past their end time
@@ -834,6 +837,20 @@ type Attachment {
   type: String
   # URL of the attachment file
   url: String
+}
+
+# Return type for the postTeaser query. Says nothing about the post itself.
+type PostTeaser {
+  # False for a missing or removed post, a direct message, or a post in no group
+  exists: Boolean
+  # Only set when the post is in a Public group (for a space, its parent group is Public too)
+  group: PostTeaserGroup
+}
+
+type PostTeaserGroup {
+  name: String
+  slug: String
+  avatarUrl: String
 }
 
 # Return type for the checkInvitation query
