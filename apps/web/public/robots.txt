@@ -1,0 +1,48 @@
+# The public site, public group pages and public posts can be crawled.
+# The signed-in app, account pages and invitation links cannot.
+User-agent: *
+Allow: /
+
+# Public group and post pages load their content from this address in the browser
+Allow: /noo/graphql
+Disallow: /noo/
+
+# Account and sign-in
+Disallow: /login
+Disallow: /signup
+Disallow: /reset-password
+Disallow: /oauth/
+Disallow: /notifications
+Disallow: /settings
+Disallow: /themes
+
+# Invitation links
+Disallow: /h/
+Disallow: /invite/
+Disallow: /view/
+Disallow: /groups/*/join/
+
+# Signed-in app
+Disallow: /all
+Disallow: /my
+Disallow: /messages
+Disallow: /search
+Disallow: /welcome
+Disallow: /management
+Disallow: /moderation
+Disallow: /developer
+Disallow: /payment/
+Disallow: /create-group
+Disallow: /members/
+Disallow: /public/members
+Disallow: /public/settings
+Disallow: /groups/*/chat
+Disallow: /groups/*/members
+Disallow: /groups/*/moderation
+Disallow: /groups/*/payment/
+Disallow: /groups/*/requests$
+Disallow: /groups/*/settings
+Disallow: /groups/*/welcome
+
+Sitemap: https://www.hylo.com/sitemap.xml
+Sitemap: https://www.hylo.com/sitemap-index.xml
