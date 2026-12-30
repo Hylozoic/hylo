@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Me` has four new fields for the My Home menu: `hasTracks`, `hasFundingRounds`, `hasTransactions` and `hasSavedSearches`.
 
 ### Fixed
+- Completing a purchase no longer reports success when the buyer couldn't be added to the group or space
 - Reactions with flags and a few other emoji are saved instead of failing, and some emoji no longer get the wrong label
 - Submitting the same proposal vote twice keeps one vote and no longer returns a database error
 - The check for whether a URL is taken accepts long space URLs, which include the parent group's URL

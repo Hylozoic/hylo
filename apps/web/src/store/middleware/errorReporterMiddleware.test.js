@@ -111,6 +111,16 @@ describe('errorReporterMiddleware', () => {
     expect(next).toHaveBeenCalledWith(action)
   })
 
+  it('leaves the report to the caller when meta.reportsOwnErrors is set', () => {
+    const next = jest.fn(action => action)
+    const action = { error: true, type: 'FULFILL', payload: new Error('No'), meta: { reportsOwnErrors: true } }
+
+    errorReporterMiddleware({})(next)(action)
+
+    expect(errorReporter.error).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledWith(action)
+  })
+
   it('still reports fetch errors that include an HTTP response', () => {
     const next = jest.fn(action => action)
     const payload = new TypeError('Failed to fetch')

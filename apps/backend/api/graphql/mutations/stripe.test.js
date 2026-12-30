@@ -4,12 +4,13 @@ import factories from '../../../test/setup/factories'
 import mock from 'mock-require'
 const { expect } = require('chai')
 
-/* global StripeAccount, StripeProduct */
+/* global ContentAccess, GroupMembership, StripeAccount, StripeProduct */
 
 const MEMBER_ROLE_ERROR = 'The All Members role cannot be edited, assigned or used as a requirement'
 
 // Mock StripeService to avoid real API calls
 let lastCreateCheckoutSessionArgs = null
+let checkoutSessionFromStripe = null
 const mockStripeService = {
   createConnectedAccount: async ({ email, country, businessName, groupId }) => ({
     id: 'acct_test_123',
@@ -81,6 +82,8 @@ const mockStripeService = {
     currency: 'usd'
   }),
 
+  getCheckoutSession: async () => checkoutSessionFromStripe,
+
   ensureSlidingScaleUnitPriceExists: async () => 'price_unit_test',
 
   createCheckoutSession: async ({ accountId, priceId, quantity, applicationFeeAmount, successUrl, cancelUrl, metadata, adjustableQuantity }) => {
@@ -111,7 +114,8 @@ const {
   createStripeAccountLink,
   createStripeOffering,
   updateStripeOffering,
-  createStripeCheckoutSession
+  createStripeCheckoutSession,
+  fulfillStripeCheckoutSession
 } = mock.reRequire('./stripe')
 // Files loaded later (models, controllers) must get the real service, not this partial mock
 mock.stop('../../services/StripeService')
@@ -844,6 +848,76 @@ describe('Stripe Mutations', () => {
           cancelUrl: 'https://example.com/cancel'
         })
       ).to.be.rejectedWith('Group does not have a Stripe account configured')
+    })
+  })
+
+  describe('fulfillStripeCheckoutSession', () => {
+    let buyer, sellingGroup, offering
+
+    beforeEach(async () => {
+      buyer = await factories.user().save()
+      const stripeAccount = await StripeAccount.forge({ stripe_account_external_id: 'acct_fulfill_123' }).save()
+      sellingGroup = await factories.group({ stripe_account_id: stripeAccount.id }).save()
+      offering = await StripeProduct.create({
+        group_id: sellingGroup.id,
+        stripe_product_id: 'prod_fulfill',
+        stripe_price_id: 'price_fulfill',
+        name: 'Membership',
+        price_in_cents: 1000,
+        currency: 'usd',
+        access_grants: { groupIds: [sellingGroup.id] }
+      })
+      checkoutSessionFromStripe = {
+        id: `cs_test_fulfill_${buyer.id}`,
+        payment_status: 'paid',
+        amount_total: 1000,
+        currency: 'usd',
+        metadata: { userId: String(buyer.id), offeringId: String(offering.id), groupId: String(sellingGroup.id) }
+      }
+    })
+
+    const fulfill = userId => fulfillStripeCheckoutSession(userId, {
+      sessionId: checkoutSessionFromStripe.id,
+      offeringId: offering.id
+    })
+
+    it('reports success once the buyer is in, and again when repeated', async () => {
+      expect(await fulfill(buyer.id)).to.deep.equal({ success: true, message: 'Access granted' })
+      expect(await GroupMembership.hasActiveMembership(buyer.id, sellingGroup.id)).to.be.true
+
+      expect(await fulfill(buyer.id)).to.deep.equal({ success: true, message: 'Access already granted' })
+      expect((await ContentAccess.forStripeSession(checkoutSessionFromStripe.id)).length).to.equal(1)
+    })
+
+    it('fails when the buyer could not be added, and succeeds when tried again', async () => {
+      const ensureMembership = GroupMembership.ensureMembership
+      let calls = 0
+      GroupMembership.ensureMembership = async () => {
+        calls++
+        throw new Error('join failed')
+      }
+      try {
+        await expect(fulfill(buyer.id)).to.be.rejectedWith('Could not grant access: not_joined')
+      } finally {
+        GroupMembership.ensureMembership = ensureMembership
+      }
+      expect(calls).to.equal(1)
+
+      expect((await fulfill(buyer.id)).success).to.be.true
+      expect((await ContentAccess.forStripeSession(checkoutSessionFromStripe.id)).length).to.equal(1)
+    })
+
+    it('says when the payment has not gone through', async () => {
+      checkoutSessionFromStripe.payment_status = 'unpaid'
+      const error = await fulfill(buyer.id).catch(e => e)
+      expect(error.extensions.code).to.equal('CHECKOUT_NOT_PAID')
+      expect(await GroupMembership.hasActiveMembership(buyer.id, sellingGroup.id)).to.be.false
+    })
+
+    it('says when someone else made the purchase', async () => {
+      const error = await fulfill(user.id).catch(e => e)
+      expect(error.extensions.code).to.equal('CHECKOUT_SESSION_NOT_YOURS')
+      expect(await GroupMembership.hasActiveMembership(user.id, sellingGroup.id)).to.be.false
     })
   })
 })
