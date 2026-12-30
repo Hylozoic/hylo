@@ -189,11 +189,15 @@ export async function getRecipients (groupId, type) {
     q.whereRaw('(group_memberships.settings->>\'sendEmail\')::boolean = true')
   }).fetch().then(get('models'))
 
+  return onlyTestersUnlessEnabled(recipients)
+}
+
+/** If email notifications are disabled, only send to testers. */
+export async function onlyTestersUnlessEnabled (recipients) {
   if (process.env.EMAIL_NOTIFICATIONS_ENABLED === 'true') {
     return recipients
   }
 
-  // If email notifications are disabled, only send to testers
   const testerChecks = await Promise.all(recipients.map(async recipient => {
     const isTester = await recipient.isTester()
     return isTester

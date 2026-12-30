@@ -14,9 +14,14 @@ const { computeDailyCounts } = require('./lib/analytics/dailyCounts')
 const { utcDay } = require('./lib/analytics/periods')
 const { sendTaskDueReminders } = require('./api/models/task/notifications')
 
-const sendAndLogDigests = type =>
-  digest2.sendAllDigests(type)
-    .then(results => { sails.log.debug(`Sent digests for: ${results}`); return results })
+// Runs every hour: digests go out in each member's local morning
+const sendAndLogDigests = (type, now) =>
+  digest2.sendAllDigests(type, { at: now })
+    .then(results => { sails.log.debug(`Sent ${type} digests for: ${results}`); return results })
+    .catch(err => {
+      sails.log.error(`The ${type} digest job failed; continuing hourly tasks`, err)
+      sentry.error(err, null, { type })
+    })
 
 const sendSavedSearchDigests = userId =>
   savedSearches.sendAllDigests(userId)
@@ -84,18 +89,17 @@ const hourly = now => {
       .catch(err => {
         sails.log.error('Chat digest job failed; continuing hourly tasks', err)
         return 0
-      })
+      }),
+    sendAndLogDigests('daily', now),
+    sendAndLogDigests('weekly', now)
   ]
 
   switch (now.hour) {
     case 12:
-      sails.log.debug('Sending daily digests')
-      tasks.push(sendAndLogDigests('daily'))
+      sails.log.debug('Sending saved search digests')
       tasks.push(sendSavedSearchDigests('daily'))
       // Luxon weekday: 1 = Monday ... 3 = Wednesday. (now.day is the day of month.)
       if (now.weekday === 3) {
-        sails.log.debug('Sending weekly digests')
-        tasks.push(sendAndLogDigests('weekly'))
         tasks.push(sendSavedSearchDigests('weekly'))
       }
       break

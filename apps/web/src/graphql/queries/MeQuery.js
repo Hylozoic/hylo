@@ -79,6 +79,7 @@ export default gql`
       streamSortBy
       streamPostType
       theme
+      timezone
     }
     joinRequests(status: 0) {
       items {

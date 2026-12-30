@@ -4,6 +4,7 @@ import { TYPED_BADGE_VIEW_TYPES } from '@hylo/shared'
 import {
   whereId
 } from './group/queryUtils'
+import { SENT_FOR_SETTING } from '../../lib/group/digest2/localMorning'
 
 module.exports = bookshelf.Model.extend(Object.assign({
   tableName: 'group_memberships',
@@ -14,6 +15,22 @@ module.exports = bookshelf.Model.extend(Object.assign({
     this.on('saving', function (model, attrs, options) {
       return model.dropRolesOnDeactivate(options)
     })
+  },
+
+  /**
+   * Saving a membership writes its whole settings object. Keep the digest markers that are in the
+   * database, so a save that started before a digest was claimed can't undo the claim.
+   */
+  format (attrs) {
+    if (this.isNew() || !attrs.settings) return attrs
+    const markers = Object.values(SENT_FOR_SETTING).map(key => `'${key}', group_memberships.settings->'${key}'`)
+    return {
+      ...attrs,
+      settings: bookshelf.knex.raw(
+        `?::jsonb || jsonb_strip_nulls(jsonb_build_object(${markers.join(', ')}))`,
+        [JSON.stringify(attrs.settings)]
+      )
+    }
   },
 
   /**

@@ -1,5 +1,5 @@
 import { GraphQLError } from 'graphql'
-import { isEmpty, mapKeys, pick, snakeCase, size, trim } from 'lodash'
+import { isEmpty, mapKeys, omit, pick, snakeCase, size, trim } from 'lodash'
 import { v4 as uuidv4 } from 'uuid'
 import { SKILL_MAX_LENGTH } from '@hylo/shared'
 import convertGraphqlData from './convertGraphqlData'
@@ -7,6 +7,7 @@ import { startEmailChange, validateEmailChange } from './emailChange'
 import { pushToSockets, userRoom } from '../../services/Websockets'
 import { groupIdsForPost, track, trackReaction } from '../../../lib/analytics/track'
 import { EVENT_TYPES } from '../../../lib/analytics/trackActivity'
+import { saveTimezone } from '../../../lib/group/digest2/localMorning'
 
 export {
   createAffiliation,
@@ -239,7 +240,7 @@ export {
 export { default as findOrCreateThread } from '../../models/post/findOrCreateThread'
 export { muteMessageThread, unmuteMessageThread } from './messageThread'
 
-export async function updateMe (sessionId, userId, changes, { ip } = {}) {
+export async function updateMe (sessionId, userId, changes, { ip, isAdminLogin } = {}) {
   const user = await User.find(userId)
   const convertedChanges = convertGraphqlData(changes)
 
@@ -261,7 +262,13 @@ export async function updateMe (sessionId, userId, changes, { ip } = {}) {
     Queue.classMethod('User', 'createRsvpCalendarSubscription', { userId: user.id })
   }
 
+  // Saved separately, because it has its own check and decides when email digests are sent
+  const timezone = convertedChanges.settings?.timezone
+  if (timezone !== undefined) convertedChanges.settings = omit(convertedChanges.settings, 'timezone')
+
   const savedUser = await user.validateAndSave(sessionId, convertedChanges)
+  // An admin logged in as this person reports the admin's time zone
+  if (timezone && !isAdminLogin && await saveTimezone(userId, timezone)) await savedUser.refresh()
   if (newEmail) await startEmailChange(savedUser, newEmail, { ip })
   return savedUser
 }

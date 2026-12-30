@@ -114,6 +114,7 @@ import useNewAppVersion from 'hooks/useNewAppVersion'
 import useMobileHardwareBack from 'hooks/useMobileHardwareBack'
 import useRefreshBadgesOnReturn from 'hooks/useRefreshBadgesOnReturn'
 import shouldLandOnWelcome from 'util/shouldLandOnWelcome'
+import syncTimezone from 'util/syncTimezone'
 
 import classes from './AuthLayoutRouter.module.scss'
 
@@ -632,8 +633,9 @@ export default function AuthLayoutRouter (props) {
           dispatch(fetchForCurrentUser()),
           ...(paramPostId ? [dispatch(fetchPost(paramPostId))] : [])
         ]
-        await Promise.all(bootstrapFetches)
+        const [currentUserAction] = await Promise.all(bootstrapFetches)
         bootstrapOk = true
+        syncTimezone(dispatch, currentUserAction?.payload?.data?.me)
         if (isDev) {
           performance.mark('hylo-auth-bootstrap-end')
           try {

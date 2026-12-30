@@ -3413,6 +3413,8 @@ type UserSettings {
   streamPostType: String
   # Color scheme / palette name (e.g. default, forest, ocean)
   theme: String
+  # IANA time zone reported by this person's browser (e.g. Europe/Berlin). Email digests are sent in the morning there
+  timezone: String
   # When true, daily group digests are combined into one daily email and weekly group digests into one weekly email
   unifiedEmailDigest: Boolean
 }
@@ -5078,6 +5080,8 @@ input UserSettingsInput {
   streamPostType: String
   # Color scheme / palette name (e.g. default, forest, ocean)
   theme: String
+  # IANA time zone reported by this person's browser (e.g. Europe/Berlin). Email digests are sent in the morning there
+  timezone: String
   # When true, daily group digests are combined into one daily email and weekly group digests into one weekly email
   unifiedEmailDigest: Boolean
 }
