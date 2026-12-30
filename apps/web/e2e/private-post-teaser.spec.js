@@ -71,7 +71,9 @@ async function visitSignedOut (browser, path, endsAt) {
   })
   await page.goto(path)
   await expect(page).toHaveURL(endsAt, uiTimeout)
-  await waitPastRootSessionLoading(page)
+  // The address only settles once the session check has started, so don't wait (15s by default)
+  // for a loader that may already be gone; the teaser or login form below is the real wait
+  await waitPastRootSessionLoading(page, { waitForLoaderVisibleTimeoutMs: 0 })
   await expect(page.getByTestId('private-post-teaser').or(page.locator('#email'))).toBeVisible(uiTimeout)
   await expect.poll(() => api.some(entry => typeof entry === 'string' && entry.includes('Login Wall Hit')), uiTimeout).toBe(true)
   const seen = {
@@ -145,35 +147,35 @@ test('a post that does not exist still goes to the login page', async ({ browser
   await context.close()
 })
 
-// If any of these differed, the page would confirm that the group in the link exists
-test('a link to a post looks the same whether or not the group in it exists', async ({ browser, request }) => {
-  const postId = await createMembersOnlyPost(request, PRIVATE_GROUP_SLUG, `E2E teaser link ${Date.now()}`)
-  const madeUpSlug = 'e2e-no-such-group'
-  const otherHiddenSlug = 'e2e-join-hidden-closed'
+// If any of these differed, the page would confirm that the group in the link exists.
+// One test per kind of link: each opens it three times in a cold signed-out browser, which
+// is too slow for all of them to share one test's time limit in CI.
+const linksToPostPage = {
+  'a group post link': (slug, postId) => `/groups/${slug}/post/${postId}`,
+  'a post email link': (slug, postId) => `/groups/${slug}/all/post/${postId}?ctt=post_email&ctcn=${slug}`
+}
+// Not redirected to the post, so these must stay on the login page
+const linksToLogin = {
+  'a space post link': (slug, postId) => `/groups/${slug}/spaces/garden/post/${postId}`,
+  'a chat post link': (slug, postId) => `/groups/${slug}/chat?postId=${postId}`
+}
+for (const [name, link] of [...Object.entries(linksToPostPage), ...Object.entries(linksToLogin)]) {
+  test(`${name} looks the same whether or not the group in it exists`, async ({ browser, request }) => {
+    const postId = await createMembersOnlyPost(request, PRIVATE_GROUP_SLUG, `E2E teaser link ${Date.now()}`)
+    const toPostPage = name in linksToPostPage
+    const endsAt = toPostPage ? new RegExp(`/post/${postId}(\\?ctt=post_email)?$`) : /\/login$/
 
-  const toPostPage = [
-    slug => `/groups/${slug}/post/${postId}`,
-    slug => `/groups/${slug}/all/post/${postId}?ctt=post_email&ctcn=${slug}`
-  ]
-  // Not redirected to the post, so these must stay on the login page
-  const toLogin = [
-    slug => `/groups/${slug}/spaces/garden/post/${postId}`,
-    slug => `/groups/${slug}/chat?postId=${postId}`
-  ]
-  for (const [links, endsAt] of [[toPostPage, new RegExp(`/post/${postId}(\\?ctt=post_email)?$`)], [toLogin, /\/login$/]]) {
-    for (const link of links) {
-      const hidden = await visitSignedOut(browser, link(PRIVATE_GROUP_SLUG), endsAt)
-      if (links === toPostPage) {
-        expect(hidden.title).toBe('This post is in a private group | Hylo')
-        expect(JSON.stringify(hidden)).not.toContain(PRIVATE_GROUP_SLUG)
-      } else {
-        expect(hidden.text).not.toContain('private group')
-      }
-      for (const slug of [madeUpSlug, otherHiddenSlug]) {
-        const other = await visitSignedOut(browser, link(slug), endsAt)
-        const asHidden = JSON.parse(JSON.stringify(other).replaceAll(slug, PRIVATE_GROUP_SLUG))
-        expect(asHidden, link(slug)).toEqual(hidden)
-      }
+    const hidden = await visitSignedOut(browser, link(PRIVATE_GROUP_SLUG, postId), endsAt)
+    if (toPostPage) {
+      expect(hidden.title).toBe('This post is in a private group | Hylo')
+      expect(JSON.stringify(hidden)).not.toContain(PRIVATE_GROUP_SLUG)
+    } else {
+      expect(hidden.text).not.toContain('private group')
     }
-  }
-})
+    for (const slug of ['e2e-no-such-group', 'e2e-join-hidden-closed']) {
+      const other = await visitSignedOut(browser, link(slug, postId), endsAt)
+      const asHidden = JSON.parse(JSON.stringify(other).replaceAll(slug, PRIVATE_GROUP_SLUG))
+      expect(asHidden, link(slug, postId)).toEqual(hidden)
+    }
+  })
+}
